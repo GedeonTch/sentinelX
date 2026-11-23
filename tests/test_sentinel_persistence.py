@@ -181,3 +181,48 @@ def test_notification_window_reads_network_not_run_storage(isolated, monkeypatch
     assert len(db.sentinel_get_events(NETWORK)) == 4
     assert len(db.get_events(RUN)) == 1
     assert not session_path(NETWORK).exists()
+
+
+def test_port_not_open_proof_survives_event_json_roundtrip(isolated):
+    """D5-B: details.proof is preserved by the existing JSON storage path."""
+    db.init_sentinel_db(NETWORK)
+    change = monitor.NetworkChange(
+        'port_not_open', '192.0.2.10', 'port 22 not open',
+        'Port 22/tcp explicitly closed in two consecutive complete TCP scans.',
+        port=22, closure_confirmed=True,
+    )
+    alerting.process_changes([change], RUN, Whitelist(), alerting.AlertCounter(),
+                             network_id=NETWORK, stamp=alerting.EventStamp(NETWORK))
+    expected = {'observed': 'closed', 'consecutive': 2, 'scan': 'complete', 'run': RUN}
+
+    (event,) = db.sentinel_get_events(NETWORK)
+    assert event['details']['proof'] == expected
+    assert event['details']['detail'] == 'port 22 not open'
+    snapshot = db.sentinel_network_snapshot(NETWORK)['events']
+    assert snapshot[0]['details']['proof'] == expected
+
+
+def test_historical_port_not_open_without_proof_is_not_rewritten(isolated):
+    """D5-B: old events stay unchanged; no backfill of details.proof."""
+    db.init_sentinel_db(NETWORK)
+    legacy_details = {
+        'ip': '192.0.2.10', 'detail': 'port 22 not open', 'port': 22, 'whitelisted': False,
+    }
+    db.sentinel_save_event(NETWORK, 'legacy-closure', 'port_not_open', NOW.isoformat(), None,
+                           legacy_details, False)
+    before = db.sentinel_get_events(NETWORK)[0]['details']
+
+    change = monitor.NetworkChange(
+        'port_not_open', '192.0.2.10', 'port 80 not open',
+        'Port 80/tcp explicitly closed in two consecutive complete TCP scans.',
+        port=80, closure_confirmed=True,
+    )
+    alerting.process_changes([change], RUN, Whitelist(), alerting.AlertCounter(),
+                             network_id=NETWORK, stamp=alerting.EventStamp(NETWORK))
+
+    events = {e['id']: e for e in db.sentinel_get_events(NETWORK)}
+    assert events['legacy-closure']['details'] == before
+    assert 'proof' not in events['legacy-closure']['details']
+    new_events = [e for event_id, e in events.items() if event_id != 'legacy-closure']
+    assert len(new_events) == 1
+    assert new_events[0]['details']['proof']['run'] == RUN

@@ -203,6 +203,11 @@ CHANGE_PORTS_INITIALIZED = NetworkChange(
     detail="ports initialized", evidence="first complete TCP scan.",
     initial_ports=[22, 80], initial_ports_known=True,
 )
+CHANGE_PORT_NOT_OPEN_CONFIRMED = NetworkChange(
+    change_type="port_not_open", asset_ip="192.168.1.10", detail="port 80 not open",
+    evidence="Port 80/tcp explicitly closed in two consecutive complete TCP scans.",
+    port=80, closure_confirmed=True,
+)
 
 
 def _fixed_clock(*moments):
@@ -263,6 +268,57 @@ class TestObservationTypesWithoutFinding:
         result = process_changes([CHANGE_HOST_NOT_OBSERVED, CHANGE_NEW_HOST], SESSION, WL_EMPTY,
                                  AlertCounter(), network_id=NETWORK, stamp=EventStamp(NETWORK))
         assert [f.module for f in result] == ["sentinel.new_host"]
+
+
+class TestD5BClosureProof:
+    """D5-B: only explicit state-aware CLOSED confirmations carry proof."""
+
+    PROOF = {"observed": "closed", "consecutive": 2, "scan": "complete", "run": SESSION}
+
+    def test_confirmed_closure_event_contains_exact_proof(self):
+        process_changes([CHANGE_PORT_NOT_OPEN_CONFIRMED], SESSION, WL_EMPTY, AlertCounter(),
+                        network_id=NETWORK, stamp=EventStamp(NETWORK))
+        (event,) = db.sentinel_get_events(NETWORK)
+        assert event["type"] == "port_not_open"
+        assert event["details"]["detail"] == "port 80 not open"
+        assert event["details"]["proof"] == self.PROOF
+        assert db.get_findings(SESSION) == []
+
+    def test_legacy_absence_has_no_proof(self):
+        process_changes([CHANGE_PORT_NOT_OPEN], SESSION, WL_EMPTY, AlertCounter(),
+                        network_id=NETWORK, stamp=EventStamp(NETWORK))
+        (event,) = db.sentinel_get_events(NETWORK)
+        assert event["details"]["detail"] == "port 80 not open"
+        assert "proof" not in event["details"]
+
+    def test_whitelisted_confirmed_closure_keeps_proof(self):
+        with patch("sentinel.alerting.is_whitelisted", return_value=True):
+            process_changes([CHANGE_PORT_NOT_OPEN_CONFIRMED], SESSION, WL_EMPTY, AlertCounter(),
+                            network_id=NETWORK, stamp=EventStamp(NETWORK))
+        (event,) = db.sentinel_get_events(NETWORK)
+        assert event["resolved"] == 1
+        assert event["details"]["detail"] == "port 80 not open"
+        assert event["details"]["proof"] == self.PROOF
+        assert db.get_findings(SESSION) == []
+
+    @pytest.mark.parametrize("change", [CHANGE_NEW_HOST, CHANGE_NEW_PORT, CHANGE_MAC,
+                                        CHANGE_HOST_NOT_OBSERVED, CHANGE_PORTS_INITIALIZED])
+    def test_other_event_types_never_receive_proof(self, change):
+        process_changes([change], SESSION, WL_EMPTY, AlertCounter(),
+                        network_id=NETWORK, stamp=EventStamp(NETWORK))
+        (event,) = db.sentinel_get_events(NETWORK)
+        assert "proof" not in event["details"]
+
+    def test_closure_marker_on_another_event_type_is_ignored(self):
+        change = NetworkChange(
+            "new_port", "192.168.1.10", "port 4444 opened", "test",
+            port=4444, closure_confirmed=True,
+        )
+        process_changes([change], SESSION, WL_EMPTY, AlertCounter(),
+                        network_id=NETWORK, stamp=EventStamp(NETWORK))
+        (event,) = db.sentinel_get_events(NETWORK)
+        assert event["type"] == "new_port"
+        assert "proof" not in event["details"]
 
 
 class TestMakeFinding:

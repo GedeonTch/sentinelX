@@ -815,6 +815,7 @@ class TestA1PortTransitions:
         assert len(changes2) == 1
         assert changes2[0].change_type == "port_not_open"
         assert changes2[0].port == 80
+        assert changes2[0].closure_confirmed is True
 
     def test_closed_then_filtered_no_closure(self):
         """S7: closed -> filtered -> no port_not_open event."""
@@ -932,6 +933,39 @@ class TestA1PortTransitions:
         changes2 = _compute_port_transitions(c2, state)
         assert len(changes2) == 1
         assert changes2[0].change_type == "port_not_open"
+        assert changes2[0].closure_confirmed is False
+
+
+class TestD5BClosureProof:
+    """D5-B: the production _do_check path carries the real run session id."""
+
+    def test_do_check_passes_run_session_id_and_confirmed_marker(self, monkeypatch):
+        ip = "10.0.0.20"
+        state = _state_a1(known={ip}, init={ip: [80]}, open_ports={ip: {80}})
+        state.port_absent_count[ip] = {80: 1}
+        baseline = {
+            ip: BaselineEntry(
+                asset_id="a1", ip=ip, mac="", ports=[80],
+                last_scan="2026-01-01T00:00:00+00:00",
+            )
+        }
+        observed = HostTcpObservation(ip=ip, ports=[], states={80: TcpPortState.CLOSED})
+        monkeypatch.setattr(sm, "get_baseline", lambda *args, **kwargs: baseline)
+        monkeypatch.setattr(sm, "check_network", lambda **kwargs: _cycle_a1(current={ip}, tcp={ip: observed}))
+        process = Mock()
+        monkeypatch.setattr(sm, "process_changes", process)
+
+        _do_check(
+            target_network=NET_CIDR, network_id=SESSION, run_session_id="run-d5b",
+            identity=object(), interval=60, whitelist=Whitelist(),
+            counter=AlertCounter(), state=state,
+        )
+
+        changes = process.call_args.kwargs["changes"]
+        closures = [c for c in changes if c.change_type == "port_not_open"]
+        assert len(closures) == 1
+        assert closures[0].closure_confirmed is True
+        assert process.call_args.kwargs["session_id"] == "run-d5b"
 
 
 # ---------------------------------------------------------------------------

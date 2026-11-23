@@ -87,6 +87,9 @@ class NetworkChange:
     event_id: Optional[str] = None
     event_timestamp: Optional[str] = None
     event_pre_persisted: bool = False
+    # D5-B: transient proof marker. True only when the state-aware path
+    # explicitly observed TcpPortState.CLOSED twice; never persisted itself.
+    closure_confirmed: bool = False
 
 
 @dataclass

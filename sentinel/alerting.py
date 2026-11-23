@@ -214,6 +214,15 @@ def process_changes(changes: List[NetworkChange], session_id: str, whitelist: Wh
         silent = change.change_type in SILENT_TYPES
         details = {"ip": change.asset_ip, "detail": change.detail, "whitelisted": authorized}
         details.update(_detail_extras(change))
+        # D5-B: only an explicit state-aware CLOSED confirmation carries proof.
+        # Legacy absence and every other event type keep their existing shape.
+        if change.change_type == "port_not_open" and change.closure_confirmed:
+            details["proof"] = {
+                "observed": "closed",
+                "consecutive": 2,
+                "scan": "complete",
+                "run": session_id,
+            }
         if authorized or silent:
             details['notification'] = {'version': VERSION, 'state': 'whitelisted', 'decided_at': now}
         # host_ports_initialized is initialization bookkeeping, not an alert: resolved.

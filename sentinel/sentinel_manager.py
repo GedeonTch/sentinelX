@@ -581,6 +581,7 @@ def _compute_port_transitions(observations: CycleObservations, state: NetworkSta
                                     f"complete TCP scans of {ip}."
                                 ),
                                 port=port,
+                                closure_confirmed=True,
                             ))
                             notified.add(port)
 
@@ -612,6 +613,8 @@ def _compute_port_transitions(observations: CycleObservations, state: NetworkSta
                 known_open.discard(port)
                 notified = state.notified_port_not_open.setdefault(ip, set())
                 if port not in notified:
+                    # Legacy absence is not proof of closure: closure_confirmed
+                    # stays False, so no D5-B proof is attached.
                     changes.append(NetworkChange(
                         change_type="port_not_open",
                         asset_ip=ip,
