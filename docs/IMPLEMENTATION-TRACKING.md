@@ -54,12 +54,14 @@ Ces règles s'appliquent à tout agent lisant ou modifiant ce fichier.
 ## État général du projet (branche `a4-arena`)
 
 ```
-HEAD    : 3d17dd7  (a4-arena ; commit D5-B, non poussé)
+HEAD    : 40e629b  (a4-arena ; WL-CLI et tracker D5-B, non poussés)
 Tests   : D5-B : 150 passed (alerting + manager + persistance + notifications) et
           47 passed (présentation) ; lifecycle : échecs de barrière variables,
           reproduits au HEAD de référence `818d7b4` (flakiness préexistante)
-Workspace : D5-B commité ; changements WL-CLI et documentation non commités
-          (validation du diff en attente)
+          WL-CLI : 96 tests whitelist, 2443 passed suite complète
+Workspace : propre après les commits WL-CLI (`8e95dbc`) et tracker D5-B (`40e629b`)
+SENTINEL-WL-CLI : accepté avec réserves mineures (Arena 5 : PASS WITH RESERVATIONS) ;
+          réserve mineure non supprimée : `return True` inatteignable dans `remove_mac()`
 SMB-01 : intégré et poussé (`6274446`) ; SMB-02 clôturé ; SMB-03 (`1641eec`),
          SMB-04 (`ed646fc`) et SMB-05 (`ac2d6bd`) commités et poussés
 Nettoyage : `.vscode/settings.json` (préférence personnelle) supprimé du dépôt
