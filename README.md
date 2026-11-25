@@ -88,8 +88,36 @@ Les commandes ci-dessous utilisent le préfixe `netlab`, nom de la CLI principal
 | `netlab creds list` / `netlab creds show <id>` | Consultation du coffre chiffré ; `show` exige une confirmation et un terminal interactif |
 | `netlab findings list\|show\|explain\|rescan` | Consultation des Findings et revérification (`rescan --session <id>`) |
 | `netlab report generate --session <id> --format html\|json` | Génération d'un rapport |
-| `netlab sentinel start\|status\|stop\|report` | Surveillance Sentinel |
+| `netlab sentinel start\|status\|stop\|report\|findings` | Surveillance et consultation des Findings Sentinel |
+| `netlab sentinel whitelist list\|add-host\|remove-host\|add-mac\|remove-mac\|add-port\|remove-port` | Administration de la whitelist Sentinel (hôtes, MAC, ports) ; fichier local `~/.netlab/baseline_whitelist.yaml` |
 | `netlab config show\|set`, `netlab cleanup` | Configuration et nettoyage des artefacts de labo |
+
+## Whitelist Sentinel (V1)
+
+Les commandes `netlab sentinel whitelist` administrent le fichier local
+`~/.netlab/baseline_whitelist.yaml` sans lancer de scan réseau. `list` ne crée
+pas le fichier ; une écriture crée les répertoires nécessaires et remplace le
+fichier de façon atomique.
+
+```bash
+netlab sentinel whitelist list
+netlab sentinel whitelist add-host 192.168.1.10
+netlab sentinel whitelist remove-host 192.168.1.10
+netlab sentinel whitelist add-mac AA:BB:CC:DD:EE:FF
+netlab sentinel whitelist remove-mac AA:BB:CC:DD:EE:FF
+netlab sentinel whitelist add-port 192.168.1.10 8080
+netlab sentinel whitelist remove-port 192.168.1.10 8080
+```
+
+- Les IP sont validées et stockées sous forme canonique ; les MAC sont
+  normalisées en minuscules séparées par `:` ; les ports doivent être compris
+  entre 1 et 65535.
+- Un ajout déjà présent est idempotent ; le retrait d'une entrée absente renvoie
+  un code de sortie 1 avec un message explicite.
+- Les autres entrées et le quota `sentinel_max_alerts_per_hour` sont préservés ;
+  le quota est affiché par `list` mais n'est pas modifiable par ces commandes.
+- Un fichier absent ou vide (zéro octet, ou {}) représente une whitelist vide valide.
+- Un fichier YAML illisible ou invalide est signalé et n'est jamais remplacé.
 
 ## Identifiants par défaut (T22)
 

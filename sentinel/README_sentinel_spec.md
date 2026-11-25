@@ -216,7 +216,7 @@ Message au déclenchement :
 [!] Sentinel passe en mode silencieux (3 alertes atteintes en 1h).
     La surveillance continue. Les événements sont enregistrés.
     Les nouvelles alertes ne seront plus affichées pendant 1h.
-    › netlab sentinel history  pour consulter l'historique
+    › netlab sentinel status  pour consulter l'état courant
 ```
 
 ### Sortie du mode silencieux (après 1h)
@@ -225,7 +225,7 @@ Message au déclenchement :
 [●] Sentinel reprend les alertes normales.
     Période silencieuse : 14:05 → 15:05
     Événements enregistrés pendant le silence : 7
-    › netlab sentinel history  pour consulter
+    › netlab sentinel findings list -s SESSION_ID  pour consulter
 ```
 
 ### Si le seuil est à nouveau atteint après la reprise
@@ -263,30 +263,42 @@ Si l'apprentissage réussit et que la baseline est vide (0 host) :
 
 ## 6. Whitelist — interface CLI
 
-### [APPROBATION REQUISE — Point B]
+### Commandes réellement disponibles
 
-Nouvelles commandes dans `cli.py` :
+Le groupe `netlab sentinel whitelist` exige une sous-commande. Ses sept commandes
+sont les suivantes :
 
 ```bash
-netlab sentinel allow port <ip> <port>        # autoriser un port sur un host
-netlab sentinel allow host <ip>               # autoriser un nouveau host
-netlab sentinel allow mac <ip> <mac>          # autoriser un changement de MAC
-
-netlab sentinel unallow port <ip> <port>      # retirer l'autorisation
-netlab sentinel unallow host <ip>
-netlab sentinel unallow mac <ip>
-
-netlab sentinel whitelist                     # afficher la whitelist courante
-netlab sentinel history                       # afficher l'historique des événements
-netlab sentinel help                          # aide complète
+netlab sentinel whitelist list
+netlab sentinel whitelist add-host <ip>
+netlab sentinel whitelist remove-host <ip>
+netlab sentinel whitelist add-mac <mac>
+netlab sentinel whitelist remove-mac <mac>
+netlab sentinel whitelist add-port <host> <port>
+netlab sentinel whitelist remove-port <host> <port>
 ```
 
-- `allow` et `unallow` écrivent dans `~/.netlab/baseline_whitelist.yaml`
-- Le YAML reste la source de vérité — les commandes CLI l'éditent proprement
-- L'utilisateur peut toujours éditer le YAML manuellement
-- Pas d'impact sur le schéma DB
+Elles modifient uniquement `~/.netlab/baseline_whitelist.yaml` ; aucune
+commande ne lance d'activité réseau ni ne modifie le schéma SQLite. Les IP sont
+validées et normalisées, les MAC sont stockées en minuscules avec séparateurs
+`:`, et les ports acceptés vont de 1 à 65535. `list` affiche les trois
+catégories et le quota, mais ne crée pas un fichier absent. Les écritures
+créent le fichier au besoin et remplacent atomiquement sa cible.
 
-**Non implémenté avant le GO final.**
+Une opération réussie (y compris un ajout déjà présent) renvoie le code 0.
+Retirer une entrée absente, une erreur de validation métier, un YAML
+illisible/invalide ou une erreur d'écriture renvoie le code 1 avec un
+diagnostic ; le fichier existant n'est pas réécrit en cas d'échec. Une erreur
+de syntaxe/typage des arguments ou l'absence de sous-commande renvoie le code 2
+(Typer). Un YAML chargé par la bibliothèque en mode
+non-strict ignore les entrées individuelles invalides, conserve les entrées
+valides et émet un avertissement ; le mode strict utilisé par l'administration
+refuse toute structure ou entrée invalide.
+
+Le YAML reste la source de vérité et peut aussi être édité manuellement. Les
+écritures atomiques suivent les symlinks valides sans remplacer le lien et
+préservent le mode ainsi que propriétaire/groupe lorsque le processus en a le
+droit. ACL, attributs étendus et contextes SELinux ne sont pas préservés.
 
 ---
 
@@ -361,17 +373,20 @@ EXPLAIN   → compréhension (savoir pourquoi c'est un risque)
 Suggestions affichées sur une ligne, rotation lente, en bas du status :
 
 ```
-Sentinel actif, pas d'alerte     →  › status  › history  › allow  › stop
-Sentinel actif, nouvelle alerte  →  › history  › findings  › allow  › explain
+Sentinel actif, pas d'alerte     →  › sentinel status  › sentinel stop
+Sentinel actif, nouvelle alerte  →  › sentinel findings list -s SESSION_ID
 Sentinel inactif                 →  › sentinel start  › sentinel status
-Mode silencieux actif            →  › history  (surveillance active, affichage suspendu)
+Mode silencieux actif            →  › sentinel status  (surveillance active, affichage suspendu)
 ```
 
 Aide complète à la demande :
 ```bash
-netlab sentinel help
+netlab sentinel --help
+netlab sentinel whitelist --help
 ```
-Affiche une table Rich statique, une ligne par commande. Pas de pagination.
+L'aide Sentinel liste les commandes réelles `start`, `status`, `stop`, `report`,
+`findings` et `whitelist`. `whitelist` nécessite l'une de ses sept sous-commandes
+et son aide dédiée les détaille. La commande `history` n'existe pas.
 
 ---
 
@@ -420,7 +435,7 @@ Si un host de la baseline ne répond plus :
 
 | Commandes | Fichier | Point |
 |---|---|---|
-| `sentinel allow/unallow/whitelist/history/help` | `cli.py` | **[B]** |
+| `sentinel start/status/stop/report/findings/whitelist` | `cli.py` | Commandes V1 disponibles |
 
 ### Non impacté
 
@@ -471,10 +486,9 @@ Si un host de la baseline ne répond plus :
 - Arrêt + redémarrage → compteur = 0
 
 ### whitelist.py
-- `allow port` écrit dans le YAML
-- `unallow port` retire du YAML
+- Les sous-commandes `whitelist add-port` / `remove-port` modifient le YAML
 - `is_whitelisted` retourne True pour entrée présente
-- Fichier absent → whitelist vide sans crash
+- Fichier absent ou vide (zéro octet, {}) → whitelist vide sans crash
 
 ### sentinel_manager.py
 - `last_check_time` mis à jour uniquement sur check réussi
@@ -492,12 +506,9 @@ Si un host de la baseline ne répond plus :
     + gateway_ip  TEXT NOT NULL DEFAULT ''
     + gateway_mac TEXT NOT NULL DEFAULT ''
 
-[B] Ajouter dans cli.py :
-    netlab sentinel allow port/host/mac
-    netlab sentinel unallow port/host/mac
-    netlab sentinel whitelist
-    netlab sentinel history
-    netlab sentinel help
+Commandes Sentinel actuellement exposées dans cli.py :
+    netlab sentinel start/status/stop/report/findings
+    netlab sentinel whitelist list/add-host/remove-host/add-mac/remove-mac/add-port/remove-port
 
 [C] Modifier table sessions (Option C1 retenue) :
     + sentinel_state          TEXT DEFAULT 'inactive'

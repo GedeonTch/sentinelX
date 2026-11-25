@@ -12,22 +12,35 @@ Rules enforced here:
 - A whitelisted change still produces an event (resolved=1) — it is never invisible
 
 CLI commands (implemented in cli.py) write to this YAML file:
-    netlab sentinel allow port <ip> <port>
-    netlab sentinel allow host <ip>
-    netlab sentinel allow mac <ip> <mac>
-    netlab sentinel unallow port/host/mac ...
+    netlab sentinel whitelist list
+    netlab sentinel whitelist add-host <ip> | remove-host <ip>
+    netlab sentinel whitelist add-mac <mac> | remove-mac <mac>
+    netlab sentinel whitelist add-port <host> <port> | remove-port <host> <port>
 """
 
 from __future__ import annotations
 
+import collections.abc
+import errno
+import ipaddress
+import os
 import re
+import secrets
+import stat
+from contextlib import contextmanager
 from dataclasses import dataclass, field
+from functools import wraps
+from inspect import signature
 from pathlib import Path
-from typing import List, Dict, Optional
+from typing import List, Dict, Optional, Tuple, Any, TextIO
 
 import yaml
 
 from core.logger import display
+
+
+class WhitelistError(Exception):
+    """Raised when the whitelist file cannot be read or is structurally invalid."""
 
 
 # ---------------------------------------------------------------------------
@@ -40,6 +53,146 @@ _DEFAULT_MAX_ALERTS = 3
 
 
 # ---------------------------------------------------------------------------
+# YAML loaders with whitelist-specific key validation
+# ---------------------------------------------------------------------------
+
+_YAML_MERGE_TAG = "tag:yaml.org,2002:merge"
+
+
+class _WhitelistYamlLoader(yaml.SafeLoader):
+    """Screen invalid mapping pairs before any YAML constructors run."""
+
+    strict_keys = True
+
+    def __init__(self, stream: str | bytes | TextIO) -> None:
+        super().__init__(stream)
+        self.key_warnings: List[str] = []
+        self._emptied_mappings: set[yaml.MappingNode] = set()
+
+    def compose_mapping_node(self, anchor: Optional[str]) -> yaml.MappingNode:
+        node = super().compose_mapping_node(anchor)
+        explicit_pairs = []
+        for key_node, value_node in node.value:
+            invalid_node = key_node
+            if key_node.tag == _YAML_MERGE_TAG:
+                problem = "clé de fusion YAML '<<'"
+            elif isinstance(key_node, (yaml.SequenceNode, yaml.MappingNode)):
+                problem = "clé YAML non hachable"
+            elif value_node.tag == _YAML_MERGE_TAG:
+                # A plain << can also be tagged as a merge in a value. Drop
+                # the pair without retagging the node: aliases may use it as a key.
+                problem = "valeur de fusion YAML '<<'"
+                invalid_node = value_node
+            else:
+                explicit_pairs.append((key_node, value_node))
+                continue
+
+            if self.strict_keys:
+                raise yaml.constructor.ConstructorError(
+                    "lors de la construction d'un mapping",
+                    node.start_mark,
+                    f"{problem} non autorisée",
+                    invalid_node.start_mark,
+                )
+            self.key_warnings.append(f"{problem} ignorée (ligne {invalid_node.start_mark.line + 1})")
+
+        if node.value and not explicit_pairs:
+            self._emptied_mappings.add(node)
+        node.value = explicit_pairs
+        return node
+
+    def compose_sequence_node(self, anchor: Optional[str]) -> yaml.SequenceNode:
+        node = super().compose_sequence_node(anchor)
+        if node.tag in ("tag:yaml.org,2002:omap", "tag:yaml.org,2002:pairs"):
+            # PyYAML requires one pair per item for these tags. An item emptied
+            # by an ignored directive/key must not invalidate the whole document.
+            node.value = [item for item in node.value if item not in self._emptied_mappings]
+        return node
+
+
+class StrictYamlLoader(_WhitelistYamlLoader):
+    """Reject merge directives, unhashable keys and duplicate mapping keys."""
+
+
+def _construct_mapping_strict(loader: StrictYamlLoader, node: yaml.MappingNode, deep: bool = False) -> Dict:
+    if isinstance(node, yaml.MappingNode):
+        loader.flatten_mapping(node)
+    if not isinstance(node, yaml.MappingNode):
+        raise yaml.constructor.ConstructorError(
+            None, None, f"noeud de mapping attendu, reçu {node.id}", node.start_mark
+        )
+    mapping: Dict = {}
+    for key_node, value_node in node.value:
+        key = loader.construct_object(key_node, deep=deep)
+        if not isinstance(key, collections.abc.Hashable):
+            raise yaml.constructor.ConstructorError(
+                "lors de la construction d'un mapping",
+                node.start_mark,
+                "clé non hachable trouvée",
+                key_node.start_mark,
+            )
+        if key in mapping:
+            raise yaml.constructor.ConstructorError(
+                "lors de la construction d'un mapping",
+                node.start_mark,
+                f"clé YAML dupliquée : {key!r}",
+                key_node.start_mark,
+            )
+        mapping[key] = loader.construct_object(value_node, deep=deep)
+    return mapping
+
+
+StrictYamlLoader.add_constructor(
+    yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG,
+    _construct_mapping_strict,
+)
+
+
+class TolerantYamlLoader(_WhitelistYamlLoader):
+    """Warn on invalid mapping keys and keep the first occurrence of duplicates."""
+
+    strict_keys = False
+
+
+def _construct_mapping_tolerant(loader: TolerantYamlLoader, node: yaml.MappingNode, deep: bool = False) -> Dict:
+    if isinstance(node, yaml.MappingNode):
+        loader.flatten_mapping(node)
+    if not isinstance(node, yaml.MappingNode):
+        return {}
+    mapping: Dict = {}
+    for key_node, value_node in node.value:
+        key = loader.construct_object(key_node, deep=deep)
+        if not isinstance(key, collections.abc.Hashable):
+            loader.key_warnings.append("clé YAML non hachable ignorée")
+            continue
+        if key in mapping:
+            loader.key_warnings.append(f"clé YAML dupliquée ignorée : {key!r}")
+            # Consume value node to keep parser state consistent
+            loader.construct_object(value_node, deep=deep)
+            continue
+        mapping[key] = loader.construct_object(value_node, deep=deep)
+    return mapping
+
+
+TolerantYamlLoader.add_constructor(
+    yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG,
+    _construct_mapping_tolerant,
+)
+
+
+def _load_yaml(stream: str | bytes | TextIO, *, strict: bool = False) -> Tuple[Any, List[str]]:
+    """Load a YAML stream without merges and with duplicate-key detection."""
+    if strict:
+        return yaml.load(stream, Loader=StrictYamlLoader), []
+    loader = TolerantYamlLoader(stream)
+    try:
+        data = loader.get_single_data()
+        return data, list(loader.key_warnings)
+    finally:
+        loader.dispose()
+
+
+# ---------------------------------------------------------------------------
 # Whitelist dataclass
 # ---------------------------------------------------------------------------
 
@@ -49,7 +202,7 @@ class Whitelist:
 
     Attributes:
         allowed_new_macs:        List of MAC addresses allowed to appear as new.
-        allowed_port_changes:    List of {host: ip, ports: [n, ...]} dicts.
+        allowed_port_changes:    List of {host: ip, ports: [n, ...], ...} dicts.
         allowed_new_hosts:       List of IP addresses allowed to appear as new hosts.
         sentinel_max_alerts_per_hour: Alert threshold before silent mode.
     """
@@ -63,126 +216,472 @@ class Whitelist:
 # Load
 # ---------------------------------------------------------------------------
 
-def load_whitelist(path: Path = WHITELIST_PATH) -> Whitelist:
-    """Load the whitelist from YAML file.
+def _parse_whitelist_data(
+    data, *, strict: bool = False, initial_warnings: Optional[List[str]] = None
+) -> Whitelist:
+    """Build a whitelist, rejecting all invalid data in strict mode.
 
-    Falls back to empty Whitelist with defaults if the file is missing
-    or malformed — never raises.
-
-    Args:
-        path: Path to baseline_whitelist.yaml (injectable for tests).
-
-    Returns:
-        Whitelist: Populated from file, or default empty whitelist.
+    Tolerant mode preserves valid categories and individual entries, matching
+    the historical best-effort loader while warning about discarded values.
     """
-    if not path.exists():
+    warnings: List[str] = list(initial_warnings or [])
+
+    if data is None:
+        # Option A: empty YAML file (0 bytes / comments only) is a valid empty whitelist
+        data = {}
+
+    if not isinstance(data, dict):
+        message = "le document YAML doit être un objet"
+        if strict:
+            raise ValueError(message)
+        detail = "; ".join([*warnings, message])
+        display(f"[yellow]Whitelist load warning: {detail} — using empty whitelist.[/yellow]")
         return Whitelist()
 
-    try:
-        with open(path, "r", encoding="utf-8") as f:
-            data = yaml.safe_load(f) or {}
-
-        return Whitelist(
-            allowed_new_macs=_normalize_macs(data.get("allowed_new_macs", [])),
-            allowed_port_changes=data.get("allowed_port_changes", []),
-            allowed_new_hosts=data.get("allowed_new_hosts", []),
-            sentinel_max_alerts_per_hour=int(
-                data.get("sentinel_max_alerts_per_hour", _DEFAULT_MAX_ALERTS)
-            ),
+    non_str_keys = [key for key in data if not isinstance(key, str)]
+    if non_str_keys:
+        if strict:
+            raise ValueError(
+                f"les clés du document YAML doivent être des chaînes : {', '.join(map(repr, non_str_keys))}"
+            )
+        warnings.append(
+            f"clé(s) non textuelle(s) ignorée(s) : {', '.join(map(repr, non_str_keys))}"
         )
+
+    allowed_keys = {
+        "allowed_new_macs",
+        "allowed_port_changes",
+        "allowed_new_hosts",
+        "sentinel_max_alerts_per_hour",
+    }
+    unknown_keys = {key for key in data if isinstance(key, str) and key not in allowed_keys}
+    if unknown_keys:
+        sorted_unknown = ", ".join(map(str, sorted(unknown_keys, key=str)))
+        if strict:
+            raise ValueError(f"clés inconnues : {sorted_unknown}")
+        warnings.append(f"clés inconnues ignorées : {sorted_unknown}")
+
+    def invalid(message: str) -> None:
+        if strict:
+            raise ValueError(message)
+        warnings.append(message)
+
+    raw_macs = data.get("allowed_new_macs", [])
+    macs = []
+    if not isinstance(raw_macs, list):
+        invalid("allowed_new_macs doit être une liste")
+    else:
+        for mac in raw_macs:
+            normalized = _normalize_mac(mac) if isinstance(mac, str) else ""
+            if normalized:
+                macs.append(normalized)
+            else:
+                invalid(f"adresse MAC invalide ignorée : {mac!r}")
+
+    raw_hosts = data.get("allowed_new_hosts", [])
+    hosts = []
+    if not isinstance(raw_hosts, list):
+        invalid("allowed_new_hosts doit être une liste")
+    else:
+        for host in raw_hosts:
+            if isinstance(host, str):
+                try:
+                    hosts.append(str(ipaddress.ip_address(host)))
+                except ValueError:
+                    invalid(f"adresse IP hôte invalide ignorée : {host!r}")
+            else:
+                invalid(f"hôte invalide ignoré : {host!r}")
+
+    raw_port_changes = data.get("allowed_port_changes", [])
+    port_changes = []
+    if not isinstance(raw_port_changes, list):
+        invalid("allowed_port_changes doit être une liste")
+    else:
+        for index, entry in enumerate(raw_port_changes):
+            if not isinstance(entry, dict):
+                invalid(f"entrée de port {index} invalide, ignorée")
+                continue
+            if "host" not in entry or "ports" not in entry:
+                invalid(f"entrée de port {index} incomplète (champs obligatoires 'host' et 'ports'), ignorée")
+                continue
+            if not isinstance(entry.get("host"), str):
+                invalid(f"entrée de port {index} : le champ 'host' doit être une chaîne")
+                continue
+            try:
+                host = str(ipaddress.ip_address(entry["host"]))
+            except ValueError:
+                invalid(f"adresse IP invalide pour l'entrée de port {index} : {entry['host']!r}")
+                continue
+
+            raw_ports = entry["ports"]
+            if not isinstance(raw_ports, list):
+                invalid(f"liste de ports {index} invalide, entrée ignorée")
+                continue
+
+            ports = []
+            has_invalid_port = False
+            for port in raw_ports:
+                if isinstance(port, int) and not isinstance(port, bool) and 1 <= port <= 65535:
+                    ports.append(port)
+                else:
+                    has_invalid_port = True
+                    invalid(f"port invalide ignoré dans l'entrée {index} : {port!r}")
+
+            if ports and (not has_invalid_port or not strict):
+                # Preserve all extra fields (e.g. comment) from the original entry
+                entry_copy = dict(entry)
+                entry_copy["host"] = host
+                entry_copy["ports"] = ports
+                port_changes.append(entry_copy)
+
+    raw_quota = data.get("sentinel_max_alerts_per_hour", _DEFAULT_MAX_ALERTS)
+    try:
+        if isinstance(raw_quota, bool) or (strict and type(raw_quota) is not int):
+            raise ValueError("type non accepté")
+        quota = int(raw_quota)
+    except (TypeError, ValueError, OverflowError):
+        invalid("sentinel_max_alerts_per_hour doit être un entier")
+        quota = _DEFAULT_MAX_ALERTS
+
+    if warnings:
+        display(
+            "[yellow]Whitelist load warning: entrées invalides ignorées : "
+            + "; ".join(warnings)
+            + "[/yellow]"
+        )
+
+    return Whitelist(
+        allowed_new_macs=macs,
+        allowed_port_changes=port_changes,
+        allowed_new_hosts=hosts,
+        sentinel_max_alerts_per_hour=quota,
+    )
+
+
+def _resolve_whitelist_path(path: Path, *, for_write: bool = False) -> Path:
+    """Resolve a whitelist path without ever replacing its final symlink."""
+    path = Path(path)
+    try:
+        if path.is_symlink():
+            # strict=True distinguishes a broken link from a missing whitelist.
+            return path.resolve(strict=True)
+        if for_write:
+            return path.parent.resolve(strict=True) / path.name
+        return path.resolve(strict=False)
+    except (OSError, RuntimeError) as exc:
+        raise WhitelistError(f"Résolution du chemin impossible : {exc}") from exc
+
+
+def _same_host(h1: object, h2: object) -> bool:
+    """Compare two hosts (IP addresses or strings), canonicalizing IPs when possible."""
+    if not isinstance(h1, str) or not isinstance(h2, str):
+        return h1 == h2
+    try:
+        return ipaddress.ip_address(h1) == ipaddress.ip_address(h2)
+    except ValueError:
+        return h1 == h2
+
+
+def load_whitelist(path: Path = WHITELIST_PATH, *, strict: bool = False) -> Whitelist:
+    """Load the whitelist, tolerantly by default or fully validating in strict mode."""
+    try:
+        resolved = _resolve_whitelist_path(path)
+        if not resolved.exists():
+            return Whitelist()
+        with open(resolved, "r", encoding="utf-8") as f:
+            data, yaml_warnings = _load_yaml(f, strict=strict)
+        return _parse_whitelist_data(data, strict=strict, initial_warnings=yaml_warnings)
     except Exception as exc:
+        if strict:
+            if isinstance(exc, WhitelistError):
+                raise
+            raise WhitelistError(str(exc)) from exc
         display(f"[yellow]Whitelist load warning: {exc} — using empty whitelist.[/yellow]")
         return Whitelist()
 
 
 # ---------------------------------------------------------------------------
-# Save (used by CLI allow/unallow commands)
+# Save (used by CLI whitelist commands)
 # ---------------------------------------------------------------------------
 
-def save_whitelist(whitelist: Whitelist, path: Path = WHITELIST_PATH) -> None:
-    """Write the current whitelist back to YAML.
+@contextmanager
+def _whitelist_lock(path: Path):
+    """Hold a stable cross-platform process lock beside the resolved target."""
+    import portalocker
 
-    Creates parent directories if needed.
+    lock_path = path.with_name(path.name + ".lock")
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(lock_path, os.O_RDWR | os.O_CREAT, 0o600)
+    stream = os.fdopen(fd, "a+b")
+    try:
+        portalocker.lock(stream, portalocker.LOCK_EX)
+        yield
+    finally:
+        try:
+            portalocker.unlock(stream)
+        finally:
+            stream.close()
 
-    Args:
-        whitelist: Whitelist object to serialize.
-        path:      Destination path.
-    """
+
+def _existing_file_for_write(path: Path):
+    """Check effective write access and return existing file metadata if present."""
+    try:
+        fd = os.open(path, os.O_WRONLY | getattr(os, "O_BINARY", 0))
+    except FileNotFoundError:
+        return None
+    try:
+        return os.fstat(fd)
+    finally:
+        os.close(fd)
+
+
+def _write_atomic(whitelist: Whitelist, path: Path) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
+    existing = _existing_file_for_write(path)
     data = {
         "allowed_new_macs": whitelist.allowed_new_macs,
         "allowed_port_changes": whitelist.allowed_port_changes,
         "allowed_new_hosts": whitelist.allowed_new_hosts,
         "sentinel_max_alerts_per_hour": whitelist.sentinel_max_alerts_per_hour,
     }
-    with open(path, "w", encoding="utf-8") as f:
-        yaml.dump(data, f, default_flow_style=False, allow_unicode=True)
+
+    temp_path = None
+    fd = None
+    try:
+        # os.open applies the current umask without inspecting or changing it.
+        for _ in range(100):
+            candidate = path.parent / f".{path.name}.{secrets.token_hex(8)}.tmp"
+            try:
+                fd = os.open(
+                    candidate,
+                    os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0),
+                    0o666,
+                )
+                temp_path = candidate
+                break
+            except FileExistsError:
+                continue
+        if fd is None or temp_path is None:
+            raise FileExistsError("impossible de créer un fichier temporaire unique")
+        if os.name == "nt":
+            os.chmod(temp_path, 0o600)
+
+        if existing is not None:
+            if hasattr(os, "fchown"):
+                try:
+                    os.fchown(fd, existing.st_uid, existing.st_gid)
+                except PermissionError as exc:
+                    if exc.errno not in (errno.EPERM, errno.EACCES):
+                        raise
+                except OSError:
+                    raise
+            try:
+                if hasattr(os, "fchmod"):
+                    os.fchmod(fd, stat.S_IMODE(existing.st_mode))
+                else:
+                    os.chmod(temp_path, stat.S_IMODE(existing.st_mode))
+            except OSError:
+                # Preserve the target on platforms that cannot alter file modes.
+                raise
+
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            fd = None
+            yaml.safe_dump(data, stream, default_flow_style=False, allow_unicode=True)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temp_path, path)
+        temp_path = None
+    finally:
+        if fd is not None:
+            os.close(fd)
+        if temp_path is not None:
+            try:
+                temp_path.unlink()
+            except OSError:
+                pass
+
+
+def save_whitelist(
+    whitelist: Whitelist, path: Path = WHITELIST_PATH, *, _lock_held: bool = False
+) -> None:
+    """Atomically save YAML, preserving supported metadata of an existing file.
+
+    Existing file effective write access is checked by opening it for writing
+    without truncation (so ACL and other kernel-enforced permissions apply).
+    Its mode is preserved; owner/group are preserved when the process has
+    permission. ACLs, xattrs and SELinux contexts are not preserved. A new file
+    is created with mode 0666 filtered by the process umask.
+    """
+    path = Path(path)
+    if not path.is_symlink():
+        path.parent.mkdir(parents=True, exist_ok=True)
+    resolved = _resolve_whitelist_path(path, for_write=True)
+    if _lock_held:
+        _write_atomic(whitelist, resolved)
+    else:
+        with _whitelist_lock(resolved):
+            _write_atomic(whitelist, resolved)
+
+
+def _locked_mutation(function):
+    """Serialize each complete load-modify-save operation across processes."""
+    function_signature = signature(function)
+
+    @wraps(function)
+    def wrapped(*args, **kwargs):
+        bound = function_signature.bind(*args, **kwargs)
+        bound.apply_defaults()
+        path = Path(bound.arguments["path"])
+        if not path.is_symlink():
+            path.parent.mkdir(parents=True, exist_ok=True)
+        resolved = _resolve_whitelist_path(path, for_write=True)
+        bound.arguments["path"] = resolved
+        with _whitelist_lock(resolved):
+            return function(*bound.args, **bound.kwargs)
+
+    return wrapped
 
 
 # ---------------------------------------------------------------------------
 # Allow / Unallow helpers (called by CLI)
 # ---------------------------------------------------------------------------
 
-def allow_port(ip: str, port: int, path: Path = WHITELIST_PATH) -> None:
+@_locked_mutation
+def allow_port(ip: str, port: int, path: Path = WHITELIST_PATH, *,
+               strict: bool = False) -> bool:
     """Add a port authorization for a specific host.
 
-    Args:
-        ip:   Host IP address.
-        port: TCP port number to authorize.
-        path: Whitelist file path.
-    """
-    wl = load_whitelist(path)
-    for entry in wl.allowed_port_changes:
-        if entry.get("host") == ip:
-            if port not in entry.get("ports", []):
-                entry["ports"].append(port)
-            save_whitelist(wl, path)
-            return
-    wl.allowed_port_changes.append({"host": ip, "ports": [port]})
-    save_whitelist(wl, path)
-
-
-def unallow_port(ip: str, port: int, path: Path = WHITELIST_PATH) -> None:
-    """Remove a port authorization for a specific host.
+    Returns True when the file was changed, False when the port was already
+    authorized (no write).
 
     Args:
-        ip:   Host IP address.
-        port: TCP port number to remove.
-        path: Whitelist file path.
+        ip:     Host IP address.
+        port:   TCP port number to authorize.
+        path:   Whitelist file path.
+        strict: Raise WhitelistError on an unreadable or invalid file.
     """
-    wl = load_whitelist(path)
+    try:
+        canonical_ip = str(ipaddress.ip_address(ip))
+    except ValueError as exc:
+        raise ValueError(f"Adresse IP invalide : {ip}") from exc
+    if isinstance(port, bool) or not isinstance(port, int) or not (1 <= port <= 65535):
+        raise ValueError(f"Port invalide (1-65535) : {port}")
+
+    wl = load_whitelist(path, strict=strict)
+
+    # Search the port in all entries of the host before any insertion
     for entry in wl.allowed_port_changes:
-        if entry.get("host") == ip and port in entry.get("ports", []):
-            entry["ports"].remove(port)
-    wl.allowed_port_changes = [e for e in wl.allowed_port_changes if e.get("ports")]
-    save_whitelist(wl, path)
+        if isinstance(entry, dict) and _same_host(entry.get("host"), canonical_ip):
+            ports = entry.get("ports")
+            if isinstance(ports, list) and port in ports:
+                return False
+
+    # Port is absent; append into the first existing entry for this host if present
+    for entry in wl.allowed_port_changes:
+        if isinstance(entry, dict) and _same_host(entry.get("host"), canonical_ip):
+            entry.setdefault("ports", []).append(port)
+            save_whitelist(wl, path, _lock_held=True)
+            return True
+
+    # Otherwise create a new entry for this host
+    wl.allowed_port_changes.append({"host": canonical_ip, "ports": [port]})
+    save_whitelist(wl, path, _lock_held=True)
+    return True
 
 
-def allow_host(ip: str, path: Path = WHITELIST_PATH) -> None:
+@_locked_mutation
+def unallow_port(ip: str, port: int, path: Path = WHITELIST_PATH, *,
+                 strict: bool = False) -> bool:
+    """Remove a port authorization for a specific host across all entries.
+
+    Returns True when the port was removed, False when it was absent
+    (no write).
+
+    Args:
+        ip:     Host IP address.
+        port:   TCP port number to remove.
+        path:   Whitelist file path.
+        strict: Raise WhitelistError on an unreadable or invalid file.
+    """
+    try:
+        canonical_ip = str(ipaddress.ip_address(ip))
+    except ValueError as exc:
+        raise ValueError(f"Adresse IP invalide : {ip}") from exc
+    if isinstance(port, bool) or not isinstance(port, int) or not (1 <= port <= 65535):
+        raise ValueError(f"Port invalide (1-65535) : {port}")
+
+    wl = load_whitelist(path, strict=strict)
+    removed = False
+    for entry in wl.allowed_port_changes:
+        if isinstance(entry, dict) and _same_host(entry.get("host"), canonical_ip):
+            ports = entry.get("ports")
+            if isinstance(ports, list) and port in ports:
+                entry["ports"] = [p for p in ports if p != port]
+                removed = True
+
+    if not removed:
+        return False
+
+    wl.allowed_port_changes = [
+        e for e in wl.allowed_port_changes
+        if isinstance(e, dict) and e.get("ports")
+    ]
+    save_whitelist(wl, path, _lock_held=True)
+    return True
+
+
+@_locked_mutation
+def allow_host(ip: str, path: Path = WHITELIST_PATH, *, strict: bool = False) -> bool:
     """Add a new host IP to the whitelist.
 
-    Args:
-        ip:   Host IP address to authorize.
-        path: Whitelist file path.
-    """
-    wl = load_whitelist(path)
-    if ip not in wl.allowed_new_hosts:
-        wl.allowed_new_hosts.append(ip)
-    save_whitelist(wl, path)
-
-
-def unallow_host(ip: str, path: Path = WHITELIST_PATH) -> None:
-    """Remove a host IP from the whitelist.
+    Returns True when the file was changed, False when the host was already
+    authorized (no write).
 
     Args:
-        ip:   Host IP address to remove.
-        path: Whitelist file path.
+        ip:     Host IP address to authorize.
+        path:   Whitelist file path.
+        strict: Raise WhitelistError on an unreadable or invalid file.
     """
-    wl = load_whitelist(path)
-    wl.allowed_new_hosts = [h for h in wl.allowed_new_hosts if h != ip]
-    save_whitelist(wl, path)
+    try:
+        canonical = str(ipaddress.ip_address(ip))
+    except ValueError as exc:
+        raise ValueError(f"Adresse IP invalide : {ip}") from exc
+
+    wl = load_whitelist(path, strict=strict)
+    if any(_same_host(h, canonical) for h in wl.allowed_new_hosts):
+        return False
+    wl.allowed_new_hosts.append(canonical)
+    save_whitelist(wl, path, _lock_held=True)
+    return True
 
 
+@_locked_mutation
+def unallow_host(ip: str, path: Path = WHITELIST_PATH, *, strict: bool = False) -> bool:
+    """Remove a host IP from the whitelist across all entries.
+
+    Returns True when the host was removed, False when it was absent
+    (no write).
+
+    Args:
+        ip:     Host IP address to remove.
+        path:   Whitelist file path.
+        strict: Raise WhitelistError on an unreadable or invalid file.
+    """
+    try:
+        canonical = str(ipaddress.ip_address(ip))
+    except ValueError as exc:
+        raise ValueError(f"Adresse IP invalide : {ip}") from exc
+
+    wl = load_whitelist(path, strict=strict)
+    initial_len = len(wl.allowed_new_hosts)
+    wl.allowed_new_hosts = [h for h in wl.allowed_new_hosts if not _same_host(h, canonical)]
+    if len(wl.allowed_new_hosts) == initial_len:
+        return False
+    save_whitelist(wl, path, _lock_held=True)
+    return True
+
+
+@_locked_mutation
 def allow_mac(ip: str, mac: str, path: Path = WHITELIST_PATH) -> None:
     """Add a MAC address to the allowed new MACs list.
 
@@ -193,9 +692,9 @@ def allow_mac(ip: str, mac: str, path: Path = WHITELIST_PATH) -> None:
     """
     wl = load_whitelist(path)
     normalized = _normalize_mac(mac)
-    if normalized and normalized not in wl.allowed_new_macs:
+    if normalized and not any(_normalize_mac(m) == normalized for m in wl.allowed_new_macs):
         wl.allowed_new_macs.append(normalized)
-    save_whitelist(wl, path)
+        save_whitelist(wl, path, _lock_held=True)
 
 
 def unallow_mac(ip: str, path: Path = WHITELIST_PATH) -> None:
@@ -215,6 +714,50 @@ def unallow_mac(ip: str, path: Path = WHITELIST_PATH) -> None:
         f"[yellow]unallow mac for {ip}: edit ~/.netlab/baseline_whitelist.yaml "
         f"directly to remove specific MACs.[/yellow]"
     )
+
+
+@_locked_mutation
+def add_mac(mac: str, path: Path = WHITELIST_PATH, *, strict: bool = False) -> bool:
+    """Add one normalized MAC address to the allowed new MACs list.
+
+    ``unallow_mac`` is IP-oriented and intentionally a no-op in V1; the CLI
+    needs a MAC-oriented removal, which lives here.
+
+    Returns True when the file was changed, False when the MAC was already
+    authorized (no write). Raises ValueError for an invalid MAC.
+    """
+    normalized = _normalize_mac(mac)
+    if not normalized:
+        raise ValueError(f"Adresse MAC invalide : {mac}")
+    wl = load_whitelist(path, strict=strict)
+    if any(_normalize_mac(m) == normalized for m in wl.allowed_new_macs):
+        return False
+    wl.allowed_new_macs.append(normalized)
+    save_whitelist(wl, path, _lock_held=True)
+    return True
+
+
+@_locked_mutation
+def remove_mac(mac: str, path: Path = WHITELIST_PATH, *, strict: bool = False) -> bool:
+    """Remove all occurrences of a normalized MAC address from the allowed new MACs list.
+
+    Returns True when the MAC was removed, False when it was absent (no write).
+    Raises ValueError for an invalid MAC.
+    """
+    normalized = _normalize_mac(mac)
+    if not normalized:
+        raise ValueError(f"Adresse MAC invalide : {mac}")
+    wl = load_whitelist(path, strict=strict)
+    initial_len = len(wl.allowed_new_macs)
+    wl.allowed_new_macs = [
+        m for m in wl.allowed_new_macs
+        if _normalize_mac(m) != normalized
+    ]
+    if len(wl.allowed_new_macs) == initial_len:
+        return False
+    save_whitelist(wl, path, _lock_held=True)
+    return True
+    return True
 
 
 # ---------------------------------------------------------------------------

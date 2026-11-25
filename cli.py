@@ -1934,6 +1934,212 @@ def sentinel_findings_show(
         display(Text(f"{label} : {safe_text(value)}"))
 
 
+# ---------------------------------------------------------------------------
+# netlab sentinel whitelist
+# ---------------------------------------------------------------------------
+
+sentinel_whitelist_app = typer.Typer(
+    help="Administrer la whitelist Sentinel (fichier YAML local)."
+)
+sentinel_app.add_typer(sentinel_whitelist_app, name="whitelist")
+
+
+def _sentinel_whitelist_module():
+    from sentinel import whitelist as whitelist_module
+    return whitelist_module
+
+
+def _sentinel_whitelist_fail(message: str, exc: Optional[BaseException] = None):
+    if exc is not None:
+        exc_str = str(exc).strip()
+        redundant_prefixes = (
+            "Lecture de la whitelist impossible :",
+            "Lecture de la whitelist impossible",
+            "Lecture impossible :",
+            "Lecture impossible",
+            "Écriture de la whitelist impossible :",
+            "Écriture de la whitelist impossible",
+        )
+        changed = True
+        while changed:
+            changed = False
+            for prefix in redundant_prefixes:
+                if exc_str.startswith(prefix):
+                    exc_str = exc_str[len(prefix):].strip()
+                    changed = True
+        detail = f"{message} : {exc_str}" if exc_str else message
+    else:
+        detail = message
+    display(Text(detail, style="red"))
+    raise typer.Exit(code=1)
+
+
+def _sentinel_whitelist_apply(action, *args, **kwargs) -> bool:
+    module = _sentinel_whitelist_module()
+    try:
+        return action(*args, **kwargs)
+    except module.WhitelistError as exc:
+        _sentinel_whitelist_fail("Lecture de la whitelist impossible", exc)
+    except OSError as exc:
+        _sentinel_whitelist_fail("Écriture de la whitelist impossible", exc)
+    except ValueError as exc:
+        _sentinel_whitelist_fail("Entrée invalide", exc)
+
+
+def _sentinel_whitelist_ip(value: str) -> str:
+    try:
+        return str(ipaddress.ip_address(value))
+    except ValueError:
+        _sentinel_whitelist_fail(f"Adresse IP invalide : {value}")
+
+
+def _sentinel_whitelist_mac(value: str) -> str:
+    module = _sentinel_whitelist_module()
+    normalized = module._normalize_mac(value)
+    if not normalized:
+        _sentinel_whitelist_fail(f"Adresse MAC invalide : {value}")
+    return normalized
+
+
+def _sentinel_whitelist_port(value: int) -> int:
+    if not 1 <= value <= 65535:
+        _sentinel_whitelist_fail(f"Port invalide (1-65535) : {value}")
+    return value
+
+
+@sentinel_whitelist_app.command("list")
+def sentinel_whitelist_list() -> None:
+    """Afficher les trois catégories autorisées et le quota configuré."""
+    module = _sentinel_whitelist_module()
+    path = module.WHITELIST_PATH
+    try:
+        wl = module.load_whitelist(path, strict=True)
+    except (module.WhitelistError, OSError) as exc:
+        _sentinel_whitelist_fail("Lecture de la whitelist impossible", exc)
+
+    table = Table(title="Whitelist Sentinel", box=box.ROUNDED)
+    table.add_column("Catégorie", style="bold")
+    table.add_column("Entrées")
+    table.add_row(
+        "Hôtes autorisés",
+        "\n".join(escape(host) for host in wl.allowed_new_hosts) or "—",
+    )
+    table.add_row(
+        "MAC autorisées",
+        "\n".join(escape(mac) for mac in wl.allowed_new_macs) or "—",
+    )
+    port_lines = []
+    for entry in wl.allowed_port_changes:
+        host = escape(str(entry.get("host", "?")))
+        ports = ", ".join(str(port) for port in entry.get("ports", [])) or "—"
+        port_lines.append(f"{host} : {ports}")
+    table.add_row("Ports autorisés", "\n".join(port_lines) or "—")
+    display(table)
+    display(
+        f"Quota configuré : {wl.sentinel_max_alerts_per_hour} notifications/heure "
+        "(lecture seule)"
+    )
+    display(Text(f"Fichier : {path}", style="dim"))
+
+
+@sentinel_whitelist_app.command("add-host")
+def sentinel_whitelist_add_host(
+    ip: str = typer.Argument(..., help="Adresse IP de l'hôte à autoriser."),
+) -> None:
+    """Autoriser un nouvel hôte."""
+    module = _sentinel_whitelist_module()
+    canonical = _sentinel_whitelist_ip(ip)
+    changed = _sentinel_whitelist_apply(
+        module.allow_host, canonical, module.WHITELIST_PATH, strict=True
+    )
+    if changed:
+        display(Text(f"Hôte autorisé : {canonical}", style="green"))
+    else:
+        display(Text(f"Hôte déjà autorisé : {canonical} (aucun changement)", style="yellow"))
+
+
+@sentinel_whitelist_app.command("remove-host")
+def sentinel_whitelist_remove_host(
+    ip: str = typer.Argument(..., help="Adresse IP de l'hôte à retirer."),
+) -> None:
+    """Retirer un hôte autorisé."""
+    module = _sentinel_whitelist_module()
+    canonical = _sentinel_whitelist_ip(ip)
+    changed = _sentinel_whitelist_apply(
+        module.unallow_host, canonical, module.WHITELIST_PATH, strict=True
+    )
+    if not changed:
+        _sentinel_whitelist_fail(f"Hôte absent de la whitelist : {canonical}")
+    display(Text(f"Hôte retiré : {canonical}", style="green"))
+
+
+@sentinel_whitelist_app.command("add-mac")
+def sentinel_whitelist_add_mac(
+    mac: str = typer.Argument(..., help="Adresse MAC à autoriser."),
+) -> None:
+    """Autoriser une adresse MAC."""
+    module = _sentinel_whitelist_module()
+    normalized = _sentinel_whitelist_mac(mac)
+    changed = _sentinel_whitelist_apply(
+        module.add_mac, normalized, module.WHITELIST_PATH, strict=True
+    )
+    if changed:
+        display(Text(f"MAC autorisée : {normalized}", style="green"))
+    else:
+        display(Text(f"MAC déjà autorisée : {normalized} (aucun changement)", style="yellow"))
+
+
+@sentinel_whitelist_app.command("remove-mac")
+def sentinel_whitelist_remove_mac(
+    mac: str = typer.Argument(..., help="Adresse MAC à retirer."),
+) -> None:
+    """Retirer une adresse MAC autorisée."""
+    module = _sentinel_whitelist_module()
+    normalized = _sentinel_whitelist_mac(mac)
+    changed = _sentinel_whitelist_apply(
+        module.remove_mac, normalized, module.WHITELIST_PATH, strict=True
+    )
+    if not changed:
+        _sentinel_whitelist_fail(f"MAC absente de la whitelist : {normalized}")
+    display(Text(f"MAC retirée : {normalized}", style="green"))
+
+
+@sentinel_whitelist_app.command("add-port")
+def sentinel_whitelist_add_port(
+    host: str = typer.Argument(..., help="Adresse IP de l'hôte."),
+    port: int = typer.Argument(..., help="Port TCP à autoriser (1-65535)."),
+) -> None:
+    """Autoriser un port sur un hôte."""
+    module = _sentinel_whitelist_module()
+    canonical = _sentinel_whitelist_ip(host)
+    number = _sentinel_whitelist_port(port)
+    changed = _sentinel_whitelist_apply(
+        module.allow_port, canonical, number, module.WHITELIST_PATH, strict=True
+    )
+    if changed:
+        display(Text(f"Port autorisé : {canonical}:{number}", style="green"))
+    else:
+        display(Text(f"Port déjà autorisé : {canonical}:{number} (aucun changement)",
+                     style="yellow"))
+
+
+@sentinel_whitelist_app.command("remove-port")
+def sentinel_whitelist_remove_port(
+    host: str = typer.Argument(..., help="Adresse IP de l'hôte."),
+    port: int = typer.Argument(..., help="Port TCP à retirer (1-65535)."),
+) -> None:
+    """Retirer un port autorisé sur un hôte."""
+    module = _sentinel_whitelist_module()
+    canonical = _sentinel_whitelist_ip(host)
+    number = _sentinel_whitelist_port(port)
+    changed = _sentinel_whitelist_apply(
+        module.unallow_port, canonical, number, module.WHITELIST_PATH, strict=True
+    )
+    if not changed:
+        _sentinel_whitelist_fail(f"Port absent de la whitelist : {canonical}:{number}")
+    display(Text(f"Port retiré : {canonical}:{number}", style="green"))
+
+
 @sentinel_app.command("start", cls=SentinelHelpCommand, epilog=START_EXAMPLES)
 def sentinel_start(
     target: str = typer.Option(
