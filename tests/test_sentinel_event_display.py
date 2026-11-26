@@ -1,4 +1,4 @@
-"""Presentation of Sentinel events: colour of the Type value and the 'Port N closed' label.
+"""Presentation of Sentinel events: colour of the Type value and D1 port labels.
 
 Presentation only. The persisted event type and detail are not changed: the
 detail stored by the manager stays 'port N not open'.
@@ -73,13 +73,13 @@ class TestTypeColours:
 
 
 class TestClosedPortLabel:
-    def test_closed_port_is_labelled_closed(self):
+    def test_historical_port_without_proof_uses_neutral_label(self):
         change = NetworkChange('port_not_open', HOST, 'port 80 not open', 'evidence', port=80)
-        assert presentation_detail(change) == 'Port 80 closed'
+        assert presentation_detail(change) == 'Port 80 not open (historique, preuve absente)'
 
-    def test_label_is_derived_from_stored_detail_when_port_field_is_missing(self):
+    def test_historical_label_is_derived_from_stored_detail_when_port_field_is_missing(self):
         change = NetworkChange('port_not_open', HOST, 'port 22 not open', 'evidence')
-        assert presentation_detail(change) == 'Port 22 closed'
+        assert presentation_detail(change) == 'Port 22 not open (historique, preuve absente)'
 
     def test_other_types_keep_their_detail(self):
         change = NetworkChange('new_port', HOST, 'port 8080 opened', 'evidence', port=8080)
@@ -90,25 +90,24 @@ class TestClosedPortLabel:
         presentation_detail(change)
         assert change.detail == 'port 80 not open'
 
-    def test_monitor_view_shows_closed_label_and_keeps_the_stored_detail(self, store):
+    def test_monitor_view_shows_historical_label_and_keeps_the_stored_detail(self, store):
         counter = AlertCounter(clock=store)
         counter.bind(NET)
         change = NetworkChange('port_not_open', HOST, 'port 80 not open', 'evidence', port=80)
         out = io.StringIO()
         with MonitorView(NET, 60, counter, Console(file=out, width=100), session_id=RUN) as view:
             view.emit('12:00:00', change, event_id='evt-1', session_id=RUN)
-        assert 'Port 80 closed' in out.getvalue()
-        assert 'not open' not in out.getvalue()
-        assert view.rows[-1][3] == 'Port 80 closed'
+        assert 'Port 80 not open (historique, preuve absente)' in out.getvalue()
+        assert view.rows[-1][3] == 'Port 80 not open (historique, preuve absente)'
         assert view.rows[-1][4] == 'evt-1'
         assert change.detail == 'port 80 not open'
 
-    def test_standalone_fallback_uses_the_closed_label(self, monkeypatch):
+    def test_standalone_fallback_uses_the_historical_label(self, monkeypatch):
         shown = []
         monkeypatch.setattr(alerting, 'display', lambda message: shown.append(message))
         change = NetworkChange('port_not_open', HOST, 'port 80 not open', 'evidence', port=80)
         alerting._display_observation(change)
-        assert shown[-1].plain == f'[INFO] {HOST} — Port 80 closed'
+        assert shown[-1].plain == f'[INFO] {HOST} — Port 80 not open (historique, preuve absente)'
 
     def test_standalone_fallback_keeps_other_observations(self, monkeypatch):
         shown = []
@@ -119,7 +118,7 @@ class TestClosedPortLabel:
 
 
 class TestTerminalAndPersistence:
-    def test_tty_console_shows_closed_label(self, store):
+    def test_tty_console_shows_historical_label(self, store):
         counter = AlertCounter(clock=store)
         counter.bind(NET)
         change = NetworkChange('port_not_open', HOST, 'port 80 not open', 'evidence', port=80)
@@ -128,8 +127,8 @@ class TestTerminalAndPersistence:
                                                     color_system='standard', width=100),
                            session_id=RUN)
         view.emit('12:00:00', change, event_id='evt-tty', session_id=RUN)  # no live frame here
-        assert 'Port 80 closed' in out.getvalue()
-        assert 'not open' not in out.getvalue()
+        assert 'Port 80 not open (historique, preuve absente)' in out.getvalue()
+        assert '"proof"' not in out.getvalue()
 
     def test_unauthorised_closed_port_fallback_and_stored_detail(self, store, monkeypatch):
         shown = []
@@ -138,7 +137,7 @@ class TestTerminalAndPersistence:
         change = NetworkChange('port_not_open', HOST, 'port 80 not open', 'evidence', port=80)
         process_changes([change], RUN, Whitelist(), counter, network_id=NET,
                         stamp=EventStamp(NET, clock=counter.clock))
-        assert shown[-1].plain == f'[INFO] {HOST} — Port 80 closed'
+        assert shown[-1].plain == f'[INFO] {HOST} — Port 80 not open (historique, preuve absente)'
         events = [e for e in db.sentinel_get_events(NET) if e['type'] == 'port_not_open']
         assert len(events) == 1
         assert events[0]['details']['detail'] == 'port 80 not open'

@@ -230,7 +230,7 @@ def process_changes(changes: List[NetworkChange], session_id: str, whitelist: Wh
             sentinel_save_event(network_id, event_id, change.change_type, now, None,
                                 details, resolved=authorized or silent)
         if authorized:
-            display(Text(safe_text(f"[INFO] {change.asset_ip} — {presentation_detail(change)} (changement autorisé / whitelisté)"), style='dim'))
+            display(Text(safe_text(f"[INFO] {change.asset_ip} — {presentation_detail(change, details.get('proof'))} (changement autorisé / whitelisté)"), style='dim'))
             counter.refresh()
             continue
         if silent:
@@ -240,10 +240,11 @@ def process_changes(changes: List[NetworkChange], session_id: str, whitelist: Wh
         if change.change_type in NO_FINDING_TYPES:
             def emit():
                 if counter.view is None:
-                    _display_observation(change)
+                    _display_observation(change, details.get('proof'))
                     get_console().file.flush()
                 else:
-                    counter.view.emit(now, change, event_id=event_id, session_id=session_id)
+                    counter.view.emit(now, change, event_id=event_id, session_id=session_id,
+                                      proof=details.get('proof'))
 
             counter.emit(event_id, change, emit)  # budgeted; never added to the returned Findings
             continue
@@ -327,9 +328,9 @@ def _make_finding(
 # Display helpers
 # ---------------------------------------------------------------------------
 
-def _display_observation(change: NetworkChange) -> None:
+def _display_observation(change: NetworkChange, proof=None) -> None:
     """Standalone fallback for an observation without monitor view."""
-    display(Text(safe_text(f"[INFO] {change.asset_ip} — {presentation_detail(change)}"), style='dim'))
+    display(Text(safe_text(f"[INFO] {change.asset_ip} — {presentation_detail(change, proof)}"), style='dim'))
 
 
 def _display_alert(change: NetworkChange, finding: Finding) -> None:

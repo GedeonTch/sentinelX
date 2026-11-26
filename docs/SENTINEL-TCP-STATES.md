@@ -43,7 +43,7 @@ Légende : **[APPROUVÉ]** décision du propriétaire, appliquée ici. **[DÉCIS
 | D-A4 | Agrégation visuelle d'un hôte entièrement `closed` (ancienne option G-c) : **reportée**. Hors périmètre A1. | [APPROUVÉ] (report) |
 | D-A5 | Validation XML **commune** à Monitor et à l'apprentissage de baseline (même fonction de validation, même refus). | [APPROUVÉ] |
 | D-A6 | Preuve de fermeture persistée selon **D5-B** (§7). | [APPROUVÉ] |
-| D-A7 | Libellé **D1** : distinction entre nouveaux événements avec preuve et événements historiques sans preuve (§7.3). | [APPROUVÉ] (forme) ; libellé exact [DÉCISION] DEC-03 |
+| D-A7 | Libellé **D1** : distinction entre nouveaux événements avec preuve et événements historiques sans preuve (§7.3). | [APPROUVÉ] DEC-03 Option A ; libellés exacts approuvés |
 | D-A8 | **D6** (politique des ports filtrés à l'apprentissage) : ticket indépendant, hors A1. Cette spécification ne le traite pas. | [APPROUVÉ] (périmètre) |
 | D-A9 | Ordre : A1 avant D5 ; D1 après D5 ; D6 indépendant. | [APPROUVÉ] |
 
@@ -169,14 +169,16 @@ Clé ajoutée à `events.details` pour les **nouveaux** `port_not_open` uniqueme
 - `evidence` n'est pas persistée (constat A1-8) ; `proof` la remplace pour les fermetures.
 - `filtered` n'a pas d'événement ; il n'est donc pas persisté (acceptable : état incertain, sans preuve de fermeture).
 
-### 7.3 Présentation (D1) [APPROUVÉ] — libellé exact [DÉCISION] DEC-03
+### 7.3 Présentation (D1) [APPROUVÉ] — libellés DEC-03 Option A
 
-| Événement | Libellé proposé (terminal, vue live, rapport) |
+| Événement | Libellé approuvé (terminal, vue live, rapport) |
 |---|---|
-| Nouveau `port_not_open` avec `proof` | « Port N closed » (2 observations complètes consécutives) |
-| Historique `port_not_open` sans `proof` | « Port N not open (historique, preuve absente) » |
+| Nouveau `port_not_open` avec `proof` valide | « Port N closed (2 observations complètes consécutives) » |
+| Historique `port_not_open` sans `proof` valide | « Port N not open (historique, preuve absente) » |
 
-Conséquences : `presentation_detail` (`sentinel/monitor_view.py` l.52-61) doit lire la preuve, pas seulement le type. `tests/test_sentinel_event_display.py` l.76-82 doit être révisé. Le rapport HTML (`reports/sentinel_report.py` l.27-35) affiche aujourd'hui `details['detail']` brut (« port N not open ») et n'utilise pas `presentation_detail` : il doit être traité séparément (D1).
+Une preuve n'est valide que si elle respecte le contrat D5-B : `observed = "closed"`, `consecutive = 2` (entier), `scan = "complete"`, `run` non vide, et aucune clé supplémentaire. La simple présence d'une clé `proof` ne suffit pas.
+
+`presentation_detail` (`sentinel/monitor_view.py`) lit la preuve et le port, sans modifier `details.detail`. Le rapport HTML (`reports/sentinel_report.py`) utilise la même fonction de présentation pour les événements stockés. Aucun backfill ni réécriture des anciens événements.
 
 Dépendance : D1 dépend de D5-B (la distinction exige la preuve persistée). Critère rattaché : CA-16 (§9.2). D5 produit la preuve ; D1 la lit.
 
@@ -217,9 +219,9 @@ CA-16 n'est pas un critère A1 : il est rattaché à D1 (§9.2). CA-11 et CA-18 
 
 | Réf. | Critère |
 |---|---|
-| CA-16 | Événement neuf avec `proof` : libellé « closed » ; historique sans `proof` : libellé neutre (terminal et rapport). |
+| CA-16 | Événement neuf avec `proof` valide : « Port N closed (2 observations complètes consécutives) » ; historique sans `proof` valide : « Port N not open (historique, preuve absente) » (terminal et rapport). |
 
-**Chaîne de dépendances : A1 → D5 → D1.** D5 écrit la preuve dans `events.details` (§7.1, clé `proof`, nouveaux `port_not_open` uniquement). D1 utilise cette preuve pour distinguer les événements nouveaux (libellé « closed ») des événements historiques (libellé neutre, §7.3). **A1 n'exige ni la clé `proof` ni un changement de libellé.**
+**Chaîne de dépendances : A1 → D5 → D1.** D5 écrit la preuve dans `events.details` (§7.1, clé `proof`, nouveaux `port_not_open` uniquement). D1 utilise cette preuve pour distinguer les événements nouveaux (libellé « Port N closed (2 observations complètes consécutives) ») des événements historiques (libellé « Port N not open (historique, preuve absente) », §7.3). **A1 n'exige ni la clé `proof` ni un changement de libellé.**
 
 ## 10. Tests de non-régression
 
@@ -234,7 +236,7 @@ CA-16 n'est pas un critère A1 : il est rattaché à D1 (§9.2). CA-11 et CA-18 
 | `test_unknown_tcp_observation_restarts_the_absence_count` l.450-455 ; `test_error_status_resets_the_absence_count` l.487-497 | `tests/test_sentinel_manager.py` | conserver (cohérents avec R5, D-A1) |
 | Absence d'un hôte pendant un cycle (D-A1) : aucun test existant | `tests/test_sentinel_manager.py` | ajout (TCP-02) |
 | Arrêt pendant scan : `test_interrupted_check_persists_nothing` l.182, `test_interrupted_cycle_is_released_and_the_loop_returns` l.200 | `tests/test_sentinel_stop_during_scan.py` | vérifier |
-| Libellé « Port N closed » (l.76-82) | `tests/test_sentinel_event_display.py` | révision (D1, D1) |
+| Libellés D1 avec/sans preuve (terminal et rapport) | `tests/test_sentinel_event_display.py`, `tests/test_sentinel_d1_presentation.py` | révision + nouveaux tests (D1) |
 | Apprentissage avec XML ambigu | `tests/test_sentinel_baseline*.py` | ajout (TCP-01) |
 | Reprise au démarrage avec `proof` | `tests/test_sentinel_lifecycle.py` | ajout (D5) |
 
@@ -249,8 +251,8 @@ Exécution : HOME et base temporaires, fixtures XML, sans scan réel.
 | `sentinel/baseline.py` | `learn_baseline` l.431 ; appel l.481-489 | TCP-01 |
 | `sentinel/sentinel_manager.py` | `NetworkState.port_absent_count` l.291 ; `_rebuild_transition_state` l.300-362 ; `_compute_port_transitions` l.460-505 ; `ScanFailedError` l.629-636 ; boucle `current_hosts` l.463 | TCP-02 |
 | `sentinel/alerting.py` | `_detail_extras` l.138 ; `process_changes` l.149 ; `details` l.168 ; `NO_FINDING_TYPES` l.67 (contient `port_not_open`) | D5 |
-| `sentinel/monitor_view.py` | `presentation_detail` l.52-61 ; `_PORT_NOT_OPEN_DETAIL` l.49 | D1 |
-| `reports/sentinel_report.py` | l.27-35 | D1 |
+| `sentinel/monitor_view.py` | `proof_is_valid`, `port_not_open_label`, `event_presentation_detail`, `presentation_detail` | D1 |
+| `reports/sentinel_report.py` | présentation des événements stockés via `event_presentation_detail` | D1 |
 | `core/database.py` | `events` l.263 ; `sentinel_save_event` l.1572-1586 | inchangé (CA-18) |
 
 ## 12. Risques
@@ -266,7 +268,7 @@ Exécution : HOME et base temporaires, fixtures XML, sans scan réel.
 | Réf. | Point | Statut |
 |---|---|---|
 | EMP-01 | Emplacement canonique : `docs/SENTINEL-TCP-STATES.md` (DEC-01 approuvée). | [APPROUVÉ] DEC-01 |
-| DEC-03 | Libellés exacts D1 (§7.3). | [DÉCISION] |
+| DEC-03 | Libellés exacts D1 (§7.3). | [APPROUVÉ] Option A |
 | R7-risque | Redémarrages répétés sans fermeture confirmée : conséquence documentée de R7 (§8). | [APPROUVÉ] R7 ; conséquence documentée |
 | — | Clés exactes de `proof` (§7.1). | [PROPOSITION], validée en D5 |
 

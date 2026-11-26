@@ -5,6 +5,7 @@ import uuid
 from pathlib import Path
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 from core import database as db
+from sentinel.monitor_view import event_presentation_detail
 from sentinel.notifications import utcnow, host_summary, notification_state
 
 LABELS = {'confirmed': 'Notification affichée (émission confirmée)',
@@ -29,10 +30,16 @@ def generate_sentinel_report(network_id, directory=None, clock=None):
         if state not in LABELS:
             state = 'unknown'
         counts[state] += 1
-        events.append({'when': event['timestamp'], 'host': details.get('ip', 'inconnu'),
-                       'type': event['type'], 'detail': details.get('detail', ''),
-                       'notification': LABELS[state],
-                       'whitelisted': details.get('whitelisted') is True})
+        events.append({
+            'when': event['timestamp'], 'host': details.get('ip', 'inconnu'),
+            'type': event['type'],
+            'detail': event_presentation_detail(
+                event['type'], details.get('detail', '') or '',
+                port=details.get('port'), proof=details.get('proof'),
+            ),
+            'notification': LABELS[state],
+            'whitelisted': details.get('whitelisted') is True,
+        })
     white_count = sum(e['whitelisted'] for e in events)
     dates = sorted(str(r['last_scan']) for r in data['baseline'] if r.get('last_scan'))
     assets = data['assets']

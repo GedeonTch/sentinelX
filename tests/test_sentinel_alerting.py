@@ -223,9 +223,9 @@ class RecordingView:
     def __init__(self):
         self.calls = []
 
-    def emit(self, when, change, finding=None, *, event_id=None, session_id=None):
+    def emit(self, when, change, finding=None, *, event_id=None, session_id=None, proof=None):
         self.calls.append({"when": when, "change": change, "finding": finding,
-                           "event_id": event_id, "session_id": session_id})
+                           "event_id": event_id, "session_id": session_id, "proof": proof})
 
 
 class TestObservationTypesWithoutFinding:

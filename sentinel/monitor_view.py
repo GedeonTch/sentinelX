@@ -45,20 +45,59 @@ EVENT_TYPE_STYLES = {
     'host_recovered': 'green',
     'scan_degraded': 'bold magenta',
 }
-# The persisted detail of a closed port is 'port N not open'; it is shown as 'Port N closed'.
+# The persisted detail of a closed port is 'port N not open'. D1 derives the
+# display label from the event type, port and D5-B proof; the stored detail is
+# never modified.
 _PORT_NOT_OPEN_DETAIL = re.compile(r'port (\d+) not open')
 
+PROOF_KEYS = frozenset({'observed', 'consecutive', 'scan', 'run'})
+PORT_CLOSED_LABEL = 'Port {port} closed (2 observations complètes consécutives)'
+PORT_HISTORICAL_LABEL = 'Port {port} not open (historique, preuve absente)'
 
-def presentation_detail(change):
+
+def proof_is_valid(proof):
+    """Return True only for the exact D5-B closure-proof contract."""
+    if not isinstance(proof, dict) or set(proof) != PROOF_KEYS:
+        return False
+    if proof.get('observed') != 'closed':
+        return False
+    consecutive = proof.get('consecutive')
+    if type(consecutive) is not int or consecutive != 2:
+        return False
+    if proof.get('scan') != 'complete':
+        return False
+    run = proof.get('run')
+    return isinstance(run, str) and bool(run.strip())
+
+
+def _port_from_detail(detail):
+    match = _PORT_NOT_OPEN_DETAIL.fullmatch(detail or '')
+    return int(match.group(1)) if match else None
+
+
+def port_not_open_label(port=None, detail='', proof=None):
+    """Approved D1 label for a port_not_open event, or the raw detail if no port."""
+    if not isinstance(port, int) or isinstance(port, bool):
+        port = _port_from_detail(detail)
+    if port is None:
+        return detail
+    if proof_is_valid(proof):
+        return PORT_CLOSED_LABEL.format(port=port)
+    return PORT_HISTORICAL_LABEL.format(port=port)
+
+
+def event_presentation_detail(event_type, detail, *, port=None, proof=None):
+    """Presentation detail for a stored event or live change."""
+    if event_type == 'port_not_open':
+        return port_not_open_label(port, detail or '', proof)
+    return detail
+
+
+def presentation_detail(change, proof=None):
     """Detail text to display for a change. The stored change.detail is never modified."""
-    if change.change_type == 'port_not_open':
-        port = change.port
-        if port is None:
-            match = _PORT_NOT_OPEN_DETAIL.fullmatch(change.detail or '')
-            port = int(match.group(1)) if match else None
-        if port is not None:
-            return f'Port {port} closed'
-    return change.detail
+    return event_presentation_detail(
+        change.change_type, change.detail, port=change.port, proof=proof,
+    )
 
 
 class MonitorView:
@@ -253,7 +292,8 @@ class MonitorView:
         self.console.file.flush()
 
     def emit(self, when, change: NetworkChange, finding: Optional[Finding] = None, *,
-             event_id: Optional[str] = None, session_id: Optional[str] = None) -> None:
+             event_id: Optional[str] = None, session_id: Optional[str] = None,
+             proof=None) -> None:
         """Display one notification.
 
         With a Finding: identity is the Finding UUID and the severity is its severity.
@@ -270,7 +310,7 @@ class MonitorView:
             if session_id is not None and session_id != self.session_id:
                 raise ValueError('Event session differs from monitor session')
             identity, severity, label = event_id, OBSERVATION_SEVERITY_LABEL, EVENT_IDENTITY_LABEL
-        row = (when, change.asset_ip, change.change_type, presentation_detail(change),
+        row = (when, change.asset_ip, change.change_type, presentation_detail(change, proof),
                identity, severity, label)
         self.rows.append(row)
         try:

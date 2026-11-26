@@ -54,12 +54,14 @@ Ces règles s'appliquent à tout agent lisant ou modifiant ce fichier.
 ## État général du projet (branche `a4-arena`)
 
 ```
-HEAD    : 40e629b  (a4-arena ; WL-CLI et tracker D5-B, non poussés)
+HEAD    : 1a4f522  (a4-arena ; acceptance WL-CLI ; D1 local non commité)
 Tests   : D5-B : 150 passed (alerting + manager + persistance + notifications) et
           47 passed (présentation) ; lifecycle : échecs de barrière variables,
           reproduits au HEAD de référence `818d7b4` (flakiness préexistante)
           WL-CLI : 96 tests whitelist, 2443 passed suite complète
-Workspace : propre après les commits WL-CLI (`8e95dbc`) et tracker D5-B (`40e629b`)
+          D1 : 145 tests ciblés passés (présentation/HTML/alerting/persistance),
+          2462 passed suite complète
+Workspace : acceptance WL-CLI commitée (`1a4f522`) ; D1 modifié localement, audit Arena en attente
 SENTINEL-WL-CLI : accepté avec réserves mineures (Arena 5 : PASS WITH RESERVATIONS) ;
           réserve mineure non supprimée : `return True` inatteignable dans `remove_mac()`
 SMB-01 : intégré et poussé (`6274446`) ; SMB-02 clôturé ; SMB-03 (`1641eec`),
@@ -288,7 +290,11 @@ Nettoyage : `.vscode/settings.json` (préférence personnelle) supprimé du dép
 
 > Source : `docs/project-reference/roadmap-v2.2-final/docs-proposees/PLAN-tickets-global.md` (version 2.2 ; copie centralisée du paquet V2.2-final). **L'ordre V2.2 est approuvé (DEC-02, 2026-11-13). Le plan porte encore la mention documentaire PROPOSITION, mais son ordre est approuvé dans `docs/MASTER-REFERENCE.md`. La présence d'un ticket dans ce tableau ne vaut pas autorisation implicite d'implémentation. Les statuts individuels font foi. SMB-01 est intégré et poussé (`6274446`), acceptation propriétaire à confirmer ; SMB-02 est clôturé selon les preuves du propriétaire ; SMB-03/04/05 sont commités et poussés ; A1 est commité (`187f3f5`) et accepté avec deux réserves ; D5 est commité (`3d17dd7`) et accepté avec réserves explicites (Arena : PASS WITH RESERVATIONS). Les autres tickets restent soumis à leur autorisation respective.** Aucune case `[x]` n'est ajoutée pour un ticket de correction. Le ticket suivant est désigné à la validation de chaque ticket. Ordre : plan §5. Les documents historiques sont conservés dans `docs/project-reference/historical-references/` sans autorité actuelle.
 
-> **Décisions non résolues (ne pas trancher dans ce suivi)** : DEC-03, DEC-04, DEC-11, DEC-12, DEC-14, DEC-16, DEC-17 ; **DEC-05 : décisions propriétaires partiellement enregistrées** (refus des commandes creds sous root, absence de migration automatique, `NETLAB_HOME` hors V1, aucun changement de schéma/format/KDF/verrou) ; **questions opérationnelles encore ouvertes** (voir bloc DEC-05 ci-dessous).
+> **Décisions non résolues (ne pas trancher dans ce suivi)** : DEC-04, DEC-11, DEC-12, DEC-14, DEC-16, DEC-17 ; **DEC-05 : décisions propriétaires partiellement enregistrées** (refus des commandes creds sous root, absence de migration automatique, `NETLAB_HOME` hors V1, aucun changement de schéma/format/KDF/verrou) ; **questions opérationnelles encore ouvertes** (voir bloc DEC-05 ci-dessous).
+>
+> **DEC-03 : approuvée par le propriétaire — Option A.** Libellés exacts : « Port N closed (2 observations complètes consécutives) » pour un `port_not_open` avec preuve valide ; « Port N not open (historique, preuve absente) » pour un historique sans preuve valide.
+>
+> **TCP-05 (v1)** : identifiant historique absorbé par **D5** (réalisé). La mention « D1 bloqué par DEC-03 et TCP-05 » appartient au tableau de comparaison v1/v2 du plan ; les dépendances courantes de D1 sont **D5 + DEC-03**, désormais satisfaites.
 
 | Ticket | Anomalie | Priorité | Statut | Dépend de |
 |---|---|---|---|---|
@@ -299,7 +305,7 @@ Nettoyage : `.vscode/settings.json` (préférence personnelle) supprimé du dép
 | A1 | Fiabilisation des états TCP de Sentinel Monitor (ticket parent ; sous-tâches TCP-01 à TCP-03 ; TCP-04 en non-régression) | P1 | **Implémenté, commité `187f3f5` et poussé ; acceptation propriétaire avec deux réserves documentées** ; TCP-01 (`PortState`, `HostTcpObservation`, `_parse_host_tcp_states`) + TCP-02 (transitions state-aware, D-A1) + TCP-03 (25 nouveaux tests) + TCP-04 (non-régression 357 tests) ; corrections post-revue Antigravity appliquées (IP check, single scan, no silent fallback, P7 intra-group, P11 count) ; **audit Arena R1–R4 réalisé et couvert** (visibilité des hôtes différés, quota réseau, récupération atomique sans duplication, régression XML invalide intégrée) ; suites ciblées R1–R4 vertes ; `git diff --check` rc 0 ; réserves : test TTY intermittent (non bloquant) et identités de même CIDR (non corrigée) | — |
 | CRED-01 | Coffre et bases sous `Path.home()` ≠ utilisateur réel (sudo) | P1 | **Implémenté et accepté par le propriétaire avec réserves explicites** ; audit Arena : **533 tests ciblés réussis** (`umask 022`) ; refus des trois commandes `creds` sous `euid 0`, résolution par `pwd.getpwuid(os.geteuid())`, validation du vault sans remplacement ; **aucune migration automatique ; aucun changement de schéma/KDF/format** ; **réserves non corrigées** : tests symlink dédiés à `validate_vault_location()`, interruption/création partielle, garde de `open_vault()` bas niveau, coexistence de deux résolveurs, `uid`/`euid` dans `_private`, suite complète du dépôt non exécutée | DEC-05 (partielle) |
 | D5 | Preuve de fermeture dans `events.details` (D5-B) | P3 | **Implémenté, accepté avec réserves explicites (Arena : PASS WITH RESERVATIONS) ; commit `3d17dd7` (non poussé)** ; preuve `{observed, consecutive, scan, run}` sur fermeture `CLOSED` explicite uniquement, legacy et autres types sans preuve ; aucun schéma, aucune réécriture ; tests ciblés 150 passed + 47 présentation ; **réserves** : test whitelist non représentatif de la production, couverture partielle des lecteurs de `proof`, `consecutive: 2` codé en dur, sémantique `CLOSED` explicite à entériner ; lifecycle non imputable (flaky reproduit au HEAD de référence) | A1 |
-| D1 | Présentation : distinction preuve / historique | P2 | Distinction approuvée ; libellé ouvert ; après D5 | D5, DEC-03 |
+| D1 | Présentation : distinction preuve / historique | P2 | **DEC-03 Option A approuvée ; implémentation locale D1 (non commitée), tests ciblés 145 passed, suite complète 2462 passed ; audit Arena et acceptation en attente ; dépendances D5 + DEC-03 résolues ; TCP-05 historique absorbé par D5** | D5, DEC-03 |
 | D6 | Politique des ports filtrés à l'apprentissage baseline (hors A1, indépendant) | P2 | Proposition ; DEC-04 examinée au moment du ticket | DEC-04 |
 | TOOL-01 | `netlab doctor` ne vérifie que `--help` | P2 | Proposition | SMB-02 |
 | REP-01 | « 0 » du rapport = quota de notification 60 min | P2 | Proposition | DEC-16 |

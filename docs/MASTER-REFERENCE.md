@@ -98,7 +98,7 @@ Ces décisions sont closes et ne peuvent être remises en question sans autorisa
 | A1 : validation XML commune au monitor et à l'apprentissage de baseline | Approuvée |
 | A1 : compteurs intermédiaires non restaurés après redémarrage (R7) ; redémarrages répétés = conséquence documentée | Approuvée |
 | D5-B : preuve de fermeture dans `events.details` | Conception approuvée ; implémentation non autorisée |
-| D1 : distinction preuve / historique | Approuvée (forme) ; libellé ouvert (DEC-03) |
+| D1 : distinction preuve / historique | Approuvée ; DEC-03 Option A approuvée (libellés exacts dans `docs/SENTINEL-TCP-STATES.md` §7.3) |
 | D6 : ticket indépendant hors A1 | Approuvé ; DEC-04 examinée au moment du ticket |
 | CRED-02 : absence de candidats SSH génériques | Conforme à `docs/T22-CREDENTIALS.md` ; sans ticket |
 | NET-01 : réseau `192.168.57.0/24` | Non reproduit ; `--target` obligatoire ; sans ticket de code |
