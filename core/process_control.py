@@ -21,10 +21,14 @@ and the child is not stopped by this module.
 from __future__ import annotations
 
 import locale
+import os
 import subprocess
 import tempfile
 import time
-from typing import Callable, List, Optional
+from dataclasses import dataclass
+from typing import Callable, List, Mapping, Optional, Tuple
+
+from core.platform_runtime import redact_argv, redact_diagnostic
 
 POLL_INTERVAL = 0.1   # seconds between two checks of the stop predicate
 STOP_GRACE = 5.0      # seconds between terminate() and kill()
@@ -39,10 +43,30 @@ class ScanInterrupted(BaseException):
     """
 
 
+@dataclass(frozen=True)
+class RawNmapResult:
+    """Internal result of one local tool process; no public Finding contract.
+
+    ``argv_redacted`` and ``stderr_redacted`` are safe diagnostic projections;
+    raw child output is not copied into error messages by this type.
+    """
+
+    argv_redacted: Tuple[str, ...]
+    returncode: Optional[int]
+    stdout: str
+    stderr_redacted: str
+    timed_out: bool
+    cancelled: bool
+    launch_error: Optional[str]
+    duration: float
+
+
 def run_process(
     cmd: List[str],
     timeout: float,
     should_stop: Optional[Callable[[], bool]] = None,
+    *,
+    env: Optional[Mapping[str, str]] = None,
 ) -> subprocess.CompletedProcess:
     """Run ``cmd`` and return its text output, as ``subprocess.run`` would.
 
@@ -52,19 +76,30 @@ def run_process(
     ``ScanInterrupted`` when ``should_stop`` reports a stop request.
     """
     if should_stop is None:
-        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
-    return _run_interruptible(cmd, timeout, should_stop)
+        # Preserve the historic call shape exactly when no environment override
+        # is requested (existing tests and callers rely on the default inherit).
+        if env is None:
+            return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        return subprocess.run(
+            cmd, capture_output=True, text=True, timeout=timeout, env=dict(env)
+        )
+    return _run_interruptible(cmd, timeout, should_stop, env=env)
 
 
 def _run_interruptible(
     cmd: List[str],
     timeout: float,
     should_stop: Callable[[], bool],
+    *,
+    env: Optional[Mapping[str, str]] = None,
 ) -> subprocess.CompletedProcess:
     if should_stop():
         raise ScanInterrupted(f"scan interrupted before start: {cmd[0]}")
     with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
-        proc = subprocess.Popen(cmd, stdout=out, stderr=err)
+        if env is None:
+            proc = subprocess.Popen(cmd, stdout=out, stderr=err)
+        else:
+            proc = subprocess.Popen(cmd, stdout=out, stderr=err, env=dict(env))
         try:
             deadline = time.monotonic() + timeout
             while True:
@@ -87,6 +122,64 @@ def _run_interruptible(
         stdout = out.read().decode(encoding)
         stderr = err.read().decode(encoding)
     return subprocess.CompletedProcess(cmd, returncode, stdout, stderr)
+
+
+def run_process_raw(
+    cmd: List[str],
+    timeout: float,
+    *,
+    should_stop: Optional[Callable[[], bool]] = None,
+    env: Optional[Mapping[str, str]] = None,
+) -> RawNmapResult:
+    """Run through the shared process controller and return structured status.
+
+    This is an adapter over :func:`run_process`: it deliberately does not
+    duplicate Popen, polling, timeout or child termination. ``ScanInterrupted``
+    remains a BaseException and propagates unchanged to its caller.
+    """
+    started = time.monotonic()
+    safe_argv = redact_argv(cmd)
+    try:
+        completed = run_process(cmd, timeout, should_stop, env=env)
+    except ScanInterrupted:
+        # Never turn an intentional stop into a normal result or lose its type.
+        raise
+    except subprocess.TimeoutExpired as exc:
+        stdout = _decode_output(exc.stdout)
+        stderr = _decode_output(exc.stderr)
+        return RawNmapResult(
+            argv_redacted=safe_argv, returncode=None, stdout=stdout,
+            stderr_redacted=redact_diagnostic(stderr), timed_out=True,
+            cancelled=False, launch_error=None, duration=max(0.0, time.monotonic() - started),
+        )
+    except OSError as exc:
+        return RawNmapResult(
+            argv_redacted=safe_argv, returncode=None, stdout="", stderr_redacted="",
+            timed_out=False, cancelled=False,
+            launch_error=type(exc).__name__, duration=max(0.0, time.monotonic() - started),
+        )
+    return RawNmapResult(
+        argv_redacted=safe_argv,
+        returncode=completed.returncode,
+        stdout=completed.stdout or "",
+        stderr_redacted=redact_diagnostic(completed.stderr or ""),
+        timed_out=False,
+        cancelled=False,
+        launch_error=None,
+        duration=max(0.0, time.monotonic() - started),
+    )
+
+
+def _decode_output(value: object) -> str:
+    """Normalize subprocess timeout output across text/binary Python modes."""
+    if value is None:
+        return ""
+    if isinstance(value, str):
+        return value
+    if isinstance(value, bytes):
+        encoding = locale.getpreferredencoding(False)
+        return value.decode(encoding, errors="replace")
+    return str(value)
 
 
 def _stop_child(proc: subprocess.Popen) -> None:

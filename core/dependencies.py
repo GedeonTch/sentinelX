@@ -29,6 +29,7 @@ from pathlib import Path
 from typing import List, Optional, Tuple
 
 from core import storage_paths
+from core.platform_runtime import build_tool_env
 
 REQUIRED_PYTHON: Tuple[int, int] = (3, 11)
 EXTERNAL_TOOLS: Tuple[str, ...] = ("nmap", "enum4linux-ng")
@@ -139,31 +140,84 @@ def check_external_tool(name: str) -> DependencyCheck:
     return DependencyCheck(name=name, present=True, version=version)
 
 
+@dataclass(frozen=True)
+class VersionProbe:
+    """Safe result of one version-probe subprocess.
+
+    ``stdout`` is the only source from which a version may be parsed.
+    ``stderr`` is retained for diagnostics and is never parsed as a version.
+    """
+
+    returncode: Optional[int]
+    stdout: str
+    stderr: str
+    timed_out: bool
+
+
+def _probe_version(executable: str, args: List[str]) -> VersionProbe:
+    """Run a short version probe in the controlled tool environment."""
+    try:
+        env = build_tool_env(executable)
+    except Exception:
+        # A storage identity problem must not make doctor crash. The probe is
+        # still attempted with an inherited environment and reports no version.
+        try:
+            completed = subprocess.run(
+                [executable, *args], capture_output=True, text=True,
+                timeout=_VERSION_TIMEOUT_SECONDS, check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            return VersionProbe(None, "", "", isinstance(exc, subprocess.TimeoutExpired))
+        return VersionProbe(
+            completed.returncode, completed.stdout or "", completed.stderr or "", False
+        )
+    try:
+        completed = subprocess.run(
+            [executable, *args], capture_output=True, text=True,
+            timeout=_VERSION_TIMEOUT_SECONDS, check=False, env=env,
+        )
+    except subprocess.TimeoutExpired as exc:
+        return VersionProbe(
+            None, _as_text(exc.stdout), _as_text(exc.stderr), True
+        )
+    except OSError:
+        return VersionProbe(None, "", "", False)
+    return VersionProbe(
+        completed.returncode, completed.stdout or "", completed.stderr or "", False
+    )
+
+
+def _as_text(value: object) -> str:
+    """Normalize timeout stdout/stderr that may be bytes or None."""
+    if value is None:
+        return ""
+    if isinstance(value, bytes):
+        return value.decode("utf-8", errors="replace")
+    return str(value)
+
+
+def _version_from_probe(probe: VersionProbe) -> Optional[str]:
+    """Return a dotted version from rc-0 stdout only; stderr is never parsed."""
+    if probe.timed_out or probe.returncode != 0:
+        return None
+    first_line = (probe.stdout or "").strip().splitlines()
+    if not first_line:
+        return None
+    match = _VERSION_PATTERN.search(first_line[0].strip())
+    return match.group(1) if match else None
+
+
 def _detect_ng_version() -> Optional[str]:
-    """Run enum4linux-ng via its own Python and extract the version.
+    """Run enum4linux-ng via its own Python and extract a version from stdout.
 
     enum4linux-ng prints its version in the first line of --help output:
-    ``ENUM4LINUX - next generation (v1.3.10)``
-
-    Returns:
-        Optional[str]: Version string (e.g. "1.3.10"), or None.
+    ``ENUM4LINUX - next generation (v1.3.10)``. A non-zero return code or a
+    version-like string found only on stderr never yields a version.
     """
-    try:
-        result = subprocess.run(
-            [ENUM4LINUX_NG_PYTHON, ENUM4LINUX_NG_SCRIPT, "--help"],
-            capture_output=True,
-            text=True,
-            timeout=_VERSION_TIMEOUT_SECONDS,
-            check=False,
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    output = f"{result.stdout or ''}{result.stderr or ''}".strip()
-    if not output:
-        return None
-    first_line = output.splitlines()[0].strip()
-    match = _VERSION_PATTERN.search(first_line)
-    return match.group(1) if match else None
+    probe = _probe_version(
+        ENUM4LINUX_NG_PYTHON, [ENUM4LINUX_NG_SCRIPT, "--help"]
+    )
+    return _version_from_probe(probe)
 
 
 def netlab_home_path() -> Path:
@@ -355,31 +409,16 @@ def _parse_dotted_version(version: Optional[str]) -> Optional[Tuple[int, int, in
 
 
 def _detect_version(executable_path: str) -> Optional[str]:
-    """Run ``<tool> --version`` and extract a dotted version if possible.
+    """Run ``<tool> --version`` and extract a dotted version from stdout only.
 
-    Any OS error, timeout, or empty output yields None. Does not raise.
+    A zero return code is required. Any OS error, timeout, non-zero exit, empty
+    stdout, or a version-like string present only on stderr yields ``None``.
+    Does not raise.
 
     Args:
         executable_path: Absolute path from shutil.which.
 
     Returns:
-        Optional[str]: Dotted version, first output line, or None.
+        Optional[str]: Dotted version, or None.
     """
-    try:
-        result = subprocess.run(
-            [executable_path, "--version"],
-            capture_output=True,
-            text=True,
-            timeout=_VERSION_TIMEOUT_SECONDS,
-            check=False,
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    output = f"{result.stdout or ''}{result.stderr or ''}".strip()
-    if not output:
-        return None
-    first_line = output.splitlines()[0].strip()
-    match = _VERSION_PATTERN.search(first_line)
-    if match:
-        return match.group(1)
-    return first_line if first_line else None
+    return _version_from_probe(_probe_version(executable_path, ["--version"]))

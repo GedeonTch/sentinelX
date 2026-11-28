@@ -144,9 +144,11 @@ class TestVersionDetectionErrors:
         assert check.present is True
         assert check.version is None
 
+    @patch("core.dependencies.build_tool_env", return_value={"PATH": "/usr/bin"})
     @patch("core.dependencies.shutil.which", return_value="/usr/bin/nmap")
-    def test_nmap_banner_extracts_dotted_version(self, _mock_which: MagicMock):
+    def test_nmap_banner_extracts_dotted_version(self, _mock_which: MagicMock, _env: MagicMock):
         completed = MagicMock()
+        completed.returncode = 0
         completed.stdout = "Nmap version 7.94 ( https://nmap.org )\nPlatform: x86_64\n"
         completed.stderr = ""
         with patch("core.dependencies.subprocess.run", return_value=completed):
@@ -154,15 +156,85 @@ class TestVersionDetectionErrors:
         assert check.present is True
         assert check.version == "7.94"
 
+    @patch("core.dependencies.build_tool_env", return_value={"PATH": "/usr/bin"})
     @patch("core.dependencies.shutil.which", return_value="/usr/bin/nmap")
-    def test_unparseable_version_output(self, _mock_which: MagicMock):
+    def test_unparseable_stdout_yields_no_version(self, _mock_which: MagicMock, _env: MagicMock):
         completed = MagicMock()
+        completed.returncode = 0
         completed.stdout = "not a version banner\n"
         completed.stderr = ""
         with patch("core.dependencies.subprocess.run", return_value=completed):
             check = check_external_tool("nmap")
         assert check.present is True
-        assert check.version == "not a version banner"
+        assert check.version is None
+
+    @patch("core.dependencies.build_tool_env", return_value={"PATH": "/usr/bin"})
+    @patch("core.dependencies.shutil.which", return_value="/usr/bin/nmap")
+    def test_nonzero_returncode_never_yields_a_version(
+        self, _mock_which: MagicMock, _env: MagicMock
+    ):
+        completed = MagicMock()
+        completed.returncode = 127
+        completed.stdout = ""
+        completed.stderr = "nmap: error while loading shared libraries: GLIBCXX_3.4.32 not found"
+        with patch("core.dependencies.subprocess.run", return_value=completed):
+            check = check_external_tool("nmap")
+        assert check.present is True
+        assert check.version is None
+
+    @patch("core.dependencies.build_tool_env", return_value={"PATH": "/usr/bin"})
+    @patch("core.dependencies.shutil.which", return_value="/usr/bin/nmap")
+    def test_stderr_version_is_never_parsed(
+        self, _mock_which: MagicMock, _env: MagicMock
+    ):
+        completed = MagicMock()
+        completed.returncode = 0
+        completed.stdout = ""
+        completed.stderr = "Nmap version 7.94\n"
+        with patch("core.dependencies.subprocess.run", return_value=completed):
+            check = check_external_tool("nmap")
+        assert check.version is None
+
+    @patch("core.dependencies.build_tool_env", return_value={"PATH": "/usr/bin"})
+    @patch("core.dependencies.shutil.which", return_value="/usr/bin/nmap")
+    def test_version_probe_receives_the_controlled_environment(
+        self, _mock_which: MagicMock, _env: MagicMock
+    ):
+        completed = MagicMock()
+        completed.returncode = 0
+        completed.stdout = "Nmap version 7.94\n"
+        completed.stderr = ""
+        with patch("core.dependencies.subprocess.run", return_value=completed) as run:
+            check_external_tool("nmap")
+        assert run.call_args.kwargs["env"] == {"PATH": "/usr/bin"}
+
+    @patch("core.dependencies.build_tool_env", return_value={"PATH": "/usr/bin"})
+    @patch("core.dependencies._resolve_tool_path", return_value="/opt/enum4linux-ng")
+    def test_enum4linux_ng_version_from_stdout(
+        self, _mock_path: MagicMock, _env: MagicMock
+    ):
+        completed = MagicMock()
+        completed.returncode = 0
+        completed.stdout = "ENUM4LINUX - next generation (v1.3.10)\n"
+        completed.stderr = ""
+        with patch("core.dependencies.subprocess.run", return_value=completed):
+            check = check_external_tool("enum4linux-ng")
+        assert check.present is True
+        assert check.version == "1.3.10"
+
+    @patch("core.dependencies.build_tool_env", return_value={"PATH": "/usr/bin"})
+    @patch("core.dependencies._resolve_tool_path", return_value="/opt/enum4linux-ng")
+    def test_enum4linux_ng_failure_after_startup_is_not_a_version(
+        self, _mock_path: MagicMock, _env: MagicMock
+    ):
+        completed = MagicMock()
+        completed.returncode = 1
+        completed.stdout = ""
+        completed.stderr = "ENUM4LINUX - next generation (v1.3.10)\nImportError: missing"
+        with patch("core.dependencies.subprocess.run", return_value=completed):
+            check = check_external_tool("enum4linux-ng")
+        assert check.present is True
+        assert check.version is None
 
 
 class TestPythonVersionGate:
