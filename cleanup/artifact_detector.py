@@ -41,6 +41,7 @@ from typing import List
 # to prevent path traversal via session_id.
 # No sqlite3 import — we only use the validator function.
 from core.database import _validate_session_id
+from core import storage_paths
 
 
 # ---------------------------------------------------------------------------
@@ -125,7 +126,7 @@ def _detect_session_db(session_id: str) -> List[Artifact]:
     Returns:
         List[Artifact]: Single-element list (the DB may or may not exist).
     """
-    path = Path.home() / ".netlab" / "sessions" / f"{session_id}.db"
+    path = storage_paths.sessions_dir() / f"{session_id}.db"
     return [_make_artifact(path, ArtifactType.SESSION_DB, session_id)]
 
 
@@ -143,7 +144,7 @@ def _detect_reports(session_id: str) -> List[Artifact]:
     Returns:
         List[Artifact]: Zero or more report artifacts.
     """
-    reports_dir = Path.home() / ".netlab" / "reports"
+    reports_dir = storage_paths.reports_dir()
     artifacts: List[Artifact] = []
 
     if not reports_dir.exists() or not reports_dir.is_dir():

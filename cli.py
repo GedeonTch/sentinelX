@@ -826,6 +826,15 @@ def scan(
         display(f"[red]Invalid profile:[/red] '{profile}'. Choose from: {', '.join(_VALID_PROFILES)}")
         raise typer.Exit(code=1)
 
+    # Refuse a persistent operation before consent, discovery or any network
+    # traffic when the effective UID is root (TOOL-01 L0 policy).
+    from core import storage_paths
+    try:
+        storage_paths.require_persistent_operation("scan et persistance de session")
+    except storage_paths.RootOperationRefused as exc:
+        display(f"[red]{exc}[/red]")
+        raise typer.Exit(code=1) from None
+
     display(Panel(
         f"[bold]Target:[/bold]  {target}\n"
         f"[bold]Profile:[/bold] {profile}\n"
@@ -2011,8 +2020,8 @@ def _sentinel_whitelist_port(value: int) -> int:
 def sentinel_whitelist_list() -> None:
     """Afficher les trois catégories autorisées et le quota configuré."""
     module = _sentinel_whitelist_module()
-    path = module.WHITELIST_PATH
     try:
+        path = module.whitelist_path()
         wl = module.load_whitelist(path, strict=True)
     except (module.WhitelistError, OSError) as exc:
         _sentinel_whitelist_fail("Lecture de la whitelist impossible", exc)
@@ -2050,7 +2059,7 @@ def sentinel_whitelist_add_host(
     module = _sentinel_whitelist_module()
     canonical = _sentinel_whitelist_ip(ip)
     changed = _sentinel_whitelist_apply(
-        module.allow_host, canonical, module.WHITELIST_PATH, strict=True
+        module.allow_host, canonical, module.whitelist_path(), strict=True
     )
     if changed:
         display(Text(f"Hôte autorisé : {canonical}", style="green"))
@@ -2066,7 +2075,7 @@ def sentinel_whitelist_remove_host(
     module = _sentinel_whitelist_module()
     canonical = _sentinel_whitelist_ip(ip)
     changed = _sentinel_whitelist_apply(
-        module.unallow_host, canonical, module.WHITELIST_PATH, strict=True
+        module.unallow_host, canonical, module.whitelist_path(), strict=True
     )
     if not changed:
         _sentinel_whitelist_fail(f"Hôte absent de la whitelist : {canonical}")
@@ -2081,7 +2090,7 @@ def sentinel_whitelist_add_mac(
     module = _sentinel_whitelist_module()
     normalized = _sentinel_whitelist_mac(mac)
     changed = _sentinel_whitelist_apply(
-        module.add_mac, normalized, module.WHITELIST_PATH, strict=True
+        module.add_mac, normalized, module.whitelist_path(), strict=True
     )
     if changed:
         display(Text(f"MAC autorisée : {normalized}", style="green"))
@@ -2097,7 +2106,7 @@ def sentinel_whitelist_remove_mac(
     module = _sentinel_whitelist_module()
     normalized = _sentinel_whitelist_mac(mac)
     changed = _sentinel_whitelist_apply(
-        module.remove_mac, normalized, module.WHITELIST_PATH, strict=True
+        module.remove_mac, normalized, module.whitelist_path(), strict=True
     )
     if not changed:
         _sentinel_whitelist_fail(f"MAC absente de la whitelist : {normalized}")
@@ -2114,7 +2123,7 @@ def sentinel_whitelist_add_port(
     canonical = _sentinel_whitelist_ip(host)
     number = _sentinel_whitelist_port(port)
     changed = _sentinel_whitelist_apply(
-        module.allow_port, canonical, number, module.WHITELIST_PATH, strict=True
+        module.allow_port, canonical, number, module.whitelist_path(), strict=True
     )
     if changed:
         display(Text(f"Port autorisé : {canonical}:{number}", style="green"))
@@ -2133,7 +2142,7 @@ def sentinel_whitelist_remove_port(
     canonical = _sentinel_whitelist_ip(host)
     number = _sentinel_whitelist_port(port)
     changed = _sentinel_whitelist_apply(
-        module.unallow_port, canonical, number, module.WHITELIST_PATH, strict=True
+        module.unallow_port, canonical, number, module.whitelist_path(), strict=True
     )
     if not changed:
         _sentinel_whitelist_fail(f"Port absent de la whitelist : {canonical}:{number}")
@@ -2160,6 +2169,12 @@ def sentinel_start(
     avec --network et le Network ID affiché au démarrage, pas le CIDR.
     """
     from sentinel.sentinel_manager import start, LifecycleError
+    from core import storage_paths
+    try:
+        storage_paths.require_persistent_operation("démarrage Sentinel")
+    except storage_paths.RootOperationRefused as exc:
+        display(f"[red]{exc}[/red]")
+        raise typer.Exit(code=1) from None
     try:
         start(target_network=target, session_id=session, force_relearn=relearn)
     except KeyboardInterrupt:
@@ -2187,8 +2202,12 @@ def sentinel_status(
     le Network ID affiché au démarrage (pas le CIDR ni la session).
     """
     from sentinel.sentinel_manager import display_status
+    from core import storage_paths
     try:
         display_status(network)
+    except storage_paths.RootOperationRefused as exc:
+        display(f"[red]{exc}[/red]")
+        raise typer.Exit(code=1) from None
     except ValueError as exc:
         display(f"[yellow]Sentinel status unavailable: {exc}[/yellow]")
 
@@ -2206,6 +2225,7 @@ def sentinel_stop(
     Confirme la finalisation, la libération du verrou et la fin du processus.
     """
     from sentinel.sentinel_manager import stop, LifecycleError
+    from core import storage_paths
     if (session is None) == (network is None):
         raise typer.BadParameter("Specify exactly one of --network or --session")
     try:
@@ -2271,8 +2291,15 @@ def report_generate(
 
     if output is None:
         from pathlib import Path
-        out_dir = Path.home() / ".netlab" / "reports"
-        out_dir.mkdir(parents=True, exist_ok=True)
+        from core import storage_paths
+        try:
+            out_dir = storage_paths.ensure_directory(
+                storage_paths.reports_dir(), "rapport"
+            )
+        except (storage_paths.RootOperationRefused, storage_paths.StoragePathError,
+                storage_paths.StoragePermissionError) as exc:
+            display(f"[red]Génération du rapport refusée : {exc}[/red]")
+            raise typer.Exit(code=1) from None
         output = str(out_dir / f"{session}.{format.lower()}")
 
     from reports.generator import generate_report

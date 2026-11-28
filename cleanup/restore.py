@@ -29,6 +29,7 @@ from rich.table import Table
 
 from cleanup.artifact_detector import Artifact, ArtifactType, detect_artifacts
 from core.database import _validate_session_id
+from core import storage_paths
 from core.logger import display
 
 
@@ -82,6 +83,9 @@ def restore_session(session_id: str) -> RestoreStatus:
     """
     _validate_session_id(session_id)
 
+    # Deletion is a persistent operation; never let root remove artifacts or
+    # leave root-owned files through a different cleanup path.
+    storage_paths.require_persistent_operation("nettoyage")
     artifacts = detect_artifacts(session_id)
     if not artifacts:
         display("[green]No artifacts found for this session.[/green]")
@@ -178,7 +182,7 @@ def _is_owned(artifact: Artifact, session_id: str) -> bool:
 
 def _is_owned_session_db(path: Path, session_id: str) -> bool:
     """SESSION_DB must be exactly ~/.netlab/sessions/<session_id>.db."""
-    sessions_root = (Path.home() / ".netlab" / "sessions").resolve()
+    sessions_root = storage_paths.sessions_dir().resolve()
     expected_name = f"{session_id}.db"
     if path.name != expected_name:
         return False
@@ -190,7 +194,7 @@ def _is_owned_session_db(path: Path, session_id: str) -> bool:
 
 def _is_owned_report(path: Path, session_id: str) -> bool:
     """REPORT must be a file named <session_id>.* directly in ~/.netlab/reports/."""
-    reports_root = (Path.home() / ".netlab" / "reports").resolve()
+    reports_root = storage_paths.reports_dir().resolve()
     prefix = f"{session_id}."
     if not path.name.startswith(prefix):
         return False

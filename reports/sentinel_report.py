@@ -5,6 +5,7 @@ import uuid
 from pathlib import Path
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 from core import database as db
+from core import storage_paths
 from sentinel.monitor_view import event_presentation_detail
 from sentinel.notifications import utcnow, host_summary, notification_state
 
@@ -55,6 +56,8 @@ def generate_sentinel_report(network_id, directory=None, clock=None):
         hosts=sorted(host_summary(data['events'], now).values(), key=lambda r: r['host']),
         groups=[events[i:i+25] for i in range(0, len(events), 25)], logo=logo_uri)
     directory = Path(directory) if directory is not None else Path.cwd()
+    storage_paths.require_persistent_operation("rapport Sentinel")
+    storage_paths.ensure_directory(directory, "rapport Sentinel")
     for _ in range(10):
         name = f"sentinel-status-{network_id}-{now.strftime('%Y%m%dT%H%M%S%fZ')}-{uuid.uuid4().hex[:8]}.html"
         path = directory / name

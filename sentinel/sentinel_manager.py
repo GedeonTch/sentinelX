@@ -133,6 +133,11 @@ def start(
         session_id:     Optional override for run session ID.
         force_relearn:  Replace baseline for current identity if it exists.
     """
+    # Root policy must reject before ARP, lock creation, DB creation or other
+    # persistent work. CLI also guards this path for an early user-facing error.
+    from core import storage_paths
+    storage_paths.require_persistent_operation("démarrage Sentinel")
+
     interval = _load_interval()
 
     # Step 1 — detect network identity and compute stable network_id
@@ -894,6 +899,8 @@ def _state_identity(state: dict) -> Optional[tuple]:
 
 def status(network_id: Optional[str] = None) -> dict:
     """Return Sentinel status for a network, never for an audit session."""
+    from core import storage_paths
+    storage_paths.require_readable_storage("statut Sentinel")
     network_id = _resolve_status_network_id(network_id)
     interval = _load_interval()
     state = sentinel_get_state(network_id)

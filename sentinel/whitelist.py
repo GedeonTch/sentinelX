@@ -21,7 +21,6 @@ CLI commands (implemented in cli.py) write to this YAML file:
 from __future__ import annotations
 
 import collections.abc
-import errno
 import ipaddress
 import os
 import re
@@ -36,6 +35,7 @@ from typing import List, Dict, Optional, Tuple, Any, TextIO
 
 import yaml
 
+from core import storage_paths
 from core.logger import display
 
 
@@ -43,13 +43,29 @@ class WhitelistError(Exception):
     """Raised when the whitelist file cannot be read or is structurally invalid."""
 
 
+_DEFAULT_MAX_ALERTS = 3
+
+
 # ---------------------------------------------------------------------------
 # Default whitelist file path
 # ---------------------------------------------------------------------------
 
-WHITELIST_PATH = Path.home() / ".netlab" / "baseline_whitelist.yaml"
+# Compatibility/test override. Production callers resolve whitelist_path() at
+# call time; this is None so no user home is captured during module import.
+WHITELIST_PATH: Optional[Path] = None
 
-_DEFAULT_MAX_ALERTS = 3
+
+def whitelist_path() -> Path:
+    """Return the whitelist file path, resolved at call time.
+
+    TOOL-01 (lot L0): the path is no longer captured at import time. It is
+    resolved through the single non-credential resolver in
+    core/storage_paths.py, so it cannot diverge from DB and report paths.
+    ``WHITELIST_PATH`` exists only as a compatibility override for tests.
+    """
+    if WHITELIST_PATH is not None:
+        return Path(WHITELIST_PATH)
+    return storage_paths.whitelist_path()
 
 
 # ---------------------------------------------------------------------------
@@ -382,8 +398,9 @@ def _same_host(h1: object, h2: object) -> bool:
         return h1 == h2
 
 
-def load_whitelist(path: Path = WHITELIST_PATH, *, strict: bool = False) -> Whitelist:
+def load_whitelist(path: Optional[Path] = None, *, strict: bool = False) -> Whitelist:
     """Load the whitelist, tolerantly by default or fully validating in strict mode."""
+    path = Path(path) if path is not None else whitelist_path()
     try:
         resolved = _resolve_whitelist_path(path)
         if not resolved.exists():
@@ -410,7 +427,10 @@ def _whitelist_lock(path: Path):
     import portalocker
 
     lock_path = path.with_name(path.name + ".lock")
-    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    storage_paths.ensure_directory(lock_path.parent, "verrou whitelist")
+    storage_paths.require_writable_target(
+        lock_path, "verrou whitelist", create_target=True, target_mode=0o600
+    )
     fd = os.open(lock_path, os.O_RDWR | os.O_CREAT, 0o600)
     stream = os.fdopen(fd, "a+b")
     try:
@@ -436,7 +456,7 @@ def _existing_file_for_write(path: Path):
 
 
 def _write_atomic(whitelist: Whitelist, path: Path) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
+    storage_paths.ensure_directory(path.parent, "whitelist Sentinel")
     existing = _existing_file_for_write(path)
     data = {
         "allowed_new_macs": whitelist.allowed_new_macs,
@@ -467,14 +487,10 @@ def _write_atomic(whitelist: Whitelist, path: Path) -> None:
             os.chmod(temp_path, 0o600)
 
         if existing is not None:
-            if hasattr(os, "fchown"):
-                try:
-                    os.fchown(fd, existing.st_uid, existing.st_gid)
-                except PermissionError as exc:
-                    if exc.errno not in (errno.EPERM, errno.EACCES):
-                        raise
-                except OSError:
-                    raise
+            # A foreign-owned target is rejected before this point; preserving
+            # its ownership by chown would be an automatic ownership repair.
+            # The existing owner/mode is validated before replacement. We
+            # preserve mode on the newly created inode, but never chown it.
             try:
                 if hasattr(os, "fchmod"):
                     os.fchmod(fd, stat.S_IMODE(existing.st_mode))
@@ -502,20 +518,28 @@ def _write_atomic(whitelist: Whitelist, path: Path) -> None:
 
 
 def save_whitelist(
-    whitelist: Whitelist, path: Path = WHITELIST_PATH, *, _lock_held: bool = False
+    whitelist: Whitelist, path: Optional[Path] = None, *, _lock_held: bool = False
 ) -> None:
     """Atomically save YAML, preserving supported metadata of an existing file.
 
     Existing file effective write access is checked by opening it for writing
     without truncation (so ACL and other kernel-enforced permissions apply).
-    Its mode is preserved; owner/group are preserved when the process has
-    permission. ACLs, xattrs and SELinux contexts are not preserved. A new file
-    is created with mode 0666 filtered by the process umask.
+    Its mode is preserved when possible; ownership is never copied or repaired.
+    ACLs, xattrs and SELinux contexts are not preserved. A new file is created
+    with mode 0666 filtered by the process umask.
+
+    TOOL-01 (lot L0): this is a persistent operation. It is refused under
+    effective root, and the ownership, the mode and the type of the target
+    are inspected before any write. SentinelX never repairs them.
     """
-    path = Path(path)
+    path = Path(path) if path is not None else whitelist_path()
+    storage_paths.require_persistent_operation("whitelist Sentinel")
     if not path.is_symlink():
-        path.parent.mkdir(parents=True, exist_ok=True)
+        storage_paths.ensure_directory(path.parent, "whitelist Sentinel")
     resolved = _resolve_whitelist_path(path, for_write=True)
+    storage_paths.require_writable_target(
+        resolved, "whitelist Sentinel", create_target=True
+    )
     if _lock_held:
         _write_atomic(whitelist, resolved)
     else:
@@ -531,10 +555,15 @@ def _locked_mutation(function):
     def wrapped(*args, **kwargs):
         bound = function_signature.bind(*args, **kwargs)
         bound.apply_defaults()
-        path = Path(bound.arguments["path"])
+        raw_path = bound.arguments.get("path")
+        path = Path(raw_path) if raw_path is not None else whitelist_path()
+        storage_paths.require_persistent_operation("whitelist Sentinel")
         if not path.is_symlink():
-            path.parent.mkdir(parents=True, exist_ok=True)
+            storage_paths.ensure_directory(path.parent, "whitelist Sentinel")
         resolved = _resolve_whitelist_path(path, for_write=True)
+        storage_paths.require_writable_target(
+            resolved, "whitelist Sentinel", create_target=True
+        )
         bound.arguments["path"] = resolved
         with _whitelist_lock(resolved):
             return function(*bound.args, **bound.kwargs)
@@ -547,7 +576,7 @@ def _locked_mutation(function):
 # ---------------------------------------------------------------------------
 
 @_locked_mutation
-def allow_port(ip: str, port: int, path: Path = WHITELIST_PATH, *,
+def allow_port(ip: str, port: int, path: Optional[Path] = None, *,
                strict: bool = False) -> bool:
     """Add a port authorization for a specific host.
 
@@ -590,7 +619,7 @@ def allow_port(ip: str, port: int, path: Path = WHITELIST_PATH, *,
 
 
 @_locked_mutation
-def unallow_port(ip: str, port: int, path: Path = WHITELIST_PATH, *,
+def unallow_port(ip: str, port: int, path: Optional[Path] = None, *,
                  strict: bool = False) -> bool:
     """Remove a port authorization for a specific host across all entries.
 
@@ -631,7 +660,7 @@ def unallow_port(ip: str, port: int, path: Path = WHITELIST_PATH, *,
 
 
 @_locked_mutation
-def allow_host(ip: str, path: Path = WHITELIST_PATH, *, strict: bool = False) -> bool:
+def allow_host(ip: str, path: Optional[Path] = None, *, strict: bool = False) -> bool:
     """Add a new host IP to the whitelist.
 
     Returns True when the file was changed, False when the host was already
@@ -656,7 +685,7 @@ def allow_host(ip: str, path: Path = WHITELIST_PATH, *, strict: bool = False) ->
 
 
 @_locked_mutation
-def unallow_host(ip: str, path: Path = WHITELIST_PATH, *, strict: bool = False) -> bool:
+def unallow_host(ip: str, path: Optional[Path] = None, *, strict: bool = False) -> bool:
     """Remove a host IP from the whitelist across all entries.
 
     Returns True when the host was removed, False when it was absent
@@ -682,7 +711,7 @@ def unallow_host(ip: str, path: Path = WHITELIST_PATH, *, strict: bool = False) 
 
 
 @_locked_mutation
-def allow_mac(ip: str, mac: str, path: Path = WHITELIST_PATH) -> None:
+def allow_mac(ip: str, mac: str, path: Optional[Path] = None) -> None:
     """Add a MAC address to the allowed new MACs list.
 
     Args:
@@ -697,7 +726,7 @@ def allow_mac(ip: str, mac: str, path: Path = WHITELIST_PATH) -> None:
         save_whitelist(wl, path, _lock_held=True)
 
 
-def unallow_mac(ip: str, path: Path = WHITELIST_PATH) -> None:
+def unallow_mac(ip: str, path: Optional[Path] = None) -> None:
     """Remove MAC authorization for a host IP (removes all MACs for that IP).
 
     In V1 the whitelist stores MACs without IP binding — this removes all
@@ -717,7 +746,7 @@ def unallow_mac(ip: str, path: Path = WHITELIST_PATH) -> None:
 
 
 @_locked_mutation
-def add_mac(mac: str, path: Path = WHITELIST_PATH, *, strict: bool = False) -> bool:
+def add_mac(mac: str, path: Optional[Path] = None, *, strict: bool = False) -> bool:
     """Add one normalized MAC address to the allowed new MACs list.
 
     ``unallow_mac`` is IP-oriented and intentionally a no-op in V1; the CLI
@@ -738,7 +767,7 @@ def add_mac(mac: str, path: Path = WHITELIST_PATH, *, strict: bool = False) -> b
 
 
 @_locked_mutation
-def remove_mac(mac: str, path: Path = WHITELIST_PATH, *, strict: bool = False) -> bool:
+def remove_mac(mac: str, path: Optional[Path] = None, *, strict: bool = False) -> bool:
     """Remove all occurrences of a normalized MAC address from the allowed new MACs list.
 
     Returns True when the MAC was removed, False when it was absent (no write).

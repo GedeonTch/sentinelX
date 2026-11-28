@@ -31,11 +31,7 @@ import uuid
 from pathlib import Path
 from typing import List, Optional, Tuple
 
-try:
-    import pwd
-except ImportError:  # pragma: no cover - pwd is unavailable on Windows
-    pwd = None
-
+from core import storage_paths
 from core.finding import (
     Finding,
     Evidence,
@@ -56,36 +52,20 @@ from core.finding import (
 def _real_user_home() -> Path:
     """Return the data home for the user who invoked SentinelX.
 
-    Under sudo, Path.home() resolves to /root even though the data belongs to
-    the invoking user. Prefer SUDO_USER, then SUDO_UID. If sudo metadata is
-    present but cannot be resolved, fail rather than silently writing data to
-    root's home. With no sudo metadata, preserve normal Path.home() behaviour.
+    TOOL-01 (lot L0): this function is a thin compatibility wrapper over the
+    single non-credential resolver in core/storage_paths.py. The rules are:
+
+    - a normal user resolves to its own home; SUDO_USER/SUDO_UID are ignored;
+    - a root process with a valid, coherent, non-root sudo identity resolves
+      to the invoking user's home;
+    - SUDO_USER=root or SUDO_UID=0 is a direct root run, never a redirect;
+    - sudo metadata that cannot be resolved or that is incoherent fails
+      loudly instead of silently using /root/.netlab.
+
+    The credential vault keeps its own dedicated DEC-05 policy in
+    core/user_paths.py; the two contracts are not merged.
     """
-    sudo_user = os.environ.get("SUDO_USER")
-    sudo_uid = os.environ.get("SUDO_UID")
-
-    if sudo_user and pwd is not None:
-        try:
-            return Path(pwd.getpwnam(sudo_user).pw_dir)
-        except (KeyError, TypeError):
-            pass
-
-    if sudo_uid and pwd is not None:
-        try:
-            return Path(pwd.getpwuid(int(sudo_uid)).pw_dir)
-        except (KeyError, TypeError, ValueError):
-            pass
-
-    if sudo_user or sudo_uid:
-        home = os.environ.get("HOME")
-        if home and Path(home) != Path.home() and home != "/root":
-            return Path(home)
-        raise RuntimeError(
-            "Unable to resolve the invoking user's home directory under sudo; "
-            "refusing to use /root/.netlab."
-        )
-
-    return Path.home()
+    return storage_paths.resolve_home()
 
 
 def _validate_session_id(session_id: str) -> str:
@@ -115,7 +95,9 @@ def _validate_session_id(session_id: str) -> str:
 def get_db_path(session_id: str) -> Path:
     """Return the absolute path to the SQLite file for a given session.
 
-    Creates the parent directory if it does not exist.
+    Pure path computation: no directory or file is created and no directory
+    listing is performed. Writers call ensure_session_storage() first, which
+    applies the root policy and inspects ownership, modes and WAL/SHM sidecars.
     Validates session_id to prevent path traversal attacks.
 
     Args:
@@ -128,9 +110,38 @@ def get_db_path(session_id: str) -> Path:
         ValueError: If session_id contains unsafe characters.
     """
     _validate_session_id(session_id)
-    db_dir = _real_user_home() / ".netlab" / "sessions"
-    db_dir.mkdir(parents=True, exist_ok=True)
-    return db_dir / f"{session_id}.db"
+    return _real_user_home() / ".netlab" / "sessions" / f"{session_id}.db"
+
+
+def ensure_session_storage(session_id: str) -> Path:
+    """Inspect and prepare session storage before a persistent operation.
+
+    Persistent SQLite operations are refused under effective root. The parent
+    directory may be created only for a non-root effective user.
+    Existing database files and SQLite WAL/SHM sidecars are inspected before
+    SQLite is opened; no ownership or mode is ever repaired automatically.
+    """
+    _validate_session_id(session_id)
+    storage_paths.require_persistent_operation("base de session")
+    candidate = get_db_path(session_id)
+    db_dir = storage_paths.ensure_directory(candidate.parent, "base de session")
+    db_path = db_dir / candidate.name
+    target_mode = 0o600 if session_id.startswith("sentinel-run-") else None
+    # When a strict target_mode is required, pre-create the file so SQLite
+    # opens an existing file instead of creating one with the umask mode.
+    # This prevents a mode mismatch on the next require_writable_target call.
+    if target_mode is not None and not db_path.exists():
+        import os as _os
+        fd = _os.open(db_path, _os.O_CREAT | _os.O_EXCL | _os.O_WRONLY, target_mode)
+        _os.close(fd)
+    storage_paths.require_writable_target(
+        db_path,
+        "base de session",
+        sidecars=True,
+        create_target=True,
+        target_mode=target_mode,
+    )
+    return db_path
 
 
 # ---------------------------------------------------------------------------
@@ -140,7 +151,9 @@ def get_db_path(session_id: str) -> Path:
 def get_connection(session_id: str) -> sqlite3.Connection:
     """Open and return a sqlite3 connection for a session database.
 
-    Enables WAL mode for better concurrency and enforces foreign keys.
+    Enables WAL mode for better concurrency and enforces foreign keys. This is
+    a persistent SQLite operation: root is refused and existing DB/WAL/SHM
+    ownership and modes are inspected before opening; no repair is attempted.
 
     Args:
         session_id: Unique session identifier.
@@ -148,7 +161,7 @@ def get_connection(session_id: str) -> sqlite3.Connection:
     Returns:
         sqlite3.Connection: Open connection with row_factory set to Row.
     """
-    db_path = get_db_path(session_id)
+    db_path = ensure_session_storage(session_id)
     conn = sqlite3.connect(str(db_path))
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL")
@@ -1224,6 +1237,9 @@ def get_sentinel_db_path(network_id: str) -> Path:
 
     ~/.netlab/sentinel/<network_id>.db — distinct from audit session DBs.
 
+    The directory is NOT created here: a read must never create storage.
+    Writers call ensure_sentinel_storage() instead.
+
     Args:
         network_id: Stable 12-char hex identifier from compute_network_id().
 
@@ -1234,14 +1250,39 @@ def get_sentinel_db_path(network_id: str) -> Path:
         ValueError: If network_id is unsafe (path traversal check).
     """
     validate_sentinel_network_id(network_id)
-    db_dir = _real_user_home() / ".netlab" / "sentinel"
-    db_dir.mkdir(parents=True, exist_ok=True)
-    return db_dir / f"{network_id}.db"
+    return _real_user_home() / ".netlab" / "sentinel" / f"{network_id}.db"
+
+
+def ensure_sentinel_storage(network_id: str) -> Path:
+    """Create and inspect the Sentinel storage directory before a write.
+
+    Persistent operation: refused under effective root, never repairs the
+    ownership or the mode of an existing file, directory or WAL sidecar.
+
+    Args:
+        network_id: Stable 12-char hex identifier from compute_network_id().
+
+    Returns:
+        Path: ~/.netlab/sentinel/<network_id>.db
+
+    Raises:
+        ValueError: If network_id is unsafe (path traversal check).
+        RootOperationRefused: The effective UID is 0.
+        StorageOwnershipError: The storage is not usable by the effective user.
+    """
+    validate_sentinel_network_id(network_id)
+    candidate = get_sentinel_db_path(network_id)
+    db_dir = storage_paths.ensure_directory(candidate.parent, "base Sentinel")
+    db_path = db_dir / candidate.name
+    storage_paths.require_writable_target(
+        db_path, "base Sentinel", sidecars=True, create_target=True
+    )
+    return db_path
 
 
 def get_sentinel_connection(network_id: str) -> sqlite3.Connection:
     """Open a sqlite3 connection for the sentinel DB of a network."""
-    db_path = get_sentinel_db_path(network_id)
+    db_path = ensure_sentinel_storage(network_id)
     conn = sqlite3.connect(str(db_path))
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL")
@@ -1295,7 +1336,7 @@ def _sentinel_storage_error(exc, subject: str) -> SentinelStorageError:
 
 def _open_sentinel_event_connection(network_id: str, subject: str) -> sqlite3.Connection:
     """Open the event/state/count connection with an explicit 1.0 s busy timeout."""
-    db_path = get_sentinel_db_path(network_id)
+    db_path = ensure_sentinel_storage(network_id)
     conn = None
     try:
         conn = sqlite3.connect(str(db_path), timeout=SENTINEL_STORAGE_BUSY_TIMEOUT)
@@ -1869,15 +1910,26 @@ def reserve_sentinel_session_file(session_id):
     Existing files never enter the cleanup block. A populated file, including an
     uncertain save/commit, is retained. Identity/ctime protect replaced paths.
     """
-    path = get_db_path(session_id)
-    try:
-        fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-    except FileExistsError as exc:
-        raise SentinelControlError("Run session already exists; choose a new --session") from exc
-    try:
-        reserved = os.fstat(fd)
-    finally:
-        os.close(fd)
+    # Detect an existing file before ensure_session_storage pre-creates it
+    # with the strict 0600 mode for sentinel-run-* sessions.
+    candidate = get_db_path(session_id)
+    already_existed = candidate.is_file()
+    path = ensure_session_storage(session_id)
+    if already_existed:
+        raise SentinelControlError("Run session already exists; choose a new --session")
+    if not path.exists():
+        # ensure_session_storage did not pre-create (non sentinel-run-* session);
+        # create the reservation file ourselves.
+        try:
+            fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        except FileExistsError as exc:
+            raise SentinelControlError("Run session already exists; choose a new --session") from exc
+        else:
+            reserved = os.fstat(fd)
+            os.close(fd)
+    else:
+        # ensure_session_storage pre-created the file for sentinel-run-* sessions.
+        reserved = path.lstat()
     try:
         yield
     finally:
@@ -1911,7 +1963,7 @@ def _sentinel_control_sqlite_diagnostic(exc):
 @contextmanager
 def _sentinel_control_connection(network_id):
     validate_sentinel_network_id(network_id)
-    path = get_sentinel_db_path(network_id)
+    path = ensure_sentinel_storage(network_id)
     try:
         conn = sqlite3.connect(path.resolve().as_uri() + "?mode=rw", uri=True, timeout=1.0)
     except sqlite3.Error as exc:
@@ -2040,6 +2092,13 @@ def sentinel_fail_unconfirmed_session(session_id):
     cannot become invented sessions. Corruption/read/write errors propagate.
     """
     path = get_db_path(session_id)
+    storage_paths.require_persistent_operation("finalisation de session Sentinel")
+    storage_paths.require_writable_target(
+        path,
+        "finalisation de session Sentinel",
+        sidecars=True,
+        max_mode=0o600 if session_id.startswith("sentinel-run-") else None,
+    )
     if not path.is_file() or path.stat().st_size == 0:
         return False
     import datetime
@@ -2071,7 +2130,6 @@ def sentinel_fail_unconfirmed_session(session_id):
 @contextmanager
 def _sentinel_read_snapshot(network_id):
     """Read existing Sentinel data without DDL, WAL pragmas or file creation."""
-    validate_sentinel_network_id(network_id)
     path = get_sentinel_db_path(network_id)
     if not path.is_file():
         raise ValueError("Unknown Sentinel network")
@@ -2271,7 +2329,7 @@ def _sentinel_existing_session_path(session_id: str) -> Path:
             or not re.fullmatch(r'[A-Za-z0-9_-]{1,64}', session_id)
             or re.fullmatch(r'(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])', session_id, re.I)):
         raise ValueError('Identifiant de session invalide')
-    path = _real_user_home() / '.netlab' / 'sessions' / f'{session_id}.db'
+    path = get_db_path(session_id)
     if path.is_symlink() or not path.is_file():
         raise ValueError('Session inconnue ou chemin non pris en charge')
     return path

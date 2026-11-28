@@ -11,6 +11,7 @@ Covers:
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+import core.storage_paths as storage_paths
 from core.dependencies import (
     DependencyCheck,
     check_environment,
@@ -214,66 +215,64 @@ class TestPythonVersionGate:
 # ---------------------------------------------------------------------------
 
 class TestNetlabDir:
-    def test_existing_writable_directory_is_ok(self, tmp_path: Path, monkeypatch):
+    """TOOL-01 L0: doctor is strictly read-only (no mkdir, no probe)."""
+
+    def test_existing_directory_is_ok(self, tmp_path: Path, monkeypatch):
         monkeypatch.setattr("core.dependencies.Path.home", lambda: tmp_path)
         netlab = tmp_path / ".netlab"
         netlab.mkdir()
         check = check_netlab_dir()
         assert check.name == ".netlab"
         assert check.present is True
-        assert check.version == str(netlab)
+        assert check.version is not None
+        assert str(netlab) in check.version
         assert not (netlab / "sessions").exists()
-        assert not (netlab / ".doctor_write_probe").exists()
 
-    def test_missing_directory_is_created_when_possible(
-        self, tmp_path: Path, monkeypatch
-    ):
+    def test_missing_directory_is_not_created(self, tmp_path: Path, monkeypatch):
         monkeypatch.setattr("core.dependencies.Path.home", lambda: tmp_path)
         netlab = tmp_path / ".netlab"
         assert not netlab.exists()
         check = check_netlab_dir()
         assert check.present is True
-        assert netlab.is_dir()
-        assert check.version == str(netlab)
-        assert not (netlab / "sessions").exists()
+        assert not netlab.exists()
+        assert "absent" in (check.version or "")
 
-    def test_create_failure_is_explicit_not_a_crash(
-        self, tmp_path: Path, monkeypatch
-    ):
+    def test_no_probe_file_is_ever_written(self, tmp_path: Path, monkeypatch):
         monkeypatch.setattr("core.dependencies.Path.home", lambda: tmp_path)
+        netlab = tmp_path / ".netlab"
+        netlab.mkdir()
+        before = set(netlab.iterdir())
+        check_netlab_dir()
+        assert set(netlab.iterdir()) == before
 
-        original_mkdir = Path.mkdir
-
-        def fake_mkdir(self: Path, *args: object, **kwargs: object) -> None:
-            if self == tmp_path / ".netlab":
-                raise PermissionError("denied")
-            original_mkdir(self, *args, **kwargs)
-
-        monkeypatch.setattr(Path, "mkdir", fake_mkdir)
-        check = check_netlab_dir()
-        assert check.present is False
-        assert check.version is not None
-        assert "cannot create" in check.version
-        assert not (tmp_path / ".netlab").exists()
-
-    def test_existing_unwritable_directory_is_explicit_failure(
-        self, tmp_path: Path, monkeypatch
-    ):
+    def test_foreign_owned_directory_is_explicit_failure(self, tmp_path: Path, monkeypatch):
         monkeypatch.setattr("core.dependencies.Path.home", lambda: tmp_path)
         netlab = tmp_path / ".netlab"
         netlab.mkdir()
 
-        original_write = Path.write_text
+        real = storage_paths.inspect_path
 
-        def fake_write_text(self: Path, *args: object, **kwargs: object) -> int:
-            if self.name == ".doctor_write_probe":
-                raise PermissionError("denied")
-            return original_write(self, *args, **kwargs)
+        def fake_inspect(path):
+            state = real(path)
+            if state.path == netlab and state.exists:
+                return storage_paths.StoragePathState(
+                    state.path, True, False, True, False, 0, 0, state.mode, state.problems,
+                )
+            return state
 
-        monkeypatch.setattr(Path, "write_text", fake_write_text)
+        monkeypatch.setattr(storage_paths, "inspect_path", fake_inspect)
+        monkeypatch.setattr(storage_paths, "effective_uid", lambda: 1000)
         check = check_netlab_dir()
         assert check.present is False
-        assert check.version is not None
-        assert "is not writable" in check.version
-        assert netlab.is_dir()
+        assert "propriétaire" in (check.version or "")
+
+    def test_symlinked_directory_is_explicit_failure(self, tmp_path: Path, monkeypatch):
+        monkeypatch.setattr("core.dependencies.Path.home", lambda: tmp_path)
+        real = tmp_path / "elsewhere"
+        real.mkdir()
+        (tmp_path / ".netlab").symlink_to(real)
+
+        check = check_netlab_dir()
+        assert check.present is False
+        assert "répertoire sûr" in (check.version or "")
 

@@ -163,19 +163,27 @@ def _private_windows_path(path, directory=False):
 
 def _lock_path(network_id):
     db.validate_sentinel_network_id(network_id)
-    # Reuse the validated Sentinel root, with a separate private runtime folder.
-    folder = db.get_sentinel_db_path(network_id).parent / "control"
-    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    # Reuse the single path resolver; creation is refused under effective root.
+    from core import storage_paths
+    folder = storage_paths.ensure_directory(
+        storage_paths.control_dir(network_id),
+        "contrôle Sentinel",
+        mode=0o700,
+        max_mode=0o700,
+    )
     if os.name == "nt":
         _private_windows_path(folder, directory=True)
-    else:
-        folder.chmod(0o700)
     return folder / f"{network_id}.lock"
 
 
 @contextlib.contextmanager
 def network_lock(network_id):
+    from core import storage_paths
+    storage_paths.require_persistent_operation("verrou de contrôle Sentinel")
     path = _lock_path(network_id)
+    storage_paths.require_writable_target(
+        path, "verrou de contrôle Sentinel", create_target=True, target_mode=0o600
+    )
     # No truncate, no unlink, including on failure and crash recovery.
     fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
     stream = os.fdopen(fd, "a+b")
@@ -183,8 +191,8 @@ def network_lock(network_id):
     try:
         if os.name == "nt":
             _private_windows_path(path)
-        else:
-            os.fchmod(fd, 0o600)
+        # POSIX: the mode is set at creation and existing modes are inspected,
+        # never silently repaired here.
         try:
             portalocker.lock(stream, portalocker.LOCK_EX | portalocker.LOCK_NB)
             acquired = True
@@ -266,6 +274,8 @@ class Owner:
 
 
 def request_stop(network_id=None, session_id=None, timeout=DEFAULT_STOP_TIMEOUT):
+    from core import storage_paths
+    storage_paths.require_persistent_operation("arrêt Sentinel")
     if not 0 < timeout < float("inf"):
         raise LifecycleError("Stop timeout must be finite and positive")
     deadline = time.monotonic() + timeout

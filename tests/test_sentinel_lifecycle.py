@@ -405,8 +405,20 @@ def test_missing_proc_identity_is_not_evidence_of_exit(monkeypatch):
         lc.ProcessIdentity(os.getpid())
 
 
+def _prepare_parent(path):
+    """Create only the parent directory of a fixture file (TOOL-01 L0).
+
+    ``get_db_path`` / ``get_sentinel_db_path`` are pure path computations and
+    never create directories; tests that need a pre-existing storage tree do
+    it explicitly.
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+
+
 def test_control_storage_error_is_explicit(lab):
-    db.get_sentinel_db_path(NETWORK).write_text('not a sqlite database')
+    path = db.get_sentinel_db_path(NETWORK)
+    _prepare_parent(path)
+    path.write_text('not a sqlite database')
     with pytest.raises(lc.LifecycleError, match='non confirmé'):
         lc.resolve_owner(network_id=NETWORK)
 
@@ -526,6 +538,7 @@ def test_failed_preparation_releases_own_empty_reservation(lab, monkeypatch, sta
 @pytest.mark.parametrize('content', [b'', b'preexisting data'])
 def test_reservation_never_removes_preexisting_file(lab, content):
     path = db.get_db_path('existing-reservation')
+    _prepare_parent(path)
     path.write_bytes(content)
     before = path.stat()
     with pytest.raises(lc.LifecycleError, match='already exists'):
@@ -819,6 +832,7 @@ def test_failed_network_init_does_not_create_or_replace_storage(lab, monkeypatch
     from sentinel import sentinel_manager as manager
     path = db.get_sentinel_db_path(NETWORK)
     if storage != 'absent':
+        _prepare_parent(path)
         path.write_bytes(b'' if storage == 'empty' else b'not a SQLite database')
         before = path.read_bytes()
         inode = path.stat().st_ino
@@ -998,6 +1012,7 @@ def test_unconfirmed_session_cleanup_never_invents_or_deletes_rows(lab, storage)
     run = 'uncertain-storage'
     path = db.get_db_path(run)
     if storage == 'empty':
+        _prepare_parent(path)
         path.touch()
     elif storage in ('schema-only', 'other-session'):
         db.init_db(run)
@@ -1011,6 +1026,7 @@ def test_unconfirmed_session_cleanup_never_invents_or_deletes_rows(lab, storage)
             finally:
                 conn.close()
     elif storage == 'corrupt':
+        _prepare_parent(path)
         path.write_bytes(b'uncertain nonempty data')
     before = path.read_bytes() if path.exists() else None
     if storage == 'corrupt':

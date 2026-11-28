@@ -28,6 +28,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import List, Optional, Tuple
 
+from core import storage_paths
+
 REQUIRED_PYTHON: Tuple[int, int] = (3, 11)
 EXTERNAL_TOOLS: Tuple[str, ...] = ("nmap", "enum4linux-ng")
 # Optional tools: never block environment_ready(). Each one maps to a
@@ -38,7 +40,6 @@ OPTIONAL_TOOL_EFFECTS: Tuple[Tuple[str, str], ...] = (
     ("avahi-browse", "passive-recon ne peut pas interroger mDNS (la liste mDNS est indisponible, pas vide)"),
 )
 NETLAB_HOME_NAME: str = ".netlab"
-_WRITE_PROBE_NAME: str = ".doctor_write_probe"
 _VERSION_TIMEOUT_SECONDS: int = 5
 _VERSION_PATTERN = re.compile(r"(\d+\.\d+(?:\.\d+)?)")
 
@@ -169,62 +170,73 @@ def netlab_home_path() -> Path:
     """Return the NetLab home directory (session DBs live under it).
 
     Returns:
-        Path: ``Path.home() / ".netlab"`` — never a hardcoded absolute path.
+        Path: ``<home>/.netlab`` — resolved by the single non-credential
+        resolver in core/storage_paths.py, never a hardcoded absolute path.
     """
-    return Path.home() / ".netlab"
+    return storage_paths.netlab_home()
 
 
 def check_netlab_dir() -> DependencyCheck:
-    """Ensure ~/.netlab/ exists (create it if needed) and is writable.
+    """Inspect ``~/.netlab`` without creating or writing anything.
 
-    Does not create ``sessions/`` and does not touch SQLite. A write probe
-    file is created then deleted inside ~/.netlab/ only.
+    ``doctor`` is strictly read-only: it performs no mkdir, SQLite open or
+    write probe. A missing directory means storage has not been initialized
+    yet, not that the environment is unusable. ``os.access`` is only an
+    indicator; the actual write operation remains authoritative.
+
+    TOOL-01 (lot L0): the path comes from the single non-credential resolver
+    in core/storage_paths.py. This diagnostic is allowed under root because
+    it neither creates nor modifies persistent state.
 
     Returns:
         DependencyCheck: name=".netlab". present=True when the directory
         is usable. version holds the resolved path or an error detail.
         Never raises.
     """
-    path = netlab_home_path()
     try:
-        if not path.exists():
-            path.mkdir(parents=True, exist_ok=True)
-        if not path.is_dir():
-            return DependencyCheck(
-                name=NETLAB_HOME_NAME,
-                present=False,
-                version=f"{path} exists but is not a directory",
-            )
-        _probe_directory_writable(path)
-    except OSError as exc:
-        if not path.exists():
-            detail = f"cannot create {path}: {exc}"
-        else:
-            detail = f"{path} is not writable: {exc}"
+        path = netlab_home_path()
+    except storage_paths.StoragePathError as exc:
         return DependencyCheck(
             name=NETLAB_HOME_NAME,
             present=False,
-            version=detail,
+            version=str(exc),
+        )
+    try:
+        state = storage_paths.inspect_path(path)
+    except OSError as exc:
+        return DependencyCheck(
+            name=NETLAB_HOME_NAME,
+            present=False,
+            version=f"{path} : inspection impossible : {exc}",
+        )
+    if not state.exists:
+        return DependencyCheck(
+            name=NETLAB_HOME_NAME,
+            present=True,
+            version=f"{path} (absent : sera créé lors de la première écriture)",
+        )
+    if not state.is_dir or state.is_symlink:
+        return DependencyCheck(
+            name=NETLAB_HOME_NAME,
+            present=False,
+            version=f"{path} existe mais n'est pas un répertoire sûr",
+        )
+    details = []
+    details.extend(state.problems)
+    uid = storage_paths.effective_uid()
+    if uid is not None and state.uid not in (None, uid):
+        details.append(f"propriétaire uid={state.uid}, utilisateur effectif uid={uid}")
+    if not details:
+        return DependencyCheck(
+            name=NETLAB_HOME_NAME,
+            present=True,
+            version=f"{path} (droits indicatifs ; aucun test d'écriture effectué)",
         )
     return DependencyCheck(
         name=NETLAB_HOME_NAME,
-        present=True,
-        version=str(path),
+        present=False,
+        version=f"{path} : " + "; ".join(details),
     )
-
-
-def _probe_directory_writable(directory: Path) -> None:
-    """Write and delete a probe file. Raises OSError if the write fails.
-
-    Args:
-        directory: Target directory (must already exist).
-    """
-    probe = directory / _WRITE_PROBE_NAME
-    probe.write_text("ok", encoding="utf-8")
-    try:
-        probe.unlink()
-    except OSError:
-        return
 
 
 def check_environment() -> List[DependencyCheck]:

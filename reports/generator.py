@@ -43,6 +43,7 @@ from core.database import get_findings, get_scan_outcomes, get_session
 from core.finding import Finding, Severity
 from core.logger import display
 from core.risk_scorer import FORMULA_DESCRIPTION
+from core import storage_paths
 
 
 # ---------------------------------------------------------------------------
@@ -98,7 +99,14 @@ def generate_report(
         return False
 
     output = Path(output_path)
-    output.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        storage_paths.require_persistent_operation("génération de rapport")
+        storage_paths.ensure_directory(output.parent, "génération de rapport")
+        storage_paths.require_writable_target(output, "génération de rapport")
+    except (storage_paths.RootOperationRefused, storage_paths.StoragePathError,
+            storage_paths.StoragePermissionError) as exc:
+        display(f"[red]Report path unavailable: {exc}[/red]")
+        return False
 
     if format == "json":
         return _generate_json(findings, session, output)
