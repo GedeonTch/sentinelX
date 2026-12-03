@@ -118,7 +118,7 @@ En cas d'incertitude sur le risque, choisir le niveau supérieur. Une tâche peu
 
 Le coordinateur classe la demande : documentation, exploration, bug, feature, architecture, tests ou maintenance. Il identifie le niveau de risque et vérifie si une approbation propriétaire est déjà présente.
 
-**Livrable :** fiche de ticket courte avec objectif, périmètre, exclusions, fichiers concernés et critères de réussite.
+**Livrable :** fiche de ticket courte avec objectif, périmètre, exclusions, fichiers concernés et critères de réussite. Inclut une **carte d'impact documentaire** (7 lignes maximum) : pour chaque document potentiellement concerné, indiquer un verdict `à modifier`, `à vérifier` ou `non concerné` avec motif.
 
 ### Étape 1 — Exploration en lecture seule
 
@@ -196,6 +196,45 @@ L'implémenteur prépare le rapport factuel ; GLM/Kimi vérifient les preuves ; 
 
 Un lot ne peut être déclaré **accepté** que par le propriétaire. En cas de réserve, le ticket reste ouvert avec une liste précise des corrections.
 
+
+### Étape 7bis — Contrôle d'impact documentaire
+
+**Agent : l'implémenteur du lot** (aucun agent supplémentaire n'est requis).
+
+Avant de remettre le rapport, l'implémenteur reprend la carte d'impact documentaire
+établie à l'Étape 1 et la complète : pour chaque document concerné, fournir une preuve
+(diff `+/−` lignes, citation de section, ou motif de non-modification).
+Il met à jour, dans son périmètre autorisé, les documents dont le contenu est devenu faux,
+et indique ceux qu'il a contrôlés sans modification, avec la raison.
+
+Contraintes :
+- ne pas modifier un document hors périmètre sans autorisation ;
+- ne jamais créer de décision : une décision nouvelle s'arrête au propriétaire ;
+- ne pas toucher aux documents `COMPLETED` d'`agent-exchange/` : une correction y prend
+  la forme d'un addendum daté ;
+- une livraison dont un document indispensable reste obsolète est PARTIAL, pas DONE.
+
+#### Matrice de proportionnalité — nombre de documents à examiner
+
+Le niveau de risque est celui du ticket (§4.1). Choisir le niveau supérieur en cas de doute.
+
+| Niveau | Exemples de modifications | Documents obligatoires | Nombre |
+|---|---|---|---|
+| **R0** — reformulation, commentaire, documentation sans impact comportemental | Correction orthographique, ajout de commentaire, README d'un module sans modification de contrat | Aucun | 0 |
+| **R1** — correctif local, test isolé, script borné | Bug local, test unitaire, fonction auxiliaire sans impact sur le contrat public | Spécification du ticket + `docs/IMPLEMENTATION-TRACKING.md` | 2 |
+| **R2** — multi-fichiers, comportement observable, adaptation d'un scanner | Feature bornée, bug multi-modules, modification d'un adaptateur, changement de message CLI | R1 + `docs/MASTER-REFERENCE.md` + documentation technique du module | 4 |
+| **R3** — contrat public, persistance, sécurité, architecture, données | Nouveau contrat, schéma SQLite, pipeline, VERIFY, cryptographie, opérations Git sensibles | R2 + `README.md` (racine) + références de décisions + communications ouvertes d'`agent-exchange/` | 7 |
+
+**Règle de justification :** un agent qui examine un document et ne le modifie pas doit pouvoir dire *pourquoi* en une demi-ligne (ex. « aucune décision produit »). La formule vide « non concerné » est inacceptable sans motif.
+
+**Ce qui n'est pas exigé :**
+- Aucune vérification documentaire pour R0.
+- Pas de mise à jour des archives historiques (`historical-references/`, paquet V2.2).
+- Pas de rapport documentaire séparé : le bloc `5bis` du rapport de livraison suffit.
+- Pas de vérification de l'ensemble des fichiers d'`agent-exchange/` à chaque lot : seules les communications **ouvertes** et **citées** sont concernées.
+- Aucun document nouveau n'est requis pour un lot : si une documentation manque, elle est créée dans le périmètre autorisé ; sinon la spécification du ticket suffit.
+
+
 ### Étape 8 — Opérations administratives Git
 
 Commit, push, merge, rebase, reset, clean, checkout de branche et stash ne sont pas des conséquences automatiques de l'acceptation technique. Ils exigent une autorisation explicite du propriétaire, portant sur l'opération concernée.
@@ -218,6 +257,7 @@ Ces règles doivent être ajoutées aux instructions de chaque agent ou incluses
 12. **Rapport final vérifiable.** Fournir le diff, les fichiers concernés, commandes/résultats, risques résiduels et état Git.
 13. **Arrêt en cas d'incohérence.** Si le dépôt ne correspond pas au contexte fourni, ne pas supposer que l'ancien contexte est encore valable ; refaire le préflight et signaler l'écart.
 14. **Aucune auto-acceptation.** Les expressions « terminé », « validé » ou « conforme » doivent être distinguées de l'acceptation propriétaire.
+15. **Impact documentaire.** Toute livraison identifie les documents concernés, les met à jour dans son périmètre et déclare, avec preuve, ceux qu'elle a contrôlés sans modification. Une documentation indispensable restée fausse rend la livraison incomplète.
 
 ## 7. Instructions de rôle prêtes à copier
 
@@ -333,6 +373,7 @@ Avant édition : inventorie le Git et préserve les modifications préexistantes
 Implémente uniquement le ticket. Pas de refactorisation opportuniste.
 Si une décision nouvelle, un fichier protégé ou un contrat non approuvé est nécessaire : STOP et rapport au propriétaire.
 Aucun commit/push/merge/rebase/reset/clean/checkout/stash sans autorisation explicite.
+Documents à examiner après implémentation : respecter le niveau R0–R3 de l'Étape 7bis (matrice de proportionnalité). Pour R3 : docs/IMPLEMENTATION-TRACKING.md, spec du ticket, docs/MASTER-REFERENCE.md, doc technique du module, README (racine), références de décisions, communications ouvertes d'agent-exchange/. Preuve exigée pour chaque document examiné.
 
 Livrable : diff, fichiers changés, tests exécutés et résultats, état Git, risques et limites.
 ```
@@ -446,7 +487,7 @@ Les règles suivantes sont spécifiques à l'état actuel de TOOL-01 et priment 
 
 ### 12.3 Blocage actuel de L3
 
-Le plan `TOOL-01-L3-IMPLEMENTATION-PLAN.md`, révision 3.1, contient le critère **C26** : l'implémentation L3 ne peut commencer qu'après approbation explicite du propriétaire de la limitation fonctionnelle proposée pour VERIFY (en production L3, avec `previous=None`, un `closed` resterait `PARTIAL` et aucun `VERIFIED` ne serait produit avant L4).
+Le plan `TOOL-01-L3-IMPLEMENTATION-PLAN.md`, révision 3.2, contient le critère **C26** : l'implémentation L3 ne peut commencer qu'après approbation explicite du propriétaire de la limitation fonctionnelle proposée pour VERIFY (en production L3, avec `previous=None`, un `closed` resterait `PARTIAL` et aucun `VERIFIED` ne serait produit avant L4).
 
 **À la date de ce document, cette approbation C26 n'est pas présumée.** Les agents peuvent analyser ou préparer une revue du plan, mais ils ne doivent pas démarrer l'implémentation L3 sans cette décision explicite. Ce document de routage ne vaut pas approbation de C26 ni du plan L3.
 
@@ -486,6 +527,13 @@ Chaque implémenteur remet un rapport selon ce format :
 ## 5. Critères d'acceptation
 - C1 : PASS / FAIL / NOT TESTED — preuve
 - C2 : PASS / FAIL / NOT TESTED — preuve
+
+## 5bis. Impact documentaire
+- Carte d'impact (Étape 1) : <fichier : verdict>
+- Documents modifiés : <fichier> — <lignes> — <raison>
+- Documents contrôlés sans modification : <fichier> — <raison>
+- Décisions propriétaire nouvelles : aucune / <référence>
+- Communications agent-exchange concernées : aucune / <fichier> (<statut>)
 
 ## 6. Revue indépendante
 - Reviewer :
