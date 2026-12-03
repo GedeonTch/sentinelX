@@ -54,14 +54,19 @@ Ces règles s'appliquent à tout agent lisant ou modifiant ce fichier.
 ## État général du projet (branche `a4-arena`)
 
 ```
-HEAD    : 1a4f522  (a4-arena ; acceptance WL-CLI ; D1 local non commité)
+HEAD    : db3c25a  (a4-arena ; TOOL-01 L3 lot 1 commité, non poussé)
 Tests   : D5-B : 150 passed (alerting + manager + persistance + notifications) et
           47 passed (présentation) ; lifecycle : échecs de barrière variables,
           reproduits au HEAD de référence `818d7b4` (flakiness préexistante)
           WL-CLI : 96 tests whitelist, 2443 passed suite complète
           D1 : 145 tests ciblés passés (présentation/HTML/alerting/persistance),
           2462 passed suite complète
-Workspace : acceptance WL-CLI commitée (`1a4f522`) ; D1 modifié localement, audit Arena en attente
+Workspace : L0/L1/L2/L3 lot 1 commités ; docs en cours de consignation ; stash intact
+TOOL-01 : L0 `43fea29`, L1 `095f023`, L2 `f0baff3`, L3 lot 1 `db3c25a` ;
+          L3 non autorisé/partiel (lots 2+ à faire : certification TCP, comparabilité,
+          adaptateurs scanners, VERIFY) ; décisions R2.2/C26-C28 à trancher
+Tests L2/L3 : L2 52 tests ciblés passed ; L3 lot 1 125 tests ciblés passed
+D1 : accepté par le propriétaire le 2026-11-26 (audit Arena 5 : PASS) ; commit `163a73c`
 SENTINEL-WL-CLI : accepté avec réserves mineures (Arena 5 : PASS WITH RESERVATIONS) ;
           réserve mineure non supprimée : `return True` inatteignable dans `remove_mac()`
 SMB-01 : intégré et poussé (`6274446`) ; SMB-02 clôturé ; SMB-03 (`1641eec`),
@@ -69,6 +74,10 @@ SMB-01 : intégré et poussé (`6274446`) ; SMB-02 clôturé ; SMB-03 (`1641eec`
 Nettoyage : `.vscode/settings.json` (préférence personnelle) supprimé du dépôt
          dans `6af1f72` (poussé)
 ```
+
+## Ticket actif
+
+**TOOL-01 — L3** : lot 1 commité (`db3c25a`), **L3 non autorisé/partiel**. Prochain arrêt : validation propriétaire du mandat L3 (R2.2 + six décisions), preuve DTD, C26-C28 et limitation VERIFY. Aucun lot suivant autorisé.
 
 ---
 
@@ -305,9 +314,9 @@ Nettoyage : `.vscode/settings.json` (préférence personnelle) supprimé du dép
 | A1 | Fiabilisation des états TCP de Sentinel Monitor (ticket parent ; sous-tâches TCP-01 à TCP-03 ; TCP-04 en non-régression) | P1 | **Implémenté, commité `187f3f5` et poussé ; acceptation propriétaire avec deux réserves documentées** ; TCP-01 (`PortState`, `HostTcpObservation`, `_parse_host_tcp_states`) + TCP-02 (transitions state-aware, D-A1) + TCP-03 (25 nouveaux tests) + TCP-04 (non-régression 357 tests) ; corrections post-revue Antigravity appliquées (IP check, single scan, no silent fallback, P7 intra-group, P11 count) ; **audit Arena R1–R4 réalisé et couvert** (visibilité des hôtes différés, quota réseau, récupération atomique sans duplication, régression XML invalide intégrée) ; suites ciblées R1–R4 vertes ; `git diff --check` rc 0 ; réserves : test TTY intermittent (non bloquant) et identités de même CIDR (non corrigée) | — |
 | CRED-01 | Coffre et bases sous `Path.home()` ≠ utilisateur réel (sudo) | P1 | **Implémenté et accepté par le propriétaire avec réserves explicites** ; audit Arena : **533 tests ciblés réussis** (`umask 022`) ; refus des trois commandes `creds` sous `euid 0`, résolution par `pwd.getpwuid(os.geteuid())`, validation du vault sans remplacement ; **aucune migration automatique ; aucun changement de schéma/KDF/format** ; **réserves non corrigées** : tests symlink dédiés à `validate_vault_location()`, interruption/création partielle, garde de `open_vault()` bas niveau, coexistence de deux résolveurs, `uid`/`euid` dans `_private`, suite complète du dépôt non exécutée | DEC-05 (partielle) |
 | D5 | Preuve de fermeture dans `events.details` (D5-B) | P3 | **Implémenté, accepté avec réserves explicites (Arena : PASS WITH RESERVATIONS) ; commit `3d17dd7` (non poussé)** ; preuve `{observed, consecutive, scan, run}` sur fermeture `CLOSED` explicite uniquement, legacy et autres types sans preuve ; aucun schéma, aucune réécriture ; tests ciblés 150 passed + 47 présentation ; **réserves** : test whitelist non représentatif de la production, couverture partielle des lecteurs de `proof`, `consecutive: 2` codé en dur, sémantique `CLOSED` explicite à entériner ; lifecycle non imputable (flaky reproduit au HEAD de référence) | A1 |
-| D1 | Présentation : distinction preuve / historique | P2 | **DEC-03 Option A approuvée ; implémentation locale D1 (non commitée), tests ciblés 145 passed, suite complète 2462 passed ; audit Arena et acceptation en attente ; dépendances D5 + DEC-03 résolues ; TCP-05 historique absorbé par D5** | D5, DEC-03 |
+| D1 | Présentation : distinction preuve / historique | P2 | **Accepté par le propriétaire le 2026-11-26 (audit Arena 5 : PASS) ; commit `163a73c` (`feat(sentinel): add D1 proof-aware port labels`, non poussé) ; DEC-03 Option A ; tests ciblés 145 passed, suite complète 2462 passed ; dépendances D5 + DEC-03 résolues ; TCP-05 historique absorbé par D5** | D5, DEC-03 |
 | D6 | Politique des ports filtrés à l'apprentissage baseline (hors A1, indépendant) | P2 | Proposition ; DEC-04 examinée au moment du ticket | DEC-04 |
-| TOOL-01 | `netlab doctor` ne vérifie que `--help` | P2 | Proposition | SMB-02 |
+| TOOL-01 | `netlab doctor` ne vérifie que `--help` | P2 | **En cours — L0/L1/L2 commités, L3 lot 1 commité ; L3 non autorisé/partiel** : L0 `43fea29` (chemins/root), L1 `095f023` (plateforme/`RawNmapResult`), L2 `f0baff3` (doctor par fonction, D-06), L3 lot 1 `db3c25a` (types `scan_context`, 125 tests). Restent : L3 lots 2+ (certification TCP, comparabilité, adaptateurs scanners, VERIFY), L4-L7 ; décisions propriétaire R2.2/six décisions, preuve DTD, C26-C28, limitation VERIFY. Aucune autorisation L3 complète. | SMB-02 |
 | REP-01 | « 0 » du rapport = quota de notification 60 min | P2 | Proposition | DEC-16 |
 | OS-01 | Timeouts OS Nmap et messages (causes non mesurées) | P2 | Hypothèse ; mesure requise | DEC-12 |
 | SCO-01 | Libellé « CVSS » | P2 | Partiel ; à confirmer | DEC-09 |
@@ -319,6 +328,7 @@ Nettoyage : `.vscode/settings.json` (préférence personnelle) supprimé du dép
 | VERIFY-01 | Findings `sentinel.*` en PARTIAL « Unsupported module » | P3 | Décision | — |
 | DOC-02 | Chemins et casse (`.cursor/rules/sentinelX.mdc`) | P3 | Proposition | — |
 | A2-02 | Nom de commande « rescan findings » (documentation) | P3 | Proposition | — |
+| SCAN-01 (provisoire) | Fiabilité des scans TCP/UDP et service/version detection — gestion des timeouts et résultats partiels | Haute / prioritaire (demande propriétaire) ; pas de niveau P1 attribué | **PRIORITAIRE — À ANALYSER AVANT TOUTE DÉCISION** ; position en fin de séquence, après A2-02 ; périmètre : scans réseau TCP, UDP et `-sV` (`detect/tcp_scan.py`, `detect/udp_scan.py`, `core/process_control.py`) ; **exclut Sentinel Monitor** (cycle, notifications, événements, lifecycle) ; constats préliminaires : timeout global par sous-processus (TCP 300 s, UDP 600 s, OS 60 s), aucun retry, TCP validé strictement (`_check_tcp_xml`), UDP sans validation de complétude (XML partiel/invalide traité comme `[]` puis « UDP scan complete — no confirmed open UDP ports ») ; analyse préalable requise ; **aucune autorisation d'implémentation** | Analyse préalable (aucune dépendance technique décidée) |
 | CLI-01 | Annulation confondue avec « aucun résultat » : après « SMB enumeration cancelled », la CLI affiche « No SMB findings » (`run_smb_enum` retourne `[]` dans les deux cas) | P3 | Proposition **non bloquante**, hors séquence §5.1 ; **non autorisée** ; contrat à décider (option A : troisième état ; option B : confirmation déplacée hors `run_smb_enum`) | SMB-01 (intégré `6274446`) ; décision de contrat |
 | CRED-02 | `--service ssh` sans candidat SSH | — | **Conforme à T22, sans ticket** | — |
 | NET-01 | Réseau `192.168.57.0/24` | — | **Non reproduite, sans ticket de code** | — |
@@ -582,6 +592,86 @@ Ces limitations de durcissement des chemins sont consciemment différées ; aucu
 - **Réserve 2 — identités partageant un CIDR** : les événements `baseline_initialization` et `host_ports_initialized` ne contiennent pas `gateway_ip`/`gateway_mac`. Dans une base partagée par plusieurs identités, la reconstruction filtre le CIDR mais ne peut pas distinguer deux identités de même CIDR. **Limitation théorique acceptée pour V1 ; non corrigée.**
 - Les hôtes absents sont déduits des assets conservés par des événements ; ils ne constituent pas une preuve de présence actuelle et ne sont jamais comptés comme machines actives.
 - Aucun changement de schéma SQLite, aucune migration. Commit `187f3f5` poussé. La suite complète du dépôt n'a pas été exécutée ; seules les suites listées ci-dessus l'ont été.
+
+### SENTINEL-NOTIF-01 — Rendre les notifications masquées de Sentinel Monitor consultables
+
+**Objectif :** permettre à l'utilisateur de consulter les notifications que Sentinel Monitor a masquées en raison du quota d'affichage, sans perdre l'historique des événements concernés. Le quota limite l'affichage des notifications, pas leur persistance.
+
+**Branche :** `a4-arena` | **Base commit :** `163a73c` | **Statut :** `[ ]` **Acceptée par le propriétaire en principe — inscription documentaire, non commencée**
+**Fichiers :** `cli.py`, `sentinel/alerting.py`, `sentinel/notifications.py`, `core/database.py`, `tests/` (futurs)
+
+**Contexte :** `SENTINEL-LIST-01` a traité de la consultation des Findings masqués par le quota via `sentinel findings list` (groupes `confirmed` / `masked` / `indeterminate`, liaison `finding_id`). Le présent ticket porte la consultation des notifications (événements) masquées elles-mêmes, dont certains n'ont pas de Finding.
+
+**Fonctionnalités approuvées par le propriétaire :**
+- Filtres de consultation : `--session`, `--state masked`, `--host`, `--type`, `--since` — cinq filtres approuvés ; non supprimables, non remplaçables, non rendables facultatifs.
+
+**Distinction obligatoire :**
+- Événements associés à un Finding : consultation via le contexte Findings existant (`SENTINEL-LIST-01`), sans doublon et sans altération du Finding.
+- Événements sans Finding : également consultables par cette fonctionnalité.
+
+**Critères d'acceptation :**
+- [ ] Une notification masquée peut être retrouvée après son masquage.
+- [ ] Les cinq filtres requis fonctionnent et peuvent être combinés.
+- [ ] Les événements avec Finding et sans Finding sont tous deux consultables.
+- [ ] Un événement n'est pas affiché deux fois simplement parce qu'il est associé à un Finding et présent dans l'historique des événements.
+- [ ] Les données historiques et les Findings existants ne sont ni supprimés ni altérés.
+- [ ] La consultation n'exécute aucune action réseau et ne modifie pas les décisions de détection ou le quota.
+- [ ] Les résultats et les erreurs de filtrage sont présentés de manière compréhensible.
+
+**Notes :** la syntaxe exacte de la commande de consultation devra respecter l'architecture CLI existante ; aucune commande ni sous-commande n'est arrêtée comme décision dans ce ticket.
+
+---
+
+### SENTINEL-NETID-01 — Stabiliser l'identité réseau Sentinel Monitor lorsque la MAC de la passerelle est temporairement indisponible
+
+**Objectif :** empêcher qu'une indisponibilité temporaire de la MAC de passerelle produise un `network_id` différent pour le même réseau physique, sans confondre absence d'information et changement réel de passerelle, et sans migration ni altération des bases existantes.
+
+**Branche :** `a4-arena` | **Base commit :** `163a73c` | **Statut :** `[ ]` **Accepté par le propriétaire pour inscription documentaire — non commencé — implémentation non autorisée**
+**Priorité :** non attribuée — à décider par le propriétaire.
+**Dépendances :** aucune dépendance technique décidée ; la solution exacte reste à concevoir.
+**Fichiers :** `sentinel/baseline.py`, `core/database.py`, les consommateurs de `network_id` dans Sentinel Monitor, et les tests associés. Liste indicative et non contractuelle : les futurs implémenteurs devront confirmer les fichiers réellement concernés.
+
+**Contexte établi (audit Arena en lecture seule, 2026-11-26) :** voir `agent-exchange/tool-01/TOOL-01-NETWORK-ID-STABILITY-ADDENDUM.md` et son rapport parent `agent-exchange/tool-01/TOOL-01-PRIVILEGE-LAUNCH-AUDIT.md` (non modifiés).
+
+1. `detect_network_identity` récupère la MAC de passerelle depuis le cache ARP (`sentinel/baseline.py`).
+2. Si la MAC est temporairement indisponible, `gateway_mac` devient une chaîne vide.
+3. `compute_network_id` utilise cette valeur dans son calcul (`SHA-256("<CIDR>|<gateway_ip>|<gateway_mac>")[:12]`).
+4. La MAC vide peut donc produire un nouvel identifiant pour le même réseau.
+5. Sentinel Monitor peut alors créer une seconde base sous `~/.netlab/sentinel/<network_id>.db` ; l'historique et la baseline se retrouvent fragmentés entre deux bases.
+
+Les tests existants couvrent déjà ce comportement (`test_empty_mac_produces_different_id_from_known_mac`, `test_empty_mac_does_not_match_known_mac`) : ils entérinent le comportement actuel et ne valident donc pas le comportement cible de ce ticket.
+
+**Périmètre :** Sentinel Monitor et les consommateurs de `network_id` qu'il utilise. Le scanner d'audit, les rapports et VERIFY utilisent `session_id` : leur identité de session n'est pas concernée.
+
+**Hors périmètre :** modification de l'identité des sessions du scanner ; refonte de `Finding` ; évolution générale de Sentinel Monitor ; modification des privilèges Nmap de TOOL-01 ; modification de SCAN-01.
+
+#### Règles de comportement approuvées
+
+**Règle 1 — Distinguer UNKNOWN et CHANGED.** Une MAC de passerelle temporairement indisponible ne constitue pas une preuve de changement de passerelle. SentinelX doit distinguer : identité réseau connue ; identité réseau inconnue ou insuffisamment établie ; changement de passerelle réellement confirmé. Ne pas confondre absence d'information et changement réel.
+
+**Règle 2 — Réutilisation prudente de l'identité connue.** Lorsque la MAC est temporairement indisponible, SentinelX peut réutiliser une identité réseau connue uniquement si les éléments disponibles établissent de manière suffisamment fiable et non ambiguë qu'il s'agit du même réseau. Ne pas choisir arbitrairement la dernière identité utilisée.
+
+**Règle 3 — Ambiguïté.** Si plusieurs identités réseau peuvent correspondre aux informations disponibles : conserver l'état UNKNOWN ; ne pas attribuer arbitrairement une identité ; ne pas créer automatiquement une nouvelle baseline ; préserver les bases et historiques existants.
+
+**Règle 4 — Véritable changement de passerelle.** Lorsque le changement réel de passerelle est établi : un nouveau `network_id` peut être créé ; l'ancienne base reste intacte ; aucune migration automatique ; aucune suppression ni réécriture de l'historique antérieur. Cette règle respecte la décision produit déjà prise par le propriétaire.
+
+#### Critères d'acceptation
+
+- [ ] Une MAC temporairement absente ne crée pas artificiellement une nouvelle identité réseau.
+- [ ] UNKNOWN et CHANGED sont distingués.
+- [ ] La réutilisation d'une identité connue exige une correspondance suffisamment fiable et non ambiguë.
+- [ ] Plusieurs identités possibles conduisent à UNKNOWN, sans association arbitraire.
+- [ ] Une identité inconnue ne déclenche pas automatiquement la création d'une nouvelle baseline.
+- [ ] Un véritable changement de passerelle peut produire un nouvel `network_id`.
+- [ ] Les anciennes bases et leurs historiques restent intacts.
+- [ ] Les scénarios cache ARP vide, MAC inconnue, erreur ARP, entrées contradictoires et MAC retrouvée sont couverts par des tests de régression.
+- [ ] Le comportement est cohérent pour les différents consommateurs de l'identité réseau dans Sentinel Monitor.
+
+#### Notes
+
+- Aucun nouveau champ SQLite, aucune migration et aucun contrat technique ne sont décidés par ce ticket ; la solution exacte reste à concevoir et devra faire l'objet d'une autorisation distincte.
+- Ticket distinct de `SENTINEL-NOTIF-01` (consultation des notifications masquées), de `TOOL-01` (privilèges et capacités Nmap) et de `SCAN-01` (fiabilité des scans TCP/UDP). Aucun de ces tickets n'est modifié ni réordonné.
+- Les tests existants mentionnés ci-dessus décrivent le comportement actuel ; ils devront être complétés ou adaptés par l'implémentation future, sans modifier les données.
 
 ---
 

@@ -34,6 +34,8 @@ Deps     : paramiko 5.1.0, smbprotocol 1.17.0 (installés dans venv principal)
 - `cli.py` — colonne Confidence (Confidence CLI) : commit `85870ac` présent dans `origin/a4-arena` ; l'état du poste du propriétaire n'est pas vérifié
 - `tests/test_cli.py` — tests correspondants
 
+**État courant (mise à jour 2026-12-03) :** branche `a4-arena`, HEAD `db3c25a` (`feat(tool-01): add L3 lot 1 scan context types`). TOOL-01 : L0 `43fea29`, L1 `095f023`, L2 `f0baff3`, L3 lot 1 `db3c25a` ; L3 non autorisé/partiel (lots 2+ à faire : certification TCP, comparabilité, adaptateurs, VERIFY). Décisions L3 (R2.2 + six décisions, preuve DTD, C26-C28, limitation VERIFY) à trancher. Tests ciblés : L2 52 passed, L3 lot 1 125 passed. D1/D5-B/WL-CLI restent acceptés (voir historique).
+
 **Fichiers non suivis (préservés) :** `.vscode/`, `cli.py.rej`
 
 **Sauvegardes Git conservées :**
@@ -97,8 +99,8 @@ Ces décisions sont closes et ne peuvent être remises en question sans autorisa
 | A1 : aucune fermeture confirmée sur passage `closed` → `filtered` | Approuvée (réserve à consigner) |
 | A1 : validation XML commune au monitor et à l'apprentissage de baseline | Approuvée |
 | A1 : compteurs intermédiaires non restaurés après redémarrage (R7) ; redémarrages répétés = conséquence documentée | Approuvée |
-| D5-B : preuve de fermeture dans `events.details` | Conception approuvée ; implémentation non autorisée |
-| D1 : distinction preuve / historique | Approuvée ; DEC-03 Option A approuvée (libellés exacts dans `docs/SENTINEL-TCP-STATES.md` §7.3) |
+| D5-B : preuve de fermeture dans `events.details` | Conception approuvée (2026-11-13) ; implémentation non autorisée à cette date — **état courant : implémenté (commit `3d17dd7`), accepté avec réserves (Arena : PASS WITH RESERVATIONS)** |
+| D1 : distinction preuve / historique | Approuvée ; DEC-03 Option A approuvée (libellés exacts dans `docs/SENTINEL-TCP-STATES.md` §7.3) ; **implémentée et acceptée le 2026-11-26 (commit `163a73c`)** |
 | D6 : ticket indépendant hors A1 | Approuvé ; DEC-04 examinée au moment du ticket |
 | CRED-02 : absence de candidats SSH génériques | Conforme à `docs/T22-CREDENTIALS.md` ; sans ticket |
 | NET-01 : réseau `192.168.57.0/24` | Non reproduit ; `--target` obligatoire ; sans ticket de code |
@@ -187,6 +189,9 @@ Les statuts ci-dessous sont établis à partir de `git log`, `git show --stat`, 
 | Ticket | Titre | Dépendances | Spec |
 |---|---|---|---|
 | **T20** | Rapport HTML — refonte présentation | — | Approuvée (voir §7) |
+| **SCAN-01** (provisoire) | Fiabilité des scans TCP/UDP et service/version detection — timeouts et résultats partiels (ajouté par décision propriétaire du 2026-11-26 ; position en fin de séquence après A2-02) | — | À analyser — **prioritaire avant toute décision** |
+| **SENTINEL-NOTIF-01** | Rendre les notifications masquées de Sentinel Monitor consultables | SENTINEL-LIST-01 | **Acceptée par le propriétaire en principe — inscription documentaire, non commencée** ; consultation des notifications masquées par le quota (`state="masked"`) avec les filtres approuvés `--session`, `--state masked`, `--host`, `--type`, `--since` ; distinction notifications avec Finding / sans Finding ; vérification des critères d'acceptation (retrouvabilité après masquage, combinaison des filtres, unicité, non altération, pas d'action réseau, présentation compréhensible) ; syntaxe exacte de la commande à respecter l'architecture CLI existante, aucune commande inventée ; statut : inscription, non implémentation | — |
+| **SENTINEL-NETID-01** | Stabiliser l'identité réseau Sentinel Monitor lorsque la MAC de la passerelle est temporairement indisponible | — (aucune dépendance technique décidée) | **Accepté par le propriétaire pour inscription documentaire — non commencé — implémentation non autorisée** ; constat Arena (audit lecture seule 2026-11-26) : `gateway_mac=""` entre dans le hash de `network_id` et peut produire un second identifiant pour le même réseau, donc une seconde base `~/.netlab/sentinel/<network_id>.db` et une fragmentation de la baseline et de l'historique ; règles approuvées : distinguer identité connue / inconnue ou insuffisamment établie / changement de passerelle réellement confirmé (UNKNOWN ≠ CHANGED), ne réutiliser une identité connue que sur correspondance suffisamment fiable et non ambiguë, plusieurs identités possibles → UNKNOWN sans association arbitraire ni nouvelle baseline, changement de passerelle réellement établi → nouvel identifiant possible sans migration ni altération des bases existantes ; concerne Sentinel Monitor uniquement (le scanner utilise `session_id`) ; solution exacte à concevoir, aucun champ SQLite ni migration décidé ; distinct de SENTINEL-NOTIF-01, TOOL-01 et SCAN-01 | — |
 
 ### 6.4 Confidence CLI (commit présent, revue non tracée)
 
@@ -217,6 +222,8 @@ Confidence CLI (commité, `85870ac`) → T20
 Ordre approuvé (plan v2.2, `docs-proposees/PLAN-tickets-global.md` §5, DEC-02) : Étape 0 (documentation préalable, §5.0) → SMB-01 → A1 (ticket parent unique) → CRED-01 → D5 (après A1) → D1 (après D5) ; autres tickets selon dépendances et priorité ; D6 indépendant.
 
 🔒 Ordre validé ; aucun ticket autorisé. T24 et T25 partiellement livrés — leur validation finale peut s'insérer à tout moment selon la décision du propriétaire. Aucune réorganisation sans autorisation explicite.
+
+SCAN-01 (provisoire, ajouté le 2026-11-26) est placé en fin de séquence, après A2-02. Sa priorité est une priorité **d'analyse** — à traiter avant toute décision sur son périmètre ou sa solution — et non une priorité d'exécution. Aucune autorisation d'implémentation n'est donnée.
 
 ---
 
