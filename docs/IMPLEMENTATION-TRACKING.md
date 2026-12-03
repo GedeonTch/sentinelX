@@ -54,14 +54,14 @@ Ces règles s'appliquent à tout agent lisant ou modifiant ce fichier.
 ## État général du projet (branche `a4-arena`)
 
 ```
-HEAD    : db3c25a  (a4-arena ; TOOL-01 L3 lot 1 commité, non poussé)
+HEAD    : voir `git log` (dernier lot TOOL-01 : db3c25a ; archive docs : c498f4a)
 Tests   : D5-B : 150 passed (alerting + manager + persistance + notifications) et
           47 passed (présentation) ; lifecycle : échecs de barrière variables,
           reproduits au HEAD de référence `818d7b4` (flakiness préexistante)
           WL-CLI : 96 tests whitelist, 2443 passed suite complète
           D1 : 145 tests ciblés passés (présentation/HTML/alerting/persistance),
           2462 passed suite complète
-Workspace : L0/L1/L2/L3 lot 1 commités ; docs en cours de consignation ; stash intact
+Workspace : propre ; L0/L1/L2/L3 lot 1, docs et archive agent-exchange commités ; stash intact
 TOOL-01 : L0 `43fea29`, L1 `095f023`, L2 `f0baff3`, L3 lot 1 `db3c25a` ;
           L3 non autorisé/partiel (lots 2+ à faire : certification TCP, comparabilité,
           adaptateurs scanners, VERIFY) ; décisions R2.2/C26-C28 à trancher

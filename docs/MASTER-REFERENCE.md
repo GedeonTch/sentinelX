@@ -34,7 +34,7 @@ Deps     : paramiko 5.1.0, smbprotocol 1.17.0 (installés dans venv principal)
 - `cli.py` — colonne Confidence (Confidence CLI) : commit `85870ac` présent dans `origin/a4-arena` ; l'état du poste du propriétaire n'est pas vérifié
 - `tests/test_cli.py` — tests correspondants
 
-**État courant (mise à jour 2026-12-03) :** branche `a4-arena`, HEAD `db3c25a` (`feat(tool-01): add L3 lot 1 scan context types`). TOOL-01 : L0 `43fea29`, L1 `095f023`, L2 `f0baff3`, L3 lot 1 `db3c25a` ; L3 non autorisé/partiel (lots 2+ à faire : certification TCP, comparabilité, adaptateurs, VERIFY). Décisions L3 (R2.2 + six décisions, preuve DTD, C26-C28, limitation VERIFY) à trancher. Tests ciblés : L2 52 passed, L3 lot 1 125 passed. D1/D5-B/WL-CLI restent acceptés (voir historique).
+**État courant (mise à jour 2026-12-03) :** branche `a4-arena`, HEAD actuel à consulter via `git log` (dernier lot TOOL-01 : `db3c25a` ; archive docs : `c498f4a`). TOOL-01 : L0 `43fea29`, L1 `095f023`, L2 `f0baff3`, L3 lot 1 `db3c25a` ; L3 non autorisé/partiel (lots 2+ à faire : certification TCP, comparabilité, adaptateurs, VERIFY). Décisions L3 (R2.2 + six décisions, preuve DTD, C26-C28, limitation VERIFY) à trancher. Tests ciblés : L2 52 passed, L3 lot 1 125 passed. D1/D5-B/WL-CLI restent acceptés (voir historique).
 
 **Fichiers non suivis (préservés) :** `.vscode/`, `cli.py.rej`
 
