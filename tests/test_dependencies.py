@@ -2,9 +2,11 @@
 tests/test_dependencies.py — Unit tests for core/dependencies.py
 
 Covers:
-- Nominal: python + nmap + enum4linux-ng all usable
-- Edge: one external tool missing
-- Error: version detection fails (OSError / timeout) without crashing
+- Nominal: python + nmap usable; environment_ready aggregation
+- Edge: one external tool missing; D-06 (enum4linux-ng absent => SMB INDISPONIBLE only)
+- Error: version detection fails (OSError / timeout / rc != 0) without crashing
+- Doctor: per-function statuses (DISPONIBLE / LIMITÉ / INDISPONIBLE / INDÉTERMINÉ)
+- Doctor: Nmap --help option parsing (slash groups, rc=0, stdout only)
 - Python below 3.11 is not ready
 """
 
@@ -14,13 +16,23 @@ from unittest.mock import MagicMock, patch
 import core.storage_paths as storage_paths
 from core.dependencies import (
     DependencyCheck,
+    FunctionCheck,
     check_environment,
     check_external_tool,
+    check_functions,
     check_netlab_dir,
     check_python,
     check_status,
     environment_ready,
+    parse_help_options,
+    probe_help_options,
     python_version_ok,
+)
+from core.dependencies import (
+    FUNCTION_STATUS_DISPONIBLE,
+    FUNCTION_STATUS_INDETERMINE,
+    FUNCTION_STATUS_INDISPONIBLE,
+    FUNCTION_STATUS_LIMITE,
 )
 
 
@@ -65,7 +77,7 @@ class TestNominalEnvironment:
         mock_external.side_effect = [_nmap_ok(), _enum_ok()]
         mock_netlab.return_value = _netlab_ok()
         checks = check_environment()
-        assert [c.name for c in checks] == ["python", "nmap", "enum4linux-ng", ".netlab"]
+        assert [c.name for c in checks] == ["python", "nmap", ".netlab"]
         assert all(isinstance(c, DependencyCheck) for c in checks)
         assert environment_ready(checks) is True
 
@@ -88,13 +100,35 @@ class TestMissingTool:
         assert check.version is None
         assert check_status(check) == "missing"
 
-    def test_environment_not_ready_when_enum4linux_missing(self):
+    def test_environment_ready_without_enum4linux_missing(self):
+        """TOOL-01 L2 / D-06: without enum4linux-ng the global environment is
+        still ready as long as Nmap is present and not broken."""
         checks = [
             _python_ok(),
             _nmap_ok(),
-            DependencyCheck(name="enum4linux-ng", present=False, version=None),
+            _netlab_ok(),
         ]
-        assert environment_ready(checks) is False
+        assert environment_ready(checks) is True
+
+    @patch("core.dependencies.check_netlab_dir", return_value=_netlab_ok())
+    @patch("core.dependencies.check_external_tool")
+    @patch("core.dependencies.check_python", return_value=_python_ok())
+    def test_smb_enum_is_indisponible_when_enum4linux_missing(
+        self, _mock_python: MagicMock, mock_external: MagicMock, _mock_netlab: MagicMock
+    ):
+        """TOOL-01 L2 / D-06: SMB is INDISPONIBLE when enum4linux-ng is absent,
+        without blocking the rest of the environment."""
+        mock_external.side_effect = [
+            _nmap_ok(),
+            DependencyCheck(name="enum4linux-ng", present=False, version=None),
+            DependencyCheck(name="arp", present=True, version=None),
+            DependencyCheck(name="ip", present=True, version=None),
+        ]
+        functions = check_functions()
+        smb = [f for f in functions if f.name == "smb_enum"]
+        assert len(smb) == 1
+        assert smb[0].status == FUNCTION_STATUS_INDISPONIBLE
+        assert "indisponible" in smb[0].reason.lower()
 
     @patch("core.dependencies.check_netlab_dir", return_value=_netlab_ok())
     @patch("core.dependencies.check_external_tool")
@@ -129,6 +163,8 @@ class TestVersionDetectionErrors:
         check = check_external_tool("nmap")
         assert check.present is True
         assert check.version is None
+        assert check.probe_returncode is None
+        assert check.version_error is not None
 
     @patch(
         "core.dependencies.subprocess.run",
@@ -143,6 +179,7 @@ class TestVersionDetectionErrors:
         check = check_external_tool("nmap")
         assert check.present is True
         assert check.version is None
+        assert check.probe_timed_out is True
 
     @patch("core.dependencies.build_tool_env", return_value={"PATH": "/usr/bin"})
     @patch("core.dependencies.shutil.which", return_value="/usr/bin/nmap")
@@ -155,6 +192,8 @@ class TestVersionDetectionErrors:
             check = check_external_tool("nmap")
         assert check.present is True
         assert check.version == "7.94"
+        assert check.probe_returncode == 0
+        assert check.version_error is None
 
     @patch("core.dependencies.build_tool_env", return_value={"PATH": "/usr/bin"})
     @patch("core.dependencies.shutil.which", return_value="/usr/bin/nmap")
@@ -167,6 +206,8 @@ class TestVersionDetectionErrors:
             check = check_external_tool("nmap")
         assert check.present is True
         assert check.version is None
+        assert check.probe_returncode == 0
+        assert check.version_error is not None
 
     @patch("core.dependencies.build_tool_env", return_value={"PATH": "/usr/bin"})
     @patch("core.dependencies.shutil.which", return_value="/usr/bin/nmap")
@@ -181,6 +222,8 @@ class TestVersionDetectionErrors:
             check = check_external_tool("nmap")
         assert check.present is True
         assert check.version is None
+        assert check.probe_returncode == 127
+        assert check.version_error is not None
 
     @patch("core.dependencies.build_tool_env", return_value={"PATH": "/usr/bin"})
     @patch("core.dependencies.shutil.which", return_value="/usr/bin/nmap")
@@ -221,6 +264,7 @@ class TestVersionDetectionErrors:
             check = check_external_tool("enum4linux-ng")
         assert check.present is True
         assert check.version == "1.3.10"
+        assert check.probe_returncode == 0
 
     @patch("core.dependencies.build_tool_env", return_value={"PATH": "/usr/bin"})
     @patch("core.dependencies._resolve_tool_path", return_value="/opt/enum4linux-ng")
@@ -235,6 +279,7 @@ class TestVersionDetectionErrors:
             check = check_external_tool("enum4linux-ng")
         assert check.present is True
         assert check.version is None
+        assert check.probe_returncode == 1
 
 
 class TestPythonVersionGate:
@@ -280,6 +325,299 @@ class TestPythonVersionGate:
         ]
         assert environment_ready(checks) is False
         assert check_status(checks[-1]) == "failed"
+
+
+# ---------------------------------------------------------------------------
+# TOOL-01 L2 (Doctor) — per-function diagnostics, help option parsing, D-06
+# ---------------------------------------------------------------------------
+
+class TestFunctionChecks:
+    def test_check_functions_returns_coherent_function_statuses(self):
+        functions = check_functions()
+        names = [f.name for f in functions]
+        for expected in (
+            "nmap",
+            "smb_enum",
+            "scapy_arp",
+            "default_creds",
+            "dns_enum",
+            "passive_recon",
+            "persistence",
+        ):
+            assert expected in names
+        for f in functions:
+            assert f.status in (
+                FUNCTION_STATUS_DISPONIBLE,
+                FUNCTION_STATUS_LIMITE,
+                FUNCTION_STATUS_INDISPONIBLE,
+                FUNCTION_STATUS_INDETERMINE,
+            )
+            assert isinstance(f.reason, str)
+            assert isinstance(f.details, tuple)
+
+    @patch("core.dependencies.check_external_tool")
+    def test_check_functions_nmap_absent_is_indisponible(self, mock_external: MagicMock):
+        mock_external.side_effect = [
+            DependencyCheck(name="nmap", present=False, version=None),
+            DependencyCheck(name="enum4linux-ng", present=False, version=None),
+            DependencyCheck(name="arp", present=True, version=None),
+            DependencyCheck(name="ip", present=True, version=None),
+        ]
+        functions = check_functions()
+        nmap = [f for f in functions if f.name == "nmap"][0]
+        assert nmap.status == FUNCTION_STATUS_INDISPONIBLE
+
+    @patch("core.dependencies.check_external_tool")
+    def test_check_functions_nmap_broken_is_indisponible(self, mock_external: MagicMock):
+        mock_external.side_effect = [
+            DependencyCheck(
+                name="nmap",
+                present=True,
+                version=None,
+                probe_returncode=1,
+                version_error="GLIBCXX_3.4.32 not found",
+            ),
+            DependencyCheck(name="enum4linux-ng", present=False, version=None),
+            DependencyCheck(name="arp", present=True, version=None),
+            DependencyCheck(name="ip", present=True, version=None),
+        ]
+        functions = check_functions()
+        nmap = [f for f in functions if f.name == "nmap"][0]
+        assert nmap.status == FUNCTION_STATUS_INDISPONIBLE
+
+    @patch("core.dependencies.check_netlab_dir", return_value=_netlab_ok())
+    @patch("core.dependencies.check_external_tool")
+    @patch("core.dependencies.privilege_snapshot")
+    @patch("core.dependencies.probe_help_options", return_value=({"-sV", "-sU", "-O"}, MagicMock(returncode=0)))
+    @patch("core.dependencies._resolve_tool_path", return_value="/usr/bin/nmap")
+    def test_check_functions_nmap_available_reports_capability_hints(
+        self,
+        mock_resolve: MagicMock,
+        mock_probe: MagicMock,
+        mock_priv: MagicMock,
+        mock_external: MagicMock,
+        mock_netlab: MagicMock,
+    ):
+        mock_external.side_effect = [
+            DependencyCheck(name="nmap", present=True, version="7.94", probe_returncode=0),
+            DependencyCheck(name="enum4linux-ng", present=False, version=None),
+            DependencyCheck(name="arp", present=True, version=None),
+            DependencyCheck(name="ip", present=True, version=None),
+        ]
+        functions = check_functions()
+        nmap = [f for f in functions if f.name == "nmap"][0]
+        assert nmap.status == FUNCTION_STATUS_DISPONIBLE
+        assert any("cap_eff" in d for d in nmap.details)
+        assert any(d.startswith("options=") for d in nmap.details)
+
+    @patch("core.dependencies.check_netlab_dir", return_value=_netlab_ok())
+    @patch("core.dependencies.check_external_tool")
+    @patch("core.dependencies.importlib.import_module")
+    def test_check_functions_scapy_importable_is_disponible(
+        self, mock_import: MagicMock, mock_external: MagicMock, mock_netlab: MagicMock
+    ):
+        mock_external.side_effect = [
+            DependencyCheck(name="nmap", present=True, version="7.94", probe_returncode=0),
+            DependencyCheck(name="enum4linux-ng", present=False, version=None),
+            DependencyCheck(name="arp", present=True, version=None),
+            DependencyCheck(name="ip", present=True, version=None),
+        ]
+        mock_import.return_value = MagicMock()
+        functions = check_functions()
+        assert (
+            [f for f in functions if f.name == "scapy_arp"][0].status
+            == FUNCTION_STATUS_DISPONIBLE
+        )
+
+    @patch("core.dependencies.check_netlab_dir", return_value=_netlab_ok())
+    @patch("core.dependencies.check_external_tool")
+    @patch("core.dependencies.importlib.import_module")
+    def test_check_functions_scapy_absent_is_indisponible(
+        self, mock_import: MagicMock, mock_external: MagicMock, mock_netlab: MagicMock
+    ):
+        mock_external.side_effect = [
+            DependencyCheck(name="nmap", present=True, version="7.94", probe_returncode=0),
+            DependencyCheck(name="enum4linux-ng", present=False, version=None),
+            DependencyCheck(name="arp", present=True, version=None),
+            DependencyCheck(name="ip", present=True, version=None),
+        ]
+
+        def _import_side_effect(name):
+            if str(name).startswith("scapy"):
+                raise ModuleNotFoundError(f"No module named {name!r}")
+            return MagicMock()
+
+        mock_import.side_effect = _import_side_effect
+        functions = check_functions()
+        assert (
+            [f for f in functions if f.name == "scapy_arp"][0].status
+            == FUNCTION_STATUS_INDISPONIBLE
+        )
+
+    @patch("core.dependencies.check_netlab_dir", return_value=_netlab_ok())
+    @patch("core.dependencies.check_external_tool")
+    @patch("core.dependencies.importlib.import_module")
+    def test_check_functions_dns_module_absent_is_indisponible(
+        self, mock_import: MagicMock, mock_external: MagicMock, mock_netlab: MagicMock
+    ):
+        mock_external.side_effect = [
+            DependencyCheck(name="nmap", present=True, version="7.94", probe_returncode=0),
+            DependencyCheck(name="enum4linux-ng", present=False, version=None),
+            DependencyCheck(name="arp", present=True, version=None),
+            DependencyCheck(name="ip", present=True, version=None),
+        ]
+
+        def _import_side_effect(name):
+            if name == "dns":
+                raise ModuleNotFoundError(f"No module named {name!r}")
+            return MagicMock()
+
+        mock_import.side_effect = _import_side_effect
+        functions = check_functions()
+        assert (
+            [f for f in functions if f.name == "dns_enum"][0].status
+            == FUNCTION_STATUS_INDISPONIBLE
+        )
+
+    @patch("core.dependencies.check_netlab_dir", return_value=_netlab_ok())
+    @patch("core.dependencies.check_external_tool")
+    @patch("core.dependencies.importlib.import_module")
+    def test_check_functions_default_creds_absent_is_indisponible(
+        self, mock_import: MagicMock, mock_external: MagicMock, mock_netlab: MagicMock
+    ):
+        mock_external.side_effect = [
+            DependencyCheck(name="nmap", present=True, version="7.94", probe_returncode=0),
+            DependencyCheck(name="enum4linux-ng", present=False, version=None),
+            DependencyCheck(name="arp", present=True, version=None),
+            DependencyCheck(name="ip", present=True, version=None),
+        ]
+
+        def _import_side_effect(name):
+            if name == "paramiko":
+                raise ModuleNotFoundError(f"No module named {name!r}")
+            return MagicMock()
+
+        mock_import.side_effect = _import_side_effect
+        functions = check_functions()
+        assert (
+            [f for f in functions if f.name == "default_creds"][0].status
+            == FUNCTION_STATUS_INDISPONIBLE
+        )
+
+    @patch("core.dependencies.check_external_tool")
+    def test_check_functions_passive_recon_indisponible_without_arp_or_ip(
+        self, mock_external: MagicMock
+    ):
+        mock_external.side_effect = [
+            DependencyCheck(name="nmap", present=True, version="7.94", probe_returncode=0),
+            DependencyCheck(name="enum4linux-ng", present=False, version=None),
+            DependencyCheck(name="arp", present=False, version=None),
+            DependencyCheck(name="ip", present=False, version=None),
+        ]
+        functions = check_functions()
+        assert (
+            [f for f in functions if f.name == "passive_recon"][0].status
+            == FUNCTION_STATUS_INDISPONIBLE
+        )
+
+    @patch("core.dependencies.check_netlab_dir", return_value=_netlab_ok())
+    @patch("core.dependencies.check_external_tool")
+    def test_check_functions_persistence_available_when_storage_inspectable(
+        self, mock_external: MagicMock, mock_netlab: MagicMock
+    ):
+        mock_external.side_effect = [
+            DependencyCheck(name="nmap", present=True, version="7.94", probe_returncode=0),
+            DependencyCheck(name="enum4linux-ng", present=False, version=None),
+            DependencyCheck(name="arp", present=True, version=None),
+            DependencyCheck(name="ip", present=True, version=None),
+        ]
+        functions = check_functions()
+        assert (
+            [f for f in functions if f.name == "persistence"][0].status
+            == FUNCTION_STATUS_DISPONIBLE
+        )
+
+    @patch("core.dependencies.sys")
+    def test_check_functions_windows_reports_deferred_statuses(self, mock_sys: MagicMock):
+        mock_sys.platform = "win32"
+        functions = check_functions()
+        by_name = {f.name: f for f in functions}
+        assert by_name["nmap"].status == FUNCTION_STATUS_INDISPONIBLE
+        assert by_name["smb_enum"].status == FUNCTION_STATUS_INDISPONIBLE
+        assert by_name["scapy_arp"].status == FUNCTION_STATUS_INDETERMINE
+        assert by_name["default_creds"].status == FUNCTION_STATUS_INDETERMINE
+        assert by_name["dns_enum"].status == FUNCTION_STATUS_INDETERMINE
+        assert by_name["passive_recon"].status == FUNCTION_STATUS_INDETERMINE
+        assert by_name["persistence"].status == FUNCTION_STATUS_INDISPONIBLE
+
+
+class TestHelpOptionParsing:
+    def test_parse_help_options_splits_slash_groups(self):
+        options = parse_help_options("-sS/sT/sA/sW/sM -sV -O -oX -p -sn -A -sT -sU")
+        assert options == {
+            "-sS", "-sT", "-sA", "-sW", "-sM",
+            "-sV", "-O", "-oX", "-p", "-sn", "-A", "-sU",
+        }
+
+    def test_parse_help_options_ignores_non_options_and_help(self):
+        assert parse_help_options("") == set()
+        assert parse_help_options("--help") == set()
+        assert parse_help_options("Usage: nmap [-sS] ...") == set()
+
+    def test_parse_help_options_handles_nmap_output_groups(self):
+        options = parse_help_options(
+            "-sS/sT/sA/sW/sM -sV -O -oN -oX -p -sn -A -sU -sW -sM -sA -sS"
+        )
+        assert options == {
+            "-sS", "-sT", "-sA", "-sW", "-sM",
+            "-sV", "-O", "-oN", "-oX", "-p", "-sn", "-A", "-sU", "-sW",
+        }
+
+    def test_parse_help_options_reports_absent_options(self):
+        assert parse_help_options("-sS -sV") == {"-sS", "-sV"}
+        assert parse_help_options("") == set()
+
+    def test_probe_help_options_requires_rc0_and_parses_stdout(self):
+        probe = MagicMock()
+        probe.returncode = 0
+        probe.timed_out = False
+        probe.stdout = "-sS/sT/sA/sW/sM -sV -O -sn"
+        probe.stderr = ""
+        with patch("core.dependencies._probe_version", return_value=probe) as mock_probe:
+            options, result = probe_help_options("nmap", ["--help"])
+        mock_probe.assert_called_once()
+        assert options == {"-sS", "-sT", "-sA", "-sW", "-sM", "-sV", "-O", "-sn"}
+        assert result is probe
+
+    def test_probe_help_options_timeout_yields_no_options(self):
+        probe = MagicMock()
+        probe.returncode = None
+        probe.timed_out = True
+        probe.stdout = ""
+        probe.stderr = ""
+        with patch("core.dependencies._probe_version", return_value=probe):
+            options, result = probe_help_options("nmap", [])
+        assert options is None
+        assert result is probe
+
+
+class TestEnvironmentReadyBroken:
+    @patch("core.dependencies.check_netlab_dir", return_value=_netlab_ok())
+    @patch("core.dependencies.check_external_tool")
+    @patch("core.dependencies.check_python", return_value=_python_ok())
+    def test_environment_not_ready_when_nmap_broken(
+        self, _mock_python: MagicMock, mock_external: MagicMock, _mock_netlab: MagicMock
+    ):
+        mock_external.return_value = DependencyCheck(
+            name="nmap",
+            present=True,
+            version=None,
+            probe_returncode=1,
+            version_error="GLIBCXX_3.4.32 not found",
+        )
+        checks = check_environment()
+        assert environment_ready(checks) is False
+        assert check_status(checks[1]) == "broken"
 
 
 # ---------------------------------------------------------------------------

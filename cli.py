@@ -34,7 +34,9 @@ from rich.text import Text
 
 from core.dependencies import (
     DependencyCheck,
+    FunctionCheck,
     check_environment,
+    check_functions,
     check_optional_tools,
     check_status,
     environment_ready,
@@ -235,9 +237,10 @@ def main(
 
 @app.command()
 def doctor() -> None:
-    """Verify that Python, nmap, enum4linux, and ~/.netlab/ are ready for a scan."""
+    """Verify that Python, nmap, and ~/.netlab/ are ready for a scan."""
     checks = check_environment()
     _render_doctor_report(checks)
+    _render_function_report(check_functions())
     _render_optional_tools(check_optional_tools())
     if not environment_ready(checks):
         display(
@@ -264,6 +267,33 @@ def _render_doctor_report(checks: List[DependencyCheck]) -> None:
     display(table)
 
 
+def _render_function_report(function_checks: List[FunctionCheck]) -> None:
+    """Render the per-function diagnostic table used by ``netlab doctor``."""
+    table = Table(title="Fonctionnalités (diagnostic par fonction)", box=box.ROUNDED)
+    table.add_column("Fonction", style="bold")
+    table.add_column("Statut", style="bold")
+    table.add_column("Raison")
+    table.add_column("Détails")
+    for check in function_checks:
+        table.add_row(
+            check.name,
+            _function_status_markup(check.status),
+            check.reason,
+            "; ".join(check.details) if check.details else "—",
+        )
+    display(table)
+
+
+def _function_status_markup(status: str) -> str:
+    mapping = {
+        "DISPONIBLE": "[green]DISPONIBLE[/green]",
+        "LIMITÉ": "[yellow]LIMITÉ[/yellow]",
+        "INDISPONIBLE": "[red]INDISPONIBLE[/red]",
+        "INDÉTERMINÉ": "[cyan]INDÉTERMINÉ[/cyan]",
+    }
+    return mapping.get(status, "[red]INDISPONIBLE[/red]")
+
+
 def _render_optional_tools(items) -> None:
     """Optional tools never fail the check; a missing one shows its effect."""
     table = Table(title="Outils optionnels (reconnaissance passive)", box=box.ROUNDED)
@@ -285,6 +315,7 @@ def _status_markup(status: str) -> str:
         "python_too_old":"[red]python < 3.11[/red]",
         "failed":        "[red]failed[/red]",
         "missing":       "[red]missing[/red]",
+        "broken":        "[red]broken[/red]",
     }
     return mapping.get(status, "[red]unknown[/red]")
 

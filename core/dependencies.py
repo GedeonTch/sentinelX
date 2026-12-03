@@ -4,11 +4,15 @@ core/dependencies.py — Environment checks for SentinelX NetLab V1
 Verifies that the host is ready before any real scan:
 - Python >= 3.11 (running interpreter)
 - nmap on PATH
-- enum4linux-ng (external tool, own venv at ENUM4LINUX_NG_BIN)
 - ~/.netlab/ exists (or can be created) and is writable
 
 Returns one typed DependencyCheck per item. Never a single global bool
 as the primary result. Never scans, never creates Finding objects.
+
+Since TOOL-01 L2, the module also exposes the read-only per-function
+diagnostic used by `netlab doctor`:
+- check_functions() -> List[FunctionCheck] with the contractual statuses
+  DISPONIBLE / LIMITÉ / INDISPONIBLE / INDÉTERMINÉ.
 
 Rules enforced here:
 - ZERO import sqlite3
@@ -19,6 +23,7 @@ Rules enforced here:
 
 from __future__ import annotations
 
+import importlib
 import os
 import re
 import shutil
@@ -26,13 +31,17 @@ import subprocess
 import sys
 from dataclasses import dataclass
 from pathlib import Path
-from typing import List, Optional, Tuple
+from typing import List, Optional, Set, Tuple
 
 from core import storage_paths
-from core.platform_runtime import build_tool_env
+from core.platform_runtime import build_tool_env, privilege_snapshot
 
 REQUIRED_PYTHON: Tuple[int, int] = (3, 11)
-EXTERNAL_TOOLS: Tuple[str, ...] = ("nmap", "enum4linux-ng")
+EXTERNAL_TOOLS: Tuple[str, ...] = ("nmap",)
+FUNCTION_STATUS_DISPONIBLE: str = "DISPONIBLE"
+FUNCTION_STATUS_LIMITE: str = "LIMITÉ"
+FUNCTION_STATUS_INDISPONIBLE: str = "INDISPONIBLE"
+FUNCTION_STATUS_INDETERMINE: str = "INDÉTERMINÉ"
 # Optional tools: never block environment_ready(). Each one maps to a
 # documented effect shown by `netlab doctor` when it is missing.
 OPTIONAL_TOOL_EFFECTS: Tuple[Tuple[str, str], ...] = (
@@ -68,11 +77,41 @@ class DependencyCheck:
         version: Detected version string for tools, or a detail string
             for ~/.netlab/ (resolved path on success, error reason on
             failure). None when unknown.
+        probe_returncode: Return code of the version probe
+            (``--version`` / ``--help``). ``None`` when no probe ran or the
+            check was constructed without one; ``0`` means the probe succeeded.
+        probe_timed_out: True when the version probe timed out.
+        version_error: Diagnostic detail when the version could not be read
+            (OS error, timeout, unparseable output). Never a version.
     """
 
     name: str
     present: bool
     version: Optional[str] = None
+    probe_returncode: Optional[int] = None
+    probe_timed_out: bool = False
+    version_error: Optional[str] = None
+
+
+@dataclass(frozen=True)
+class FunctionCheck:
+    """Read-only per-function diagnostic for the doctor.
+
+    Statuses (TOOL-01 V2.1 / L2) :
+
+    - ``DISPONIBLE`` : the function can run in principle from this host.
+    - ``LIMITÉ`` : the function is bounded by an unavailable optional input.
+    - ``INDISPONIBLE`` : the function is definitively unavailable here.
+    - ``INDÉTERMINÉ`` : the state could not be determined safely.
+
+    Capabilities from :mod:`core.platform_runtime` are availability hints
+    only; they never promote a function to ``DISPONIBLE`` without a lab proof.
+    """
+
+    name: str
+    status: str
+    reason: str
+    details: Tuple[str, ...] = ()
 
 
 def check_python() -> DependencyCheck:
@@ -134,10 +173,18 @@ def check_external_tool(name: str) -> DependencyCheck:
     if executable_path is None:
         return DependencyCheck(name=name, present=False, version=None)
     if name == "enum4linux-ng":
-        version = _detect_ng_version()
+        probe = _probe_version(ENUM4LINUX_NG_PYTHON, [ENUM4LINUX_NG_SCRIPT, "--help"])
     else:
-        version = _detect_version(executable_path)
-    return DependencyCheck(name=name, present=True, version=version)
+        probe = _probe_version(executable_path, ["--version"])
+    version = _version_from_probe(probe)
+    return DependencyCheck(
+        name=name,
+        present=True,
+        version=version,
+        probe_returncode=probe.returncode,
+        probe_timed_out=probe.timed_out,
+        version_error=None if version is not None else _version_error(probe),
+    )
 
 
 @dataclass(frozen=True)
@@ -205,6 +252,15 @@ def _version_from_probe(probe: VersionProbe) -> Optional[str]:
         return None
     match = _VERSION_PATTERN.search(first_line[0].strip())
     return match.group(1) if match else None
+
+
+def _version_error(probe: VersionProbe) -> str:
+    """Build a diagnostic string when no version could be read from the probe."""
+    if probe.timed_out:
+        return f"version probe timed out after {_VERSION_TIMEOUT_SECONDS}s"
+    if probe.returncode is None:
+        return "version probe could not be executed"
+    return f"version probe rc={probe.returncode}: {probe.stderr.strip()[:200]}"
 
 
 def _detect_ng_version() -> Optional[str]:
@@ -335,9 +391,15 @@ def environment_ready(checks: List[DependencyCheck]) -> bool:
     python_check = by_name.get("python")
     if python_check is None or not python_version_ok(python_check.version):
         return False
+    # TOOL-01 L2 (D-06): only Nmap is required for the global readiness.
+    # `enum4linux-ng` moved to the per-function diagnostic (`smb_enum`) and is
+    # no longer part of the global environment_ready() aggregation.
     for name in EXTERNAL_TOOLS:
         tool = by_name.get(name)
         if tool is None or not tool.present:
+            return False
+        if tool.probe_returncode is not None and tool.probe_returncode != 0:
+            # Present but broken (e.g. version probe failed / Nmap broken).
             return False
     netlab = by_name.get(NETLAB_HOME_NAME)
     if netlab is None or not netlab.present:
@@ -353,6 +415,7 @@ def check_status(check: DependencyCheck) -> str:
         "missing" — external tool not on PATH
         "python_too_old" — interpreter below 3.11
         "failed" — ~/.netlab/ missing, not creatable, or not writable
+        "broken" — present but the version probe did not succeed (rc != 0)
 
     Args:
         check: One DependencyCheck.
@@ -364,9 +427,305 @@ def check_status(check: DependencyCheck) -> str:
         return "ok" if python_version_ok(check.version) else "python_too_old"
     if check.name == NETLAB_HOME_NAME:
         return "ok" if check.present else "failed"
-    if check.present:
-        return "ok"
-    return "missing"
+    if not check.present:
+        return "missing"
+    if check.probe_returncode is not None and check.probe_returncode != 0:
+        return "broken"
+    if check.probe_timed_out:
+        return "broken"
+    return "ok"
+
+
+# ---------------------------------------------------------------------------
+# TOOL-01 L2 (Doctor) — per-function diagnostics
+# ---------------------------------------------------------------------------
+
+def check_functions() -> List[FunctionCheck]:
+    """Return one read-only diagnostic per feature.
+
+    The list covers the Nmap diagnostic (binary/version/options/privilege
+    hints), the SMB function (``enum4linux-ng``), Scapy, credentials, DNS and
+    passive tools, plus the persistence check. No side effect is performed:
+    every value is derived from existing read-only helpers (``check_external_tool``,
+    ``check_netlab_dir``, ``core.platform_runtime.privilege_snapshot`` and
+    ``importlib`` capability imports).
+
+    The function statuses are the contractual tokens ``DISPONIBLE`` /
+    ``LIMITÉ`` / ``INDISPONIBLE`` / ``INDÉTERMINÉ``. Capability hints coming from
+    :mod:`core.platform_runtime` are never promoted to a proof of scan readiness.
+    """
+    if sys.platform == "win32" or os.name == "nt":
+        # TOOL-01 L2 (D-08): Windows stays outside the Linux-first validation
+        # scope. No POSIX probe is executed here; the functions are reported
+        # with the deferred / unavailable statuses.
+        return [
+            FunctionCheck(
+                name="nmap",
+                status=FUNCTION_STATUS_INDISPONIBLE,
+                reason="Windows : diagnostic Nmap différé (priorité Linux, D-08)",
+                details=(),
+            ),
+            FunctionCheck(
+                name="smb_enum",
+                status=FUNCTION_STATUS_INDISPONIBLE,
+                reason="Windows : diagnostic SMB différé (D-08)",
+                details=(),
+            ),
+            FunctionCheck(
+                name="scapy_arp",
+                status=FUNCTION_STATUS_INDETERMINE,
+                reason="Windows : diagnostic Scapy différé (D-08)",
+                details=(),
+            ),
+            FunctionCheck(
+                name="default_creds",
+                status=FUNCTION_STATUS_INDETERMINE,
+                reason="Windows : diagnostic default_creds différé (D-08)",
+                details=(),
+            ),
+            FunctionCheck(
+                name="dns_enum",
+                status=FUNCTION_STATUS_INDETERMINE,
+                reason="Windows : diagnostic DNS différé (D-08)",
+                details=(),
+            ),
+            FunctionCheck(
+                name="passive_recon",
+                status=FUNCTION_STATUS_INDETERMINE,
+                reason="Windows : diagnostic passive_recon différé (D-08)",
+                details=(),
+            ),
+            FunctionCheck(
+                name="persistence",
+                status=FUNCTION_STATUS_INDISPONIBLE,
+                reason="Windows : diagnostic persistence délégué au check L0 read-only",
+                details=(),
+            ),
+        ]
+
+    checks: List[FunctionCheck] = []
+
+    nmap_check = check_external_tool("nmap")
+    if not nmap_check.present:
+        checks.append(FunctionCheck(
+            name="nmap",
+            status=FUNCTION_STATUS_INDISPONIBLE,
+            reason=f"nmap absent: {nmap_check.version_error or 'binary not found'}",
+            details=(f"version={nmap_check.version}",),
+        ))
+    elif nmap_check.version is None or (
+        nmap_check.probe_returncode is not None and nmap_check.probe_returncode != 0
+    ):
+        checks.append(FunctionCheck(
+            name="nmap",
+            status=FUNCTION_STATUS_INDISPONIBLE,
+            reason=f"nmap present but broken: {nmap_check.version_error or 'version probe failed'}",
+            details=(f"version={nmap_check.version}",),
+        ))
+    else:
+        nmap_executable = _resolve_tool_path("nmap") or "nmap"
+        options, help_probe = probe_help_options(nmap_executable, [])
+        capability = privilege_snapshot(nmap_executable)
+        options_detail = (
+            f"options={','.join(sorted(options))}"
+            if options is not None
+            else f"options_unavailable(rc={help_probe.returncode})"
+        )
+        checks.append(FunctionCheck(
+            name="nmap",
+            status=FUNCTION_STATUS_DISPONIBLE,
+            reason=f"nmap ok (version {nmap_check.version})",
+            details=(
+                f"version={nmap_check.version}",
+                f"file_capabilities={capability.nmap_file_capabilities}",
+                f"cap_eff={capability.cap_eff}",
+                f"cap_prm={capability.cap_prm}",
+                f"cap_bnd={capability.cap_bnd}",
+                f"cap_inh={capability.cap_inh}",
+                f"cap_amb={capability.cap_amb}",
+                f"no_new_privs={capability.no_new_privs}",
+                options_detail,
+            ),
+        ))
+
+    smb_check = check_external_tool("enum4linux-ng")
+    if not smb_check.present:
+        # TOOL-01 D-06: absence of enum4linux-ng means SMB is INDISPONIBLE only.
+        checks.append(FunctionCheck(
+            name="smb_enum",
+            status=FUNCTION_STATUS_INDISPONIBLE,
+            reason="enum4linux-ng absent: SMB indisponible (D-06)",
+            details=(f"script={ENUM4LINUX_NG_SCRIPT}", f"version={smb_check.version}"),
+        ))
+    elif smb_check.version is None or (
+        smb_check.probe_returncode is not None and smb_check.probe_returncode != 0
+    ):
+        checks.append(FunctionCheck(
+            name="smb_enum",
+            status=FUNCTION_STATUS_INDISPONIBLE,
+            reason=f"enum4linux-ng present but unusable: {smb_check.version_error or 'version probe failed'}",
+            details=(f"script={ENUM4LINUX_NG_SCRIPT}", f"version={smb_check.version}"),
+        ))
+    else:
+        enum_probe = _probe_version(ENUM4LINUX_NG_PYTHON, [ENUM4LINUX_NG_SCRIPT, "--help"])
+        enum_options = (
+            parse_help_options(enum_probe.stdout)
+            if not enum_probe.timed_out and enum_probe.returncode == 0
+            else None
+        )
+        missing_options = [
+            option for option in ("-A", "-oJ")
+            if option not in (enum_options or set())
+        ]
+        smb_status = FUNCTION_STATUS_LIMITE if missing_options else FUNCTION_STATUS_DISPONIBLE
+        checks.append(FunctionCheck(
+            name="smb_enum",
+            status=smb_status,
+            reason=(
+                f"enum4linux-ng ok (version {smb_check.version})"
+                + (
+                    f"; options manquants : {', '.join(missing_options)}"
+                    if missing_options
+                    else ""
+                )
+            ),
+            details=(
+                f"script={ENUM4LINUX_NG_SCRIPT}",
+                f"version={smb_check.version}",
+                f"options={','.join(sorted(enum_options)) if enum_options is not None else 'unknown'}",
+            ),
+        ))
+
+    try:
+        importlib.import_module("scapy.all")
+        scapy_status = FUNCTION_STATUS_DISPONIBLE
+        scapy_reason = "scapy importable (import only, no packet sent)"
+    except ModuleNotFoundError:
+        scapy_status = FUNCTION_STATUS_INDISPONIBLE
+        scapy_reason = "scapy module absent: no packet engine available"
+    except Exception as exc:
+        scapy_status = FUNCTION_STATUS_INDETERMINE
+        scapy_reason = f"scapy import failed: {exc}"
+    checks.append(FunctionCheck(
+        name="scapy_arp",
+        status=scapy_status,
+        reason=scapy_reason,
+        details=(),
+    ))
+
+    creds_missing: List[str] = []
+    creds_failed: Optional[str] = None
+    for module_name in ("ftplib", "socket", "paramiko", "smbprotocol"):
+        try:
+            importlib.import_module(module_name)
+        except ModuleNotFoundError:
+            creds_missing.append(module_name)
+        except Exception as exc:
+            creds_failed = f"{module_name}: {exc}"
+    if creds_failed is not None:
+        creds_status = FUNCTION_STATUS_INDETERMINE
+        creds_reason = f"default_creds module failed: {creds_failed}"
+    elif creds_missing:
+        creds_status = FUNCTION_STATUS_INDISPONIBLE
+        creds_reason = f"default_creds module(s) absent: {', '.join(creds_missing)}"
+    else:
+        creds_status = FUNCTION_STATUS_DISPONIBLE
+        creds_reason = "default_creds modules importable (no credential tested)"
+    checks.append(FunctionCheck(
+        name="default_creds",
+        status=creds_status,
+        reason=creds_reason,
+        details=(),
+    ))
+
+    try:
+        importlib.import_module("dns")
+        dns_status = FUNCTION_STATUS_DISPONIBLE
+        dns_reason = "dns module importable (dnspython; no query sent)"
+    except ModuleNotFoundError:
+        dns_status = FUNCTION_STATUS_INDISPONIBLE
+        dns_reason = "dns module absent: dnspython not installed"
+    except Exception as exc:
+        dns_status = FUNCTION_STATUS_INDETERMINE
+        dns_reason = f"dns module failed: {exc}"
+    checks.append(FunctionCheck(
+        name="dns_enum",
+        status=dns_status,
+        reason=dns_reason,
+        details=(),
+    ))
+
+    arp_check = check_external_tool("arp")
+    ip_check = check_external_tool("ip")
+    passive_status = (
+        FUNCTION_STATUS_DISPONIBLE
+        if (arp_check.present or ip_check.present)
+        else FUNCTION_STATUS_INDISPONIBLE
+    )
+    checks.append(FunctionCheck(
+        name="passive_recon",
+        status=passive_status,
+        reason=(
+            "passive tools available (arp/ip)"
+            if passive_status == FUNCTION_STATUS_DISPONIBLE
+            else "no passive ARP resolution tool (arp/ip) available"
+        ),
+        details=(),
+    ))
+
+    netlab_check = check_netlab_dir()
+    persistence_status = (
+        FUNCTION_STATUS_DISPONIBLE
+        if netlab_check.present
+        else FUNCTION_STATUS_INDISPONIBLE
+    )
+    checks.append(FunctionCheck(
+        name="persistence",
+        status=persistence_status,
+        reason=(
+            "persistence storage inspectable (read-only)"
+            if netlab_check.present
+            else f"persistence storage not usable: {netlab_check.version}"
+        ),
+        details=(f"netlab={netlab_check.version}",),
+    ))
+    return checks
+
+
+def parse_help_options(text: str) -> Set[str]:
+    """Parse tool ``--help`` output into the set of supported options.
+
+    Slash-separated option groups are split so that each member is recognised
+    exactly (``-sS/sT/sA/sW/sM`` yields ``-sS``, ``-sT``, ``-sA``, ``-sW``,
+    ``-sM``). A substring such as ``-sT`` inside ``-sS`` is never used to claim
+    support. Long options (``--version``) are normalised by stripping the
+    duplicate dashes. Non option tokens are ignored.
+    """
+    found: Set[str] = set()
+    for token in (text or "").split():
+        if not token.startswith("-") or token in ("-", "--") or token in ("-h", "--help"):
+            continue
+        for part in token.split("/"):
+            normalized = part if part.startswith("--") else "-" + part.lstrip("-")
+            if not normalized or normalized in ("-", "--"):
+                continue
+            found.add(normalized)
+    return found
+
+
+def probe_help_options(
+    executable: str, args: List[str]
+) -> Tuple[Optional[Set[str]], VersionProbe]:
+    """Probe ``--help`` via the controlled tool environment and parse options.
+
+    The probe requires a zero return code and reads stdout only (stderr stays
+    in the diagnostic). A timeout or OS error yields ``(None, probe)``.
+    """
+    probe = _probe_version(executable, [*args, "--help"])
+    options: Optional[Set[str]] = None
+    if not probe.timed_out and probe.returncode == 0:
+        options = parse_help_options(probe.stdout)
+    return options, probe
 
 
 def python_version_ok(version: Optional[str]) -> bool:
