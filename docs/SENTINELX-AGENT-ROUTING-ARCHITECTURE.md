@@ -214,9 +214,20 @@ Contraintes :
   la forme d'un addendum daté ;
 - une livraison dont un document indispensable reste obsolète est PARTIAL, pas DONE.
 
-#### Matrice de proportionnalité — nombre de documents à examiner
+#### Socle obligatoire — dû à toute livraison, non comptabilisé
 
-Le niveau de risque est celui du ticket (§4.1). Choisir le niveau supérieur en cas de doute.
+Pour **toute** livraison d'implémentation, y compris R0 :
+
+1. Examen rapide de l'impact documentaire.
+2. Détermination des documents réellement concernés.
+3. Mise à jour d'`docs/IMPLEMENTATION-TRACKING.md` dès que l'état du développement change.
+4. Mention dans le rapport des documents examinés, modifiés, ou laissés inchangés, avec justification.
+
+Ce socle n'est pas une vérification approfondie et n'entre pas dans le décompte ci-dessous. R0 n'exempte que des vérifications supplémentaires, jamais du socle.
+
+#### Matrice de proportionnalité — vérifications supplémentaires
+
+Le niveau de risque est celui du ticket (§4.1). Choisir le niveau supérieur en cas de doute. L'**étape 1** détermine le niveau R via la carte d'impact documentaire ; l'**étape 7bis** contrôle que les vérifications dues à ce niveau ont été réalisées. Chacune référence l'autre ; aucune ne redéfinit la matrice.
 
 | Niveau | Exemples de modifications | Documents obligatoires | Nombre |
 |---|---|---|---|
@@ -225,10 +236,12 @@ Le niveau de risque est celui du ticket (§4.1). Choisir le niveau supérieur en
 | **R2** — multi-fichiers, comportement observable, adaptation d'un scanner | Feature bornée, bug multi-modules, modification d'un adaptateur, changement de message CLI | R1 + `docs/MASTER-REFERENCE.md` + documentation technique du module | 4 |
 | **R3** — contrat public, persistance, sécurité, architecture, données | Nouveau contrat, schéma SQLite, pipeline, VERIFY, cryptographie, opérations Git sensibles | R2 + `README.md` (racine) + références de décisions + communications ouvertes d'`agent-exchange/` | 7 |
 
+**Lecture :** le niveau R fixe le nombre de documents **supplémentaires** examinés en profondeur, choisis selon l'impact réel du changement (spécification du ticket, documentation technique du module touché, `docs/MASTER-REFERENCE.md`, `README.md` si l'usage visible change, références de décisions, communications ouvertes citées). Un document sans rapport avec le changement n'est pas examiné, et c'est conforme. Il n'est pas imposé de consulter tous les documents à chaque livraison.
+
 **Règle de justification :** un agent qui examine un document et ne le modifie pas doit pouvoir dire *pourquoi* en une demi-ligne (ex. « aucune décision produit »). La formule vide « non concerné » est inacceptable sans motif.
 
 **Ce qui n'est pas exigé :**
-- Aucune vérification documentaire pour R0.
+- R0 : aucune vérification **supplémentaire** ; le socle obligatoire reste dû.
 - Pas de mise à jour des archives historiques (`historical-references/`, paquet V2.2).
 - Pas de rapport documentaire séparé : le bloc `5bis` du rapport de livraison suffit.
 - Pas de vérification de l'ensemble des fichiers d'`agent-exchange/` à chaque lot : seules les communications **ouvertes** et **citées** sont concernées.

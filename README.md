@@ -14,7 +14,7 @@ SentinelX est une plateforme modulaire de cybersécurité qui évolue avec ses b
 
 ## ⚠️ Cadre légal
 
-SentinelX est conçu **exclusivement** pour des réseaux et systèmes que vous possédez, ou pour lesquels vous détenez une autorisation écrite explicite. Toute autre utilisation est illégale. Le cadre de référence du projet est décrit dans [`.kiro/steering/sentinelX.md`](.kiro/steering/sentinelX.md).
+SentinelX est conçu **exclusivement** pour des réseaux et systèmes que vous possédez, ou pour lesquels vous détenez une autorisation écrite explicite. Toute autre utilisation est illégale. La référence produit est `docs/MASTER-REFERENCE.md`. Le document `.kiro/steering/sentinelX.md` est un guide d'orientation propre à l'environnement Kiro, subordonné à la référence produit.
 
 ---
 
@@ -42,7 +42,7 @@ DISCOVER → DETECT → ASSESS → EXPLAIN → LEARN → REMEDIATE → VERIFY
 | Étape | Rôle | Modules V1 principaux |
 |---|---|---|
 | DISCOVER | Identifier les actifs et services exposés | `device_fingerprint` (pipeline) ; `dns_enum` et `passive_recon` sont des commandes autonomes, non appelées par `scan` |
-| DETECT | Trouver les faiblesses et mauvaises configurations | `tcp_scan`, `udp_scan`, `service_detection`, `smb_enum`, `misconfig_detection`, `default_creds` (FTP, SNMP et SSH par mot de passe sur sélection explicite) |
+| DETECT | Trouver les faiblesses et mauvaises configurations | `tcp_scan`, `udp_scan`, `service_detection`, `smb_enum`, `misconfig_detection`, `default_creds` (FTP, SNMP, SSH par mot de passe et SMB sur sélection explicite) |
 | ASSESS | Calculer le score de risque de chaque Finding | `risk_scorer` (formule inspirée CVSS, documentée), `assessment` |
 | EXPLAIN | Produire une explication en 3 angles | Base de connaissances locale (`knowledge/`) ; IA en V2 uniquement |
 | LEARN | Former l'utilisateur de façon interactive | Zone Apprentissage — V2 uniquement |
@@ -51,7 +51,7 @@ DISCOVER → DETECT → ASSESS → EXPLAIN → LEARN → REMEDIATE → VERIFY
 
 ## Statut actuel — V1 NetLab
 
-Dernier commit de référence : `22831668` (branche `a4-arena`). Le workflow GitHub Actions « Tests » est réussi sur ce commit.
+Pour l'état courant du développement (branche, HEAD, tests), voir `docs/IMPLEMENTATION-TRACKING.md`.
 
 | Domaine | Statut | Détail |
 |---|---|---|
@@ -63,15 +63,15 @@ Dernier commit de référence : `22831668` (branche `a4-arena`). Le workflow Git
 | Détection réseau et misconfigurations | ✅ Implémenté | `detect/` : TCP, UDP, SMB, misconfigurations |
 | VERIFY (`findings rescan`) | ✅ Implémenté | Voir la section VERIFY |
 | Rapports | 🟡 Partiel | HTML et JSON. PDF non pris en charge en V1 |
-| Identifiants par défaut (T22) | 🟡 Partiel | FTP et SNMP, coffre chiffré local. Voir la section dédiée |
+| Identifiants par défaut (T22) | 🟡 Partiel | FTP, SNMP, SSH (mot de passe), SMB (session, `--dict` requis) ; coffre chiffré local. Voir la section dédiée |
 | Sentinel | 🟡 Partiel | `start`, `status`, `stop`, `report`, baseline et notifications. Points ouverts dans `docs/SENTINEL-*.md` |
 | Nettoyage de labo | 🟡 Partiel | Commande `cleanup` présente |
 | LEARN (Zone Apprentissage) | ⚪ V2 | Hors V1 |
 | REMEDIATE automatisé | ⚪ V2+ | Hors V1 |
 
-**Travaux restants sur T22** (à mettre à jour à chaque lot) : SMB. Telnet, HTTP, HTTPS et RDP sont reportés hors V1.
+**Travaux restants sur T22** (à mettre à jour à chaque lot) : voir `docs/IMPLEMENTATION-TRACKING.md`.
 
-Détail des tickets : `.kiro/steering/sentinelX.md` (identifiants #001 à #020). Documentation complémentaire : `docs/SENTINEL-FINDINGS.md`, `docs/SENTINEL-LIFECYCLE.md`, `docs/SENTINEL-NOTIFICATIONS.md`, `docs/T22-CREDENTIALS.md`.
+Détail des tickets et statuts : `docs/IMPLEMENTATION-TRACKING.md`. Documentation complémentaire : `docs/SENTINEL-FINDINGS.md`, `docs/SENTINEL-LIFECYCLE.md`, `docs/SENTINEL-NOTIFICATIONS.md`, `docs/T22-CREDENTIALS.md`.
 
 ## Commandes principales (V1)
 
@@ -84,7 +84,7 @@ Les commandes ci-dessous utilisent le préfixe `netlab`, nom de la CLI principal
 | `netlab whois <ip ou domaine>` | Enregistrements DNS (A, MX, NS, TXT, CNAME), PTR, et données d'enregistrement RDAP + WHOIS : titulaire, serveurs de noms, contacts administratif, technique, facturation et abus (nom, organisation, adresse, téléphone, e-mail), identifiants du registre ; données publiques affichées, aucune donnée brute, rien n'est sauvegardé |
 | `netlab passive-recon [--network <CIDR, ip ou 192.168.1>]` | Sources locales : cache ARP (`arp -n`, repli `ip neigh`) et `/etc/hosts`. mDNS (`avahi-browse`) seulement après confirmation, refus par défaut. Aucun scan actif |
 | `netlab smb_enum --target <ip>` | Enumération SMB via `enum4linux-ng`, avec confirmation |
-| `netlab creds_check --target <ip>` | Vérification explicite des identifiants par défaut (`--service ftp\|snmp\|ssh`, `--dict`, `--profile`) ; SSH par mot de passe seulement sur `--service ssh`, premier contact accepté et mémorisé (TOFU), changement de clé bloquant |
+| `netlab creds_check --target <ip>` | Vérification explicite des identifiants par défaut (`--service ftp\|snmp\|ssh\|smb`, `--dict`, `--profile`) ; SSH par mot de passe seulement sur `--service ssh`, premier contact accepté et mémorisé (TOFU), changement de clé bloquant ; SMB sur `--service smb` avec `--dict` (session seulement) |
 | `netlab creds list` / `netlab creds show <id>` | Consultation du coffre chiffré ; `show` exige une confirmation et un terminal interactif |
 | `netlab findings list\|show\|explain\|rescan` | Consultation des Findings et revérification (`rescan --session <id>`) |
 | `netlab report generate --session <id> --format html\|json` | Génération d'un rapport |

@@ -124,6 +124,35 @@ Ces décisions sont closes et ne peuvent être remises en question sans autorisa
 
 ---
 
+
+## 5bis. Index des identifiants de décision
+
+### Décisions externes au registre
+
+Ces identifiants sont cités dans le suivi et les plans TOOL-01. Ils sont **indexés sans être promus** : leur statut réel est indiqué ; aucune décision n'est créée ici.
+
+**D-01 à D-12** (TOOL-01) : décisions d'implémentation acquises lors du plan L1. Source : `agent-exchange/tool-01/TOOL-01-L1-IMPLEMENTATION-PLAN.md` §1 ; réitérées dans L2/L3. Statut : **acquises, non rouvertes**.
+
+**A.1–A.7** : arbitrages soumis lors du plan L1. Source : `agent-exchange/tool-01/TOOL-01-L1-OWNER-DECISIONS.md`. Statut : A.2 et A.4 couverts par L0 ; A.1, A.3, A.5, A.6, A.7 — **ouverts**.
+
+**O-01–O-14** : identifiants du paquet V2.2 (document sans autorité actuelle). Statut : **non instruites**.
+
+### Identifiants non instruits — cités comme dépendances dans TRACKING
+
+| Identifiant | Tickets dépendants | Statut | Source (sans autorité) |
+|---|---|---|---|
+| **DEC-04** | D6 | non instruite | paquet V2.2 `PLAN-tickets-global.md` |
+| **DEC-07** | SCO-02 | non instruite | paquet V2.2 |
+| **DEC-08** | SCO-03 | non instruite | paquet V2.2 |
+| **DEC-09** | SCO-01 | non instruite | paquet V2.2 |
+| **DEC-11** | A2-01 | non instruite | paquet V2.2 |
+| **DEC-12** | OS-01 | non instruite | paquet V2.2 |
+| **DEC-14** | (plan TOOL-01) | non instruite | paquet V2.2 |
+| **DEC-16** | REP-01 | non instruite | paquet V2.2 |
+| **DEC-17** | (plan TOOL-01) | non instruite | paquet V2.2 |
+
+Une dépendance vers un identifiant « non instruite » constitue un **blocage explicite** : le ticket concerné ne peut avancer sans décision propriétaire sur cet identifiant.
+
 ## 6. Feuille de route — statuts
 
 ### 6.1 Tickets livrés
@@ -226,6 +255,19 @@ Ordre approuvé (plan v2.2, `docs-proposees/PLAN-tickets-global.md` §5, DEC-02)
 SCAN-01 (provisoire, ajouté le 2026-11-26) est placé en fin de séquence, après A2-02. Sa priorité est une priorité **d'analyse** — à traiter avant toute décision sur son périmètre ou sa solution — et non une priorité d'exécution. Aucune autorisation d'implémentation n'est donnée.
 
 ---
+
+
+### 6.6 TOOL-01 — État des lots
+
+| Lot | Commit | Contenu | Statut |
+|---|---|---|---|
+| L0 | `43fea29` | chemins/root policy | implémenté |
+| L1 | `095f023` | plateforme/`RawNmapResult` | implémenté |
+| L2 | `f0baff3` | doctor par fonction, D-06 | implémenté |
+| L3 lot 1 | `db3c25a` | types `scan_context`, 125 tests | implémenté — ratifié 2026-12-04 |
+| L3 lots 2+ | — | certification TCP, comparabilité, adaptateurs, VERIFY | **non autorisé** |
+
+Décisions propriétaire en attente : R2.2 + six décisions, preuve DTD, C26-C28, limitation VERIFY. Ratification lot 1 : 2026-12-04. Acceptation de TOOL-01 : non prononcée. D7 retiré (lot ratifié).
 
 ## 7. T20 — Spécification détaillée (approuvée)
 

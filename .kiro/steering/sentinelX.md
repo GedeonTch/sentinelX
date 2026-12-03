@@ -1,5 +1,9 @@
 # SentinelX — Kiro Steering Document v1.1
 
+> **Statut de ce document :** référence d'architecture stable (vision, pipeline, règles de couche, Finding, scoring).
+> **Autorité produit :** `docs/MASTER-REFERENCE.md` (décisions et état des tickets). En cas de conflit, MASTER-REFERENCE a priorité.
+
+
 > **Point d'entrée documentaire** : lire d'abord `docs/project-reference/README.md`, puis `docs/MASTER-REFERENCE.md` et `docs/IMPLEMENTATION-TRACKING.md`.
 
 > **Rule #0 for Kiro and Cursor**: Do not try to impress the project owner.
@@ -446,6 +450,10 @@ netlab creds_check --target <ip>
 ---
 
 ## M. Development Order — 20 Tickets
+> **⚠️ Ordre historique :** le tableau ci-dessous reflète la séquence originale de conception (v1.1).
+> L'ordre de développement approuvé est **DEC-02** (`docs/MASTER-REFERENCE.md` §6.5) ; le suivi actuel est `docs/IMPLEMENTATION-TRACKING.md`.
+> Ce tableau n'est pas mis à jour au fil des livraisons ; ne pas l'utiliser pour choisir le prochain ticket.
+
 
 | Ticket | File | Why This Priority |
 |---|---|---|

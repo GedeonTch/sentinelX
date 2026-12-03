@@ -54,30 +54,46 @@ Ces règles s'appliquent à tout agent lisant ou modifiant ce fichier.
 ## État général du projet (branche `a4-arena`)
 
 ```
-HEAD    : voir `git log` (dernier lot TOOL-01 : db3c25a ; archive docs : c498f4a)
-Tests   : D5-B : 150 passed (alerting + manager + persistance + notifications) et
-          47 passed (présentation) ; lifecycle : échecs de barrière variables,
-          reproduits au HEAD de référence `818d7b4` (flakiness préexistante)
-          WL-CLI : 96 tests whitelist, 2443 passed suite complète
-          D1 : 145 tests ciblés passés (présentation/HTML/alerting/persistance),
-          2462 passed suite complète
-Workspace : propre ; L0/L1/L2/L3 lot 1, docs et archive agent-exchange commités ; stash intact
-TOOL-01 : L0 `43fea29`, L1 `095f023`, L2 `f0baff3`, L3 lot 1 `db3c25a` ;
-          L3 non autorisé/partiel (lots 2+ à faire : certification TCP, comparabilité,
-          adaptateurs scanners, VERIFY) ; décisions R2.2/C26-C28 à trancher
-Tests L2/L3 : L2 52 tests ciblés passed ; L3 lot 1 125 tests ciblés passed
-D1 : accepté par le propriétaire le 2026-11-26 (audit Arena 5 : PASS) ; commit `163a73c`
-SENTINEL-WL-CLI : accepté avec réserves mineures (Arena 5 : PASS WITH RESERVATIONS) ;
-          réserve mineure non supprimée : `return True` inatteignable dans `remove_mac()`
-SMB-01 : intégré et poussé (`6274446`) ; SMB-02 clôturé ; SMB-03 (`1641eec`),
-         SMB-04 (`ed646fc`) et SMB-05 (`ac2d6bd`) commités et poussés
-Nettoyage : `.vscode/settings.json` (préférence personnelle) supprimé du dépôt
-         dans `6af1f72` (poussé)
+Branche   : a4-arena — HEAD 8a58c1f (vérifié 2026-12-04)
+Tests     : D5-B : 150 passed ; présentation 47 passed ; lifecycle : flakiness préexistante
+            WL-CLI : 2443 passed ; D1 : 2462 passed
+            L2 : 52 tests ciblés passed ; L3 lot 1 : 125 tests ciblés passed
+Workspace : modifications préexistantes non commitées (gouvernance documentaire, voir git status)
+TOOL-01   : L0 43fea29 · L1 095f023 · L2 f0baff3 · L3 lot 1 db3c25a (ratifié 2026-12-04)
+            L3 lots 2+ non autorisés (certification TCP, comparabilité, adaptateurs, VERIFY)
+            décisions R2.2/C26-C28 en attente
+D1        : accepté par le propriétaire le 2026-11-26 (audit Arena 5 : PASS) ; commit 163a73c
+SENTINEL-WL-CLI : accepté avec réserves (Arena 5 : PASS WITH RESERVATIONS)
+            réserve mineure : `return True` inatteignable dans `remove_mac()`
+SMB-01    : intégré et poussé (6274446) ; SMB-02 clôturé ; SMB-03/04/05 commités et poussés
+Nettoyage : .vscode/settings.json supprimé dans 6af1f72 (poussé)
 ```
 
 ## Ticket actif
 
-**TOOL-01 — L3** : lot 1 commité (`db3c25a`), **L3 non autorisé/partiel**. Prochain arrêt : validation propriétaire du mandat L3 (R2.2 + six décisions), preuve DTD, C26-C28 et limitation VERIFY. Aucun lot suivant autorisé.
+```
+Ticket        : TOOL-01 — L3
+Branche       : a4-arena — HEAD 8a58c1f (vérifié 2026-12-04)
+Lots          : L0 43fea29 · L1 095f023 · L2 f0baff3 · L3 lot 1 db3c25a (ratifié 2026-12-04)
+En cours      : aucun lot actif autorisé
+Acceptation   : aucune acceptation globale de TOOL-01 à ce jour
+Tests généraux: différés — exécution unique après achèvement de tous les lots
+Dernière vérification : 2026-12-04 — Kiro — faits Git uniquement
+```
+
+**TOOL-01 — L3 lot 1**
+```
+périmètre   : core/scan_context.py, tests/test_scan_context.py
+              (périmètre confirmé par le propriétaire)
+implémenté  : oui — tests ciblés L3 lot 1 : 125 passed (rapporté)
+commité     : db3c25a — branche a4-arena (vérifié : git log --oneline -12)
+ratifié     : 2026-12-04 — propriétaire. Ratification postérieure à la réalisation ;
+              aucune autorisation préalable n'est documentée et aucune n'est reconstituée
+accepté     : NON — la ratification du lot 1 ne vaut pas acceptation de TOOL-01
+note        : tests généraux de TOOL-01 différés à l'achèvement de tous les lots
+```
+
+Prochain arrêt : validation propriétaire du mandat L3 complet (R2.2 + six décisions, preuve DTD, C26-C28, limitation VERIFY).
 
 ---
 
@@ -316,7 +332,7 @@ Nettoyage : `.vscode/settings.json` (préférence personnelle) supprimé du dép
 | D5 | Preuve de fermeture dans `events.details` (D5-B) | P3 | **Implémenté, accepté avec réserves explicites (Arena : PASS WITH RESERVATIONS) ; commit `3d17dd7` (non poussé)** ; preuve `{observed, consecutive, scan, run}` sur fermeture `CLOSED` explicite uniquement, legacy et autres types sans preuve ; aucun schéma, aucune réécriture ; tests ciblés 150 passed + 47 présentation ; **réserves** : test whitelist non représentatif de la production, couverture partielle des lecteurs de `proof`, `consecutive: 2` codé en dur, sémantique `CLOSED` explicite à entériner ; lifecycle non imputable (flaky reproduit au HEAD de référence) | A1 |
 | D1 | Présentation : distinction preuve / historique | P2 | **Accepté par le propriétaire le 2026-11-26 (audit Arena 5 : PASS) ; commit `163a73c` (`feat(sentinel): add D1 proof-aware port labels`, non poussé) ; DEC-03 Option A ; tests ciblés 145 passed, suite complète 2462 passed ; dépendances D5 + DEC-03 résolues ; TCP-05 historique absorbé par D5** | D5, DEC-03 |
 | D6 | Politique des ports filtrés à l'apprentissage baseline (hors A1, indépendant) | P2 | Proposition ; DEC-04 examinée au moment du ticket | DEC-04 |
-| TOOL-01 | `netlab doctor` ne vérifie que `--help` | P2 | **En cours — L0/L1/L2 commités, L3 lot 1 commité ; L3 non autorisé/partiel** : L0 `43fea29` (chemins/root), L1 `095f023` (plateforme/`RawNmapResult`), L2 `f0baff3` (doctor par fonction, D-06), L3 lot 1 `db3c25a` (types `scan_context`, 125 tests). Restent : L3 lots 2+ (certification TCP, comparabilité, adaptateurs scanners, VERIFY), L4-L7 ; décisions propriétaire R2.2/six décisions, preuve DTD, C26-C28, limitation VERIFY. Aucune autorisation L3 complète. | SMB-02 |
+| TOOL-01 | `netlab doctor` ne vérifie que `--help` | P2 | **En cours — L0/L1/L2 commités, L3 lot 1 commité et ratifié (2026-12-04)** : L0 `43fea29`, L1 `095f023`, L2 `f0baff3`, L3 lot 1 `db3c25a` (125 tests ciblés). L3 lot 1 : ratifié, non accepté. Restent : L3 lots 2+ (certification TCP, comparabilité, adaptateurs, VERIFY), L4-L7 ; décisions R2.2/C26-C28. | SMB-02 |
 | REP-01 | « 0 » du rapport = quota de notification 60 min | P2 | Proposition | DEC-16 |
 | OS-01 | Timeouts OS Nmap et messages (causes non mesurées) | P2 | Hypothèse ; mesure requise | DEC-12 |
 | SCO-01 | Libellé « CVSS » | P2 | Partiel ; à confirmer | DEC-09 |

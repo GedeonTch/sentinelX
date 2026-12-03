@@ -9,9 +9,10 @@ alwaysApply: true
 > **Documentation entry point**: read `docs/project-reference/README.md`, then
 > `docs/MASTER-REFERENCE.md` and `docs/IMPLEMENTATION-TRACKING.md`, before any work.
 
-Full context: `.kiro/steering/sentinelX.md` (source of truth). This file is a
-condensed operational checklist — if anything here seems to conflict with the
-steering doc, the steering doc wins. When in doubt, STOP and ask, don't guess.
+Full context: `.kiro/steering/sentinelX.md` (architecture stable and layer rules).
+Authority on product decisions: `docs/MASTER-REFERENCE.md`; on ticket status:
+`docs/IMPLEMENTATION-TRACKING.md`. If this file conflicts with either, they win.
+When in doubt, STOP and ask, don't guess.
 
 ## Rule #0
 Do not try to impress the project owner. Build exactly what the ticket
