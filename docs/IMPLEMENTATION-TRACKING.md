@@ -654,7 +654,7 @@ Ces limitations de durcissement des chemins sont consciemment différées ; aucu
 **Objectif :** permettre à l'utilisateur de retrouver et consulter les notifications masquées par le quota, sans modifier leur génération, leur historique, les Findings ou le quota.
 
 **Branche :** `a4-arena` | **Base :** `98f6992` | **Statut :** `[x]` **Implémenté et accepté par le propriétaire le 2026-12-05**
-**Contre-revue indépendante :** PASS. **Commit de livraison :** à inscrire après création du commit.
+**Contre-revue indépendante :** PASS. **Commit de livraison :** `9321143adc5879380343d1bf48030e521e1607da`.
 **Fichiers livrés :** `cli.py`, `core/database.py`, `tests/test_sentinel_notifications_list.py`, `agent-exchange/sentinel-notif-01/SENTINEL-NOTIF-01-IMPLEMENTATION-SPEC.md`, `docs/IMPLEMENTATION-TRACKING.md`.
 
 **Commande livrée :** `sentinel notifications list` (également sous `netlab sentinel notifications list`).

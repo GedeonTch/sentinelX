@@ -3,7 +3,7 @@
 **Version : 1.0 — spécification de livraison (mise à jour après implémentation)**
 **Date : 2026-12-05**
 **Statut : implémenté et accepté par le propriétaire le 2026-12-05 ; contre-revue indépendante PASS**
-**Livraison :** commit à inscrire après création ; branche `a4-arena`.
+**Livraison :** commit `9321143adc5879380343d1bf48030e521e1607da` ; branche `a4-arena`.
 **Implémentation :** `cli.py`, `core/database.py`, `tests/test_sentinel_notifications_list.py`.
 **Preuves rapportées :** tests dédiés 18 passed ; régressions notifications/alerting/findings 85 passed ; Database 55 passed ; CLI Sentinel 39 passed.
 **Note :** aucune suite générale exécutée. Un contrôle de cohérence supplémentaire a signalé un échec lié au contenu préexistant modifié de `sentinel/README_sentinel_spec.md`, hors périmètre de cette livraison.
