@@ -54,16 +54,28 @@ Ces règles s'appliquent à tout agent lisant ou modifiant ce fichier.
 ## État général du projet (branche `a4-arena`)
 
 ```
-Branche   : a4-arena — HEAD 8a58c1f (vérifié 2026-12-04)
-Tests     : D5-B : 150 passed ; présentation 47 passed ; lifecycle : flakiness préexistante
+Branche   : a4-arena — HEAD 98f699269582f3d43a0611e58553b99fc2e53e8d (vérifié 2026-12-05)
+Tests     : résultats précédemment rapportés, non relancés pendant cette mise à jour :
+            D5-B : 150 passed ; présentation 47 passed ; lifecycle : flakiness préexistante
             WL-CLI : 2443 passed ; D1 : 2462 passed
-            L2 : 52 tests ciblés passed ; L3 lot 1 : 125 tests ciblés passed
-            L3 lot 2 : 257 tests ciblés passed (normal + PYTHONINTMAXSTRDIGITS=0)
-Workspace : modifications préexistantes non commitées (gouvernance documentaire, voir git status)
-TOOL-01   : L0 43fea29 · L1 095f023 · L2 f0baff3 · L3 lot 1 db3c25a (ratifié 2026-12-04)
-            L3 lot 2 accepté par le propriétaire le 2026-12-05 (verdict Antigravity : PASS)
-            Restent : L3 lots 3+ (comparabilité, adaptateurs, VERIFY), L4-L7
-            décisions R2.2/C26-C28 en attente ; réserve DTD NON PROUVÉ maintenue
+            L2 : 52 tests ciblés ; L3 lot 1 : 125 tests ciblés
+            L3 lot 2 : 257 tests ciblés (normal + PYTHONINTMAXSTRDIGITS=0)
+Workspace : hors présente mise à jour du tracking, changements non commités déjà présents avant
+            cette intervention ; origine/propriétaire non attribués ici. Suivis modifiés :
+            cli.py, core/database.py, sentinel/README_sentinel_spec.md,
+            tests/test_sentinel_baseline.py,
+            agent-exchange/PROJECT-DOCUMENTATION-GOVERNANCE-RESOLUTION-PLAN.md,
+            agent-exchange/tool-01/TOOL-01-L3-LOT-2-IMPLEMENTATION-SPEC.md.
+            Non suivis : .vscode/, agent-exchange/ecc-audit/,
+            agent-exchange/sentinel-notif-01/,
+            agent-exchange/tool-01/TOOL-01-L3-LOT-2-SPEC-VALIDATION.md,
+            tests/test_sentinel_notifications_list.py, nohup.out.
+TOOL-01   : L0 43fea29 · L1 095f023 · L2 f0baff3 · L3 lot 1 db3c25a · L3 lot 2 98f6992
+            Lots L3 1 et 2 acceptés individuellement par le propriétaire ; lot 1 ratifié le 2026-12-04,
+            lot 2 accepté le 2026-12-05 (contre-revue Antigravity : PASS).
+            TOOL-01 global reste non accepté. Restent : L3 lots 3+ (comparabilité,
+            adaptateurs, VERIFY), L4-L7 ; mandat L3 et décisions R2.2/C26-C28 à valider.
+            Réserve DTD du lot 2 : NON PROUVÉ, acceptée et maintenue.
 D1        : accepté par le propriétaire le 2026-11-26 (audit Arena 5 : PASS) ; commit 163a73c
 SENTINEL-WL-CLI : accepté avec réserves (Arena 5 : PASS WITH RESERVATIONS)
             réserve mineure : `return True` inatteignable dans `remove_mac()`
@@ -75,11 +87,12 @@ Nettoyage : .vscode/settings.json supprimé dans 6af1f72 (poussé)
 
 ```
 Ticket        : TOOL-01 — L3
-Branche       : a4-arena — HEAD 8a58c1f (vérifié 2026-12-04)
-Lots          : L0 43fea29 · L1 095f023 · L2 f0baff3 · L3 lot 1 db3c25a (ratifié 2026-12-04)
-                L3 lot 2 accepté par le propriétaire le 2026-12-05 (verdict Antigravity : PASS)
+Branche       : a4-arena — HEAD 98f699269582f3d43a0611e58553b99fc2e53e8d (vérifié 2026-12-05)
+Lots          : L0 43fea29 · L1 095f023 · L2 f0baff3 · L3 lot 1 db3c25a (accepté individuellement,
+                ratifié le 2026-12-04) · L3 lot 2 98f6992 (accepté individuellement le 2026-12-05,
+                verdict Antigravity : PASS)
 En cours      : aucun lot actif autorisé
-Acceptation   : aucune acceptation globale de TOOL-01 à ce jour
+Acceptation   : TOOL-01 global non accepté ; acceptations des lots 1 et 2 limitées à leurs périmètres
 Tests généraux: différés — exécution unique après achèvement de tous les lots
 Dernière vérification : 2026-12-05 — Antigravity — contre-revue LOT 2 (PASS)
 ```
@@ -92,7 +105,8 @@ implémenté  : oui — tests ciblés L3 lot 1 : 125 passed (rapporté)
 commité     : db3c25a — branche a4-arena (vérifié : git log --oneline -12)
 ratifié     : 2026-12-04 — propriétaire. Ratification postérieure à la réalisation ;
               aucune autorisation préalable n'est documentée et aucune n'est reconstituée
-accepté     : NON — la ratification du lot 1 ne vaut pas acceptation de TOOL-01
+accepté     : OUI — accepté individuellement par le propriétaire (ratification 2026-12-04) ;
+              cette acceptation limitée au lot 1 ne vaut pas acceptation de TOOL-01 global
 note        : tests généraux de TOOL-01 différés à l'achèvement de tous les lots
 ```
 
@@ -109,14 +123,17 @@ tests       : 257 passed (normal) — 257 passed (PYTHONINTMAXSTRDIGITS=0)
               couverture : désactivation limite, XML nominal, numservices 5000 chiffres,
               absence d'exception inattendue
 contre-revue: Antigravity — 2026-12-05 — verdict : PASS
-accepté     : OUI — par le propriétaire le 2026-12-05
-réserve     : DTD — NON PROUVÉ, acceptée et maintenue (ne bloque pas la clôture)
+commit      : 98f699269582f3d43a0611e58553b99fc2e53e8d — branche a4-arena, présent dans HEAD
+accepté     : OUI — accepté individuellement par le propriétaire le 2026-12-05 ;
+              cette acceptation limitée au lot 2 ne vaut pas acceptation de TOOL-01 global
+réserve     : DTD — NON PROUVÉ, acceptée par le propriétaire pour le lot 2 et maintenue ;
+              elle ne rouvre pas rétroactivement cette acceptation
 SHA-256     : core/scan_context.py      a78b3fec83de2f7cb0806930ac622555152dcb53b884a8e024366d44180b7588
               tests/test_scan_context.py aea80423b9f36291b144a141569ace556a277b455a80a658273ae34ea8f41d48
 note        : tests généraux de TOOL-01 différés à l'achèvement de tous les lots
 ```
 
-Prochain arrêt : validation propriétaire du mandat L3 complet (R2.2 + six décisions, preuve DTD, C26-C28, limitation VERIFY).
+Prochain arrêt : décision propriétaire explicite sur le mandat L3 (R2.2 et six précisions de `TOOL-01-L3-IMPLEMENTATION-DECISIONS.md`, C26-C28, portée VERIFY et conditions de preuve DTD). Le NON PROUVÉ DTD accepté pour le lot 2 ne décide pas de l'exigence de preuve pour les lots suivants ; préciser si une preuve DTD ou une dérogation explicite est exigée avant leur autorisation.
 
 ---
 
@@ -355,7 +372,7 @@ Prochain arrêt : validation propriétaire du mandat L3 complet (R2.2 + six déc
 | D5 | Preuve de fermeture dans `events.details` (D5-B) | P3 | **Implémenté, accepté avec réserves explicites (Arena : PASS WITH RESERVATIONS) ; commit `3d17dd7` (non poussé)** ; preuve `{observed, consecutive, scan, run}` sur fermeture `CLOSED` explicite uniquement, legacy et autres types sans preuve ; aucun schéma, aucune réécriture ; tests ciblés 150 passed + 47 présentation ; **réserves** : test whitelist non représentatif de la production, couverture partielle des lecteurs de `proof`, `consecutive: 2` codé en dur, sémantique `CLOSED` explicite à entériner ; lifecycle non imputable (flaky reproduit au HEAD de référence) | A1 |
 | D1 | Présentation : distinction preuve / historique | P2 | **Accepté par le propriétaire le 2026-11-26 (audit Arena 5 : PASS) ; commit `163a73c` (`feat(sentinel): add D1 proof-aware port labels`, non poussé) ; DEC-03 Option A ; tests ciblés 145 passed, suite complète 2462 passed ; dépendances D5 + DEC-03 résolues ; TCP-05 historique absorbé par D5** | D5, DEC-03 |
 | D6 | Politique des ports filtrés à l'apprentissage baseline (hors A1, indépendant) | P2 | Proposition ; DEC-04 examinée au moment du ticket | DEC-04 |
-| TOOL-01 | `netlab doctor` ne vérifie que `--help` | P2 | **En cours — L0/L1/L2 commités, L3 lot 1 commité et ratifié (2026-12-04), L3 lot 2 accepté (2026-12-05)** : L0 `43fea29`, L1 `095f023`, L2 `f0baff3`, L3 lot 1 `db3c25a` (125 tests ciblés), L3 lot 2 accepté par le propriétaire (verdict Antigravity : PASS, 257 tests ciblés normal + 257 `PYTHONINTMAXSTRDIGITS=0`). Périmètre lot 2 : `InvocationEvidence`, `RunCertificate`, `certify_tcp_run()`. Réserve DTD : NON PROUVÉ, acceptée et maintenue. Restent : L3 lots 3+ (comparabilité, adaptateurs, VERIFY), L4-L7 ; décisions R2.2/C26-C28. | SMB-02 |
+| TOOL-01 | `netlab doctor` ne vérifie que `--help` | P2 | **En cours — L0/L1/L2 commités, L3 lots 1 et 2 acceptés individuellement, TOOL-01 global non accepté** : L0 `43fea29`, L1 `095f023`, L2 `f0baff3`, L3 lot 1 `db3c25a` (125 tests ciblés, accepté individuellement après ratification propriétaire du 2026-12-04), L3 lot 2 `98f6992` (257 tests ciblés normal + 257 `PYTHONINTMAXSTRDIGITS=0`, contre-revue Antigravity PASS, accepté individuellement par le propriétaire le 2026-12-05). Périmètre lot 2 : `InvocationEvidence`, `RunCertificate`, `certify_tcp_run()`. Réserve DTD du lot 2 : NON PROUVÉ, acceptée et maintenue ; ne préjuge pas de l’exigence DTD de la réception L3 globale. Restent : décision propriétaire sur mandat R2.2 et six précisions, statut de C26-C28, portée VERIFY et exigence DTD/dérogation pour lots suivants ; puis L3 lots 3+ (comparabilité, adaptateurs, VERIFY), L4-L7. | SMB-02 |
 | REP-01 | « 0 » du rapport = quota de notification 60 min | P2 | Proposition | DEC-16 |
 | OS-01 | Timeouts OS Nmap et messages (causes non mesurées) | P2 | Hypothèse ; mesure requise | DEC-12 |
 | SCO-01 | Libellé « CVSS » | P2 | Partiel ; à confirmer | DEC-09 |
@@ -634,30 +651,28 @@ Ces limitations de durcissement des chemins sont consciemment différées ; aucu
 
 ### SENTINEL-NOTIF-01 — Rendre les notifications masquées de Sentinel Monitor consultables
 
-**Objectif :** permettre à l'utilisateur de consulter les notifications que Sentinel Monitor a masquées en raison du quota d'affichage, sans perdre l'historique des événements concernés. Le quota limite l'affichage des notifications, pas leur persistance.
+**Objectif :** permettre à l'utilisateur de retrouver et consulter les notifications masquées par le quota, sans modifier leur génération, leur historique, les Findings ou le quota.
 
-**Branche :** `a4-arena` | **Base commit :** `163a73c` | **Statut :** `[ ]` **Acceptée par le propriétaire en principe — inscription documentaire, non commencée**
-**Fichiers :** `cli.py`, `sentinel/alerting.py`, `sentinel/notifications.py`, `core/database.py`, `tests/` (futurs)
+**Branche :** `a4-arena` | **Base :** `98f6992` | **Statut :** `[x]` **Implémenté et accepté par le propriétaire le 2026-12-05**
+**Contre-revue indépendante :** PASS. **Commit de livraison :** à inscrire après création du commit.
+**Fichiers livrés :** `cli.py`, `core/database.py`, `tests/test_sentinel_notifications_list.py`, `agent-exchange/sentinel-notif-01/SENTINEL-NOTIF-01-IMPLEMENTATION-SPEC.md`, `docs/IMPLEMENTATION-TRACKING.md`.
 
-**Contexte :** `SENTINEL-LIST-01` a traité de la consultation des Findings masqués par le quota via `sentinel findings list` (groupes `confirmed` / `masked` / `indeterminate`, liaison `finding_id`). Le présent ticket porte la consultation des notifications (événements) masquées elles-mêmes, dont certains n'ont pas de Finding.
+**Commande livrée :** `sentinel notifications list` (également sous `netlab sentinel notifications list`).
 
-**Fonctionnalités approuvées par le propriétaire :**
-- Filtres de consultation : `--session`, `--state masked`, `--host`, `--type`, `--since` — cinq filtres approuvés ; non supprimables, non remplaçables, non rendables facultatifs.
+**Filtres :** `--session` et `--state masked` sont requis ; `--host`, `--type` et `--since` sont optionnels. Les cinq filtres peuvent être combinés (AND). La consultation est strictement en lecture seule : elle n'exécute aucune action réseau, n'écrit pas dans les bases et ne modifie ni le quota, ni les décisions de détection, ni les événements ou Findings existants. La table des événements est la source unique ; un lien Finding reste une annotation et n'entraîne aucun doublon.
 
-**Distinction obligatoire :**
-- Événements associés à un Finding : consultation via le contexte Findings existant (`SENTINEL-LIST-01`), sans doublon et sans altération du Finding.
-- Événements sans Finding : également consultables par cette fonctionnalité.
+**Critères d'acceptation — tous satisfaits :**
+- [x] Une notification masquée peut être retrouvée après son masquage.
+- [x] Les cinq filtres requis fonctionnent et peuvent être combinés.
+- [x] Les événements avec Finding et sans Finding sont tous deux consultables.
+- [x] Un événement n'est pas affiché deux fois simplement parce qu'il est associé à un Finding et présent dans l'historique des événements.
+- [x] Les données historiques et les Findings existants ne sont ni supprimés ni altérés.
+- [x] La consultation n'exécute aucune action réseau et ne modifie pas les décisions de détection ou le quota.
+- [x] Les résultats et les erreurs de filtrage sont présentés de manière compréhensible.
 
-**Critères d'acceptation :**
-- [ ] Une notification masquée peut être retrouvée après son masquage.
-- [ ] Les cinq filtres requis fonctionnent et peuvent être combinés.
-- [ ] Les événements avec Finding et sans Finding sont tous deux consultables.
-- [ ] Un événement n'est pas affiché deux fois simplement parce qu'il est associé à un Finding et présent dans l'historique des événements.
-- [ ] Les données historiques et les Findings existants ne sont ni supprimés ni altérés.
-- [ ] La consultation n'exécute aucune action réseau et ne modifie pas les décisions de détection ou le quota.
-- [ ] Les résultats et les erreurs de filtrage sont présentés de manière compréhensible.
+**Vérifications rapportées pour l'acceptation :** tests dédiés : 18 passed ; régressions notifications/alerting/findings : 85 passed ; régressions Database : 55 passed ; régressions CLI Sentinel : 39 passed (résultat rapporté pour la validation de livraison, décompte non reproduit à l'identique ici). Vérification complémentaire dans ce workspace : 9 tests Sentinel ciblés de `tests/test_cli.py` passent ; `tests/test_sentinel_whitelist_cli.py` donne 33 passed et 1 failed. L'échec `TestNoNetworkAndHelp::test_specification_matches_real_cli_commands` est lié à la copie préexistante modifiée de `sentinel/README_sentinel_spec.md`, qui ne documente plus les commandes whitelist actuelles ; ce fichier est hors périmètre et n'a pas été modifié ici. La suite générale n'a pas été exécutée.
 
-**Notes :** la syntaxe exacte de la commande de consultation devra respecter l'architecture CLI existante ; aucune commande ni sous-commande n'est arrêtée comme décision dans ce ticket.
+**Spécification :** `agent-exchange/sentinel-notif-01/SENTINEL-NOTIF-01-IMPLEMENTATION-SPEC.md` — mise à jour après livraison, non plus une proposition d'implémentation.
 
 ---
 

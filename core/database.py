@@ -2403,3 +2403,124 @@ def sentinel_read_finding(session_id: str, finding_id: str) -> Finding:
             except (ValueError, TypeError, KeyError, IndexError):
                 raise ValueError('Finding Sentinel illisible') from None
     raise ValueError('Finding absent de cette session Sentinel')
+
+
+# Sentinel — consultation of quota-masked notifications (SENTINEL-NOTIF-01)
+
+NOTIF_CONSULTATION_STATES = frozenset({'masked'})
+
+NOTIF_CONSULTATION_TYPES = frozenset({
+    'new_host', 'new_port', 'mac_change',
+    'host_not_observed', 'port_not_open', 'host_recovered', 'scan_degraded',
+})
+
+
+def sentinel_session_profile(session_id: str) -> str:
+    """Return the profile of an existing session, strictly read-only.
+
+    SENTINEL-NOTIF-01 session gate: refuses unknown sessions (and symlinked
+    session paths) before any Sentinel network database is opened, exactly like
+    ``_sentinel_read_validated_finding_rows`` but without reading Findings.
+    Never creates a session database file.
+    """
+    path = _sentinel_existing_session_path(session_id)
+    try:
+        conn = sqlite3.connect(path.resolve().as_uri() + '?mode=ro', uri=True)
+        conn.row_factory = sqlite3.Row
+        try:
+            conn.execute('PRAGMA query_only=ON')
+            conn.execute('BEGIN')
+            rows = conn.execute('SELECT id, profile FROM sessions').fetchall()
+            if len(rows) != 1 or rows[0]['id'] != session_id:
+                raise ValueError('Contexte de session indéterminé')
+            profile = rows[0]['profile']
+            if profile != 'sentinel':
+                raise ValueError('Consultation réservée aux sessions Sentinel')
+            return profile
+        finally:
+            conn.close()
+    except sqlite3.Error:
+        raise ValueError('Session illisible ou schéma indéterminé') from None
+
+
+def sentinel_read_notification_events(
+    network_id: str, *, state: str, host: Optional[str] = None,
+    event_type: Optional[str] = None, since: Optional[str] = None,
+) -> List[dict]:
+    """Read notification events from a Sentinel network DB, strictly read-only.
+
+    The events table is the single source of truth (no findings join): the
+    finding_id, when present, is returned as an annotation only. ``state`` is a
+    closed enumeration (currently 'masked' only); ``host`` must be a valid
+    IPv4/IPv6 address; ``event_type`` a member of NOTIF_CONSULTATION_TYPES;
+    ``since`` an ISO 8601 timestamp with an explicit UTC offset. All filters
+    combine with AND semantics; absent filters do not restrict anything.
+    Read path: mode=ro URI + PRAGMA query_only, no DDL, no WAL pragma, no file
+    creation (the documented WAL/SHM sidecar caveat of read-only opens from
+    SENTINEL-LIST-01 applies). Corrupt or foreign-version details are ignored,
+    never reconstructed.
+    """
+    import ipaddress
+    import datetime
+    if state not in NOTIF_CONSULTATION_STATES:
+        raise ValueError(f"État de notification non pris en charge : {state!r}")
+    if host is not None:
+        try:
+            host = str(ipaddress.ip_address(host))
+        except ValueError:
+            raise ValueError(f"Valeur d'hôte invalide : {host!r}") from None
+    if event_type is not None and event_type not in NOTIF_CONSULTATION_TYPES:
+        raise ValueError(f"Type d'événement inconnu : {event_type!r}")
+    since_dt = None
+    if since is not None:
+        try:
+            since_dt = datetime.datetime.fromisoformat(since)
+        except (TypeError, ValueError):
+            raise ValueError(f"Horodatage --since invalide : {since!r}") from None
+        if since_dt.tzinfo is None:
+            raise ValueError(f"Horodatage --since invalide : {since!r}")
+
+    with _sentinel_read_snapshot(network_id) as conn:
+        rows = conn.execute('SELECT * FROM events ORDER BY timestamp, id').fetchall()
+        result = []
+        for row in rows:
+            try:
+                details = json.loads(row['details'])
+            except (ValueError, TypeError):
+                details = {}
+            if not isinstance(details, dict):
+                details = {}
+            notification = details.get('notification')
+            if not isinstance(notification, dict) \
+                    or notification.get('version') != 1 \
+                    or notification.get('state') != state:
+                continue
+            if event_type is not None and row['type'] != event_type:
+                continue
+            if host is not None:
+                try:
+                    event_host = str(ipaddress.ip_address(details.get('ip', '')))
+                except ValueError:
+                    continue  # network-scoped (CIDR) or unknown hosts never match
+                if event_host != host:
+                    continue
+            if since_dt is not None:
+                try:
+                    moment = datetime.datetime.fromisoformat(row['timestamp'])
+                except (ValueError, TypeError):
+                    continue
+                moment = moment.astimezone(datetime.timezone.utc) if moment.tzinfo else None
+                if moment is None or moment < since_dt.astimezone(datetime.timezone.utc):
+                    continue
+            result.append({
+                'event_id': row['id'],
+                'timestamp': row['timestamp'],
+                'type': row['type'],
+                'resolved': int(row['resolved']),
+                'ip': details.get('ip', ''),
+                'detail': details.get('detail', ''),
+                'port': details.get('port'),
+                'finding_id': details.get('finding_id'),
+                'decided_at': notification.get('decided_at', ''),
+            })
+        return result

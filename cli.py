@@ -1975,6 +1975,172 @@ def sentinel_findings_show(
 
 
 # ---------------------------------------------------------------------------
+# netlab sentinel notifications (SENTINEL-NOTIF-01)
+# ---------------------------------------------------------------------------
+
+sentinel_notifications_app = typer.Typer(
+    help="Consulter les notifications Sentinel masquées par le quota d'affichage."
+)
+sentinel_app.add_typer(sentinel_notifications_app, name="notifications")
+
+SENTINEL_NOTIF_TYPES = (
+    "new_host", "new_port", "mac_change",
+    "host_not_observed", "port_not_open", "host_recovered", "scan_degraded",
+)
+
+
+@sentinel_notifications_app.command("list")
+def sentinel_notifications_list(
+    session: str = typer.Option(..., "--session", "-s",
+        help="Session Sentinel valide (résout le réseau associé)."),
+    state: str = typer.Option(..., "--state",
+        help="État des notifications consultées (valeur admise : masked)."),
+    host: Optional[str] = typer.Option(None, "--host",
+        help="Filtrer par hôte (adresse IPv4/IPv6)."),
+    event_type: Optional[str] = typer.Option(None, "--type",
+        help=f"Type d'événement ({', '.join(SENTINEL_NOTIF_TYPES)})."),
+    since: Optional[str] = typer.Option(None, "--since",
+        help="Borne inférieure inclusive (ISO 8601 avec fuseau, ex. 2026-12-01T00:00:00+01:00)."),
+) -> None:
+    """Lister les notifications masquées par le quota, avec ou sans Finding.
+
+    Lecture seule : aucune écriture, aucune action réseau, aucune influence
+    sur le quota ou la génération des notifications. La table events du
+    réseau est la source unique ; finding_id est une annotation.
+    """
+    import ipaddress
+    from core.database import (
+        sentinel_session_profile, sentinel_find_network_for_session,
+        sentinel_read_notification_events,
+    )
+    from core.logger import get_console
+    from rich.table import Table
+    from rich import box as rich_box
+
+    # -- Filter validation, before any database is opened (CA-7).
+    if state != "masked":
+        display(f"[red]Valeur d'état non prise en charge : {escape(state)} "
+                f"(admises : masked)[/red]")
+        raise typer.Exit(code=1)
+    if host is not None:
+        try:
+            host = str(ipaddress.ip_address(host))
+        except ValueError:
+            display(f"[red]Valeur d'hôte invalide : {escape(host)} "
+                    f"(adresse IPv4/IPv6 attendue)[/red]")
+            raise typer.Exit(code=1)
+    if event_type is not None and event_type not in SENTINEL_NOTIF_TYPES:
+        display(f"[red]Type d'événement inconnu : {escape(event_type)} "
+                f"(admises : {escape(', '.join(SENTINEL_NOTIF_TYPES))})[/red]")
+        raise typer.Exit(code=1)
+    if since is not None:
+        import datetime
+        try:
+            moment = datetime.datetime.fromisoformat(since)
+            if moment.tzinfo is None:
+                raise ValueError
+        except (TypeError, ValueError):
+            display(f"[red]Horodatage --since invalide : {escape(since)} "
+                    f"(ISO 8601 avec fuseau exigé, "
+                    f"ex. 2026-12-01T00:00:00+01:00)[/red]")
+            raise typer.Exit(code=1)
+
+    # -- Session gate then network resolution (read-only, no file creation).
+    try:
+        sentinel_session_profile(session)
+    except ValueError as exc:
+        display(f"[red]Session inconnue, indéterminée ou non Sentinel : "
+                f"{escape(str(exc))}[/red]")
+        raise typer.Exit(code=1) from None
+    network_id = sentinel_find_network_for_session(session)
+    if not network_id:
+        display(f"[red]Aucun réseau Sentinel associé à la session "
+                f"{escape(session)}.[/red]")
+        raise typer.Exit(code=1)
+
+    try:
+        events = sentinel_read_notification_events(
+            network_id, state=state, host=host, event_type=event_type, since=since)
+    except ValueError as exc:
+        display(f"[red]Lecture des notifications impossible : "
+                f"{escape(str(exc))}[/red]")
+        raise typer.Exit(code=1) from None
+
+    if not events:
+        try:
+            any_masked = bool(sentinel_read_notification_events(
+                network_id, state="masked"))
+        except ValueError:
+            any_masked = bool(events)
+        if any_masked:
+            display("[yellow]Aucune notification masquée ne correspond aux "
+                    "filtres (host, type, since).[/yellow]")
+        else:
+            display("[yellow]Aucune notification masquée dans l'historique "
+                    "de ce réseau.[/yellow]")
+        return
+
+    with_finding = [e for e in events if e["finding_id"]]
+    without_finding = [e for e in events if not e["finding_id"]]
+
+    def _short(event_id: str) -> str:
+        from core.finding import format_finding_id
+        return format_finding_id(event_id)
+
+    def _render_group(title: str, rows: list, style: str) -> None:
+        if not rows:
+            return
+        if get_console().width < 100:
+            from sentinel.monitor_view import safe_text
+            display(f"[bold {style}]{title}[/bold {style}]")
+            for e in rows:
+                display(Text(f"  {_short(e['event_id'])}", style="dim"))
+                display(Text(f"  {e['event_id']}", style="dim"))
+                display(Text(safe_text(
+                    f"  {e['ip'] or '?'}  {e['type']}  {e['decided_at']}"
+                    + (f"  Finding: {e['finding_id']}" if e["finding_id"] else "")
+                )))
+            return
+        t = Table(title=title, box=rich_box.SIMPLE_HEAD, show_lines=False, border_style=style)
+        t.add_column("ID court", style="dim", no_wrap=True)
+        t.add_column("UUID complet", style="dim", no_wrap=True, min_width=36)
+        t.add_column("Horodatage", style="dim", no_wrap=True)
+        t.add_column("Hôte")
+        t.add_column("Type")
+        t.add_column("Décision (masquée le)")
+        t.add_column("Finding")
+        for e in rows:
+            t.add_row(
+                _short(e["event_id"]), e["event_id"], escape(e["timestamp"]),
+                escape(e["ip"] or "?"), escape(e["type"]),
+                escape(e["decided_at"] or "?"),
+                escape(e["finding_id"] or "—"),
+            )
+        display(t)
+
+    _render_group("NOTIFICATIONS MASQUEES — AVEC FINDING", with_finding, "yellow")
+    _render_group("NOTIFICATIONS MASQUEES — OBSERVATIONS (sans Finding)",
+                  without_finding, "cyan")
+
+    active = [f"session={session}", f"state={state}"]
+    if host:
+        active.append(f"host={host}")
+    if event_type:
+        active.append(f"type={event_type}")
+    if since:
+        active.append(f"since={since}")
+    display(
+        f"[dim]{len(events)} notification(s) masquée(s) : "
+        f"{len(with_finding)} avec Finding, {len(without_finding)} sans Finding "
+        f"(filtres actifs : {escape(', '.join(active))})[/dim]"
+    )
+    if with_finding:
+        display(f"[dim]netlab sentinel findings show <UUID> --session {escape(session)}[/dim]")
+    if len(events) > 200:
+        display(f"[dim]{len(events)} résultats affichés — historique volumineux[/dim]")
+
+
+# ---------------------------------------------------------------------------
 # netlab sentinel whitelist
 # ---------------------------------------------------------------------------
 
