@@ -1,18 +1,23 @@
 """
-tests/test_scan_context.py — Unit tests for core/scan_context.py (TOOL-01 L3 lot 1)
+tests/test_scan_context.py — Unit tests for core/scan_context.py (TOOL-01 L3 lots 1–2)
 
 Strategy:
 - ZERO real network calls, ZERO I/O, ZERO persistence
 - Pure construction/validation tests: enums, immutable types, invariants I1–I8,
   scope normalization/membership, TargetCoverage invariants, origin/context match
+- Lot 2: InvocationEvidence / RunCertificate / certify_tcp_run (T01–T51, G1–G3)
 """
 
 import dataclasses
+import os
+import subprocess
+import sys
 from datetime import datetime, timezone
 from types import MappingProxyType
 
 import pytest
 
+from core.process_control import RawNmapResult
 from core.scan_context import (
     Attribution,
     AuditSessionContext,
@@ -25,12 +30,14 @@ from core.scan_context import (
     HostObservation,
     HostState,
     HostSubject,
+    InvocationEvidence,
     MatchValue,
     ObservationOrigin,
     OsOutcome,
     PortObservation,
     PortProtocol,
     PortSubject,
+    RunCertificate,
     ScanContextBase,
     SentinelCycleContext,
     ScopeRelation,
@@ -40,6 +47,9 @@ from core.scan_context import (
     Technique,
     TechniqueRelation,
     ObservedPortState,
+    _cert_parse_int_attr,
+    _cert_scope_port_count,
+    certify_tcp_run,
     is_valid_port,
     normalize_ports,
     origin_matches_context,
@@ -724,3 +734,1101 @@ class TestOriginMatchesContext:
         ctx = make_context()
         assert origin_matches_context("not-an-origin", ctx) is False
         assert origin_matches_context(make_port_origin(), "not-a-context") is False
+
+
+# ---------------------------------------------------------------------------
+# Lot 2 — TCP run certification
+# ---------------------------------------------------------------------------
+
+NOMINAL_XML = """<nmaprun scanner="nmap" version="7.95" xmloutputversion="1.05">
+  <scaninfo type="connect" protocol="tcp" numservices="1" services="443"/>
+  <verbose level="0"/>
+  <debugging level="0"/>
+  <host>
+    <status state="up" reason="user-set" reason_ttl="0"/>
+    <address addr="10.0.0.1" addrtype="ipv4"/>
+    <ports>
+      <port protocol="tcp" portid="443">
+        <state state="closed" reason="conn-refused" reason_ttl="0"/>
+      </port>
+    </ports>
+  </host>
+  <runstats>
+    <finished time="1748476800" elapsed="0.01" exit="success"/>
+    <hosts up="1" down="0" total="1"/>
+  </runstats>
+</nmaprun>"""
+
+TWO_HOSTS_XML = """<nmaprun scanner="nmap" version="7.95" xmloutputversion="1.05">
+  <scaninfo type="connect" protocol="tcp" numservices="1" services="443"/>
+  <host>
+    <status state="up" reason="user-set" reason_ttl="0"/>
+    <address addr="10.0.0.1" addrtype="ipv4"/>
+    <ports>
+      <port protocol="tcp" portid="443">
+        <state state="closed" reason="conn-refused" reason_ttl="0"/>
+      </port>
+    </ports>
+  </host>
+  <host>
+    <status state="up" reason="user-set" reason_ttl="0"/>
+    <address addr="10.0.0.2" addrtype="ipv4"/>
+    <ports>
+      <port protocol="tcp" portid="443">
+        <state state="closed" reason="conn-refused" reason_ttl="0"/>
+      </port>
+    </ports>
+  </host>
+  <runstats>
+    <finished time="1748476800" elapsed="0.01" exit="success"/>
+    <hosts up="2" down="0" total="2"/>
+  </runstats>
+</nmaprun>"""
+
+
+def make_raw(stdout="", returncode=0, timed_out=False,
+             launch_error=None, cancelled=False) -> RawNmapResult:
+    return RawNmapResult(
+        argv_redacted=("nmap",), returncode=returncode, stdout=stdout,
+        stderr_redacted="", timed_out=timed_out, cancelled=cancelled,
+        launch_error=launch_error, duration=0.1,
+    )
+
+
+def make_inv(technique=Technique.TCP_CONNECT, protocol=PortProtocol.TCP,
+             scope="443", targets=("10.0.0.1",)) -> InvocationEvidence:
+    # targets est transmis tel quel : une chaîne nue doit être refusée par
+    # InvocationEvidence elle-même, pas convertie en tuple de caractères.
+    return InvocationEvidence(
+        technique=technique, protocol=protocol,
+        requested_scope=scope, requested_targets=targets,
+    )
+
+
+_XML_PARTS = {
+    "root_tag": '<nmaprun scanner="nmap" version="7.95" xmloutputversion="1.05">',
+    "scaninfo_line": '<scaninfo type="connect" protocol="tcp" numservices="1" services="443"/>',
+    "status": '<status state="up" reason="user-set" reason_ttl="0"/>',
+    "address": '<address addr="10.0.0.1" addrtype="ipv4"/>',
+    "port_element": ('<port protocol="tcp" portid="443">\n'
+                     '        <state state="closed" reason="conn-refused" reason_ttl="0"/>\n'
+                     '      </port>'),
+    "port_close": '</port>',
+    "state_line": '<state state="closed" reason="conn-refused" reason_ttl="0"/>',
+    "finished_line": '<finished time="1748476800" elapsed="0.01" exit="success"/>',
+    "hosts": '<hosts up="1" down="0" total="1"/>',
+}
+
+
+def variant(xml: str, **subs) -> str:
+    """Derive an XML fixture by exact substring replacements. Keyword names
+    are resolved through _XML_PARTS; unknown keywords are used as literals."""
+    for key, new in subs.items():
+        old = _XML_PARTS.get(key, key)
+        assert old in xml, f"fixture does not contain {old!r}"
+        xml = xml.replace(old, new)
+    return xml
+
+
+def local_codes(cert: RunCertificate, target: str) -> set:
+    return {d.code for d in cert.per_target[target].defects}
+
+
+def global_codes(cert: RunCertificate) -> set:
+    return {d.code for d in cert.degradation if d.target is None}
+
+
+class TestInvocationEvidence:
+    def test_valid_construction(self):
+        inv = make_inv()
+        assert inv.technique == Technique.TCP_CONNECT
+        assert inv.protocol == PortProtocol.TCP
+        assert inv.requested_scope == "443"
+        assert inv.requested_targets == ("10.0.0.1",)
+
+    def test_t32_immutable(self):
+        inv = make_inv()
+        with pytest.raises(dataclasses.FrozenInstanceError):
+            inv.technique = Technique.TCP_SYN
+
+    def test_t35_unknown_technique_refused(self):
+        with pytest.raises(ValueError, match="UNKNOWN"):
+            InvocationEvidence(
+                technique=Technique.UNKNOWN, protocol=None,
+                requested_scope=None, requested_targets=("10.0.0.1",),
+            )
+
+    @pytest.mark.parametrize("tech,proto", [
+        (Technique.TCP_CONNECT, PortProtocol.UDP),
+        (Technique.TCP_SYN, PortProtocol.UDP),
+        (Technique.UDP, PortProtocol.TCP),
+        (Technique.OS, PortProtocol.TCP),
+        (Technique.DISCOVERY, PortProtocol.UDP),
+    ])
+    def test_protocol_technique_consistency_mirrors_i1_i3(self, tech, proto):
+        with pytest.raises(ValueError, match="mirror"):
+            InvocationEvidence(
+                technique=tech, protocol=proto,
+                requested_scope="443", requested_targets=("10.0.0.1",),
+            )
+
+    def test_ie5_scope_without_protocol_refused(self):
+        with pytest.raises(ValueError):
+            InvocationEvidence(
+                technique=Technique.OS, protocol=None,
+                requested_scope="443", requested_targets=("10.0.0.1",),
+            )
+
+    def test_ie6_non_canonical_scope_refused(self):
+        with pytest.raises(ValueError, match="canonical"):
+            make_inv(scope="443,80")
+        with pytest.raises(ValueError):
+            make_inv(scope="not-a-scope")
+
+    def test_t36_empty_targets_refused(self):
+        with pytest.raises(ValueError, match="must not be empty"):
+            make_inv(targets=())
+
+    def test_n11_targets_as_string_refused(self):
+        with pytest.raises(TypeError):
+            make_inv(targets="10.0.0.1")
+        with pytest.raises(TypeError):
+            make_inv(targets=b"10.0.0.1")
+
+    def test_n11_empty_target_string_refused(self):
+        with pytest.raises(TypeError):
+            make_inv(targets=("10.0.0.1", ""))
+
+    def test_n11_target_source_mutation_has_no_effect(self):
+        source = ["10.0.0.1"]
+        inv = InvocationEvidence(
+            technique=Technique.TCP_CONNECT, protocol=PortProtocol.TCP,
+            requested_scope="443", requested_targets=source,
+        )
+        source.append("10.0.0.9")
+        assert inv.requested_targets == ("10.0.0.1",)
+
+
+class TestRunCertificate:
+    @staticmethod
+    def make(process_finished=False, coverage_certified=False, per_target=None,
+             degradation=()):
+        if per_target is None:
+            per_target = {
+                "10.0.0.1": TargetCoverage(
+                    TargetPresence.UNKNOWN, False,
+                    (CertificationDefect("TARGET_UNKNOWN", "10.0.0.1"),),
+                )
+            }
+        return RunCertificate(
+            process_finished=process_finished,
+            coverage_certified=coverage_certified,
+            per_target=per_target,
+            degradation=degradation,
+        )
+
+    def test_t31_immutable(self):
+        cert = self.make()
+        with pytest.raises(dataclasses.FrozenInstanceError):
+            cert.process_finished = True
+
+    def test_bool_fields_typed(self):
+        with pytest.raises(TypeError, match="process_finished"):
+            RunCertificate(process_finished="yes", coverage_certified=False,
+                           per_target={}, degradation=())
+        with pytest.raises(TypeError, match="coverage_certified"):
+            RunCertificate(process_finished=False, coverage_certified=1,
+                           per_target={}, degradation=())
+
+    def test_rc1_coverage_requires_process_finished(self):
+        per_target = {"10.0.0.1": TargetCoverage(TargetPresence.UP, True)}
+        with pytest.raises(ValueError, match="process_finished"):
+            self.make(coverage_certified=True, per_target=per_target)
+
+    def test_t47_n07_empty_per_target_with_coverage_refused(self):
+        with pytest.raises(ValueError, match="at least one per_target"):
+            self.make(process_finished=True, coverage_certified=True, per_target={})
+
+    def test_t39_rc2_non_certified_entry_with_coverage_refused(self):
+        per_target = {"10.0.0.1": TargetCoverage(TargetPresence.UP, False)}
+        with pytest.raises(ValueError, match="certified=False"):
+            self.make(process_finished=True, coverage_certified=True, per_target=per_target)
+
+    def test_rc3_degradation_with_coverage_refused(self):
+        per_target = {"10.0.0.1": TargetCoverage(TargetPresence.UP, True)}
+        with pytest.raises(ValueError, match="degradation"):
+            self.make(process_finished=True, coverage_certified=True, per_target=per_target,
+                      degradation=(CertificationDefect("RC_NONZERO", None),))
+
+    def test_rc4_per_target_must_be_mapping_of_coverages(self):
+        with pytest.raises(TypeError, match="per_target"):
+            self.make(per_target=[("10.0.0.1", TargetCoverage(TargetPresence.UP, False))])
+        with pytest.raises(TypeError, match="TargetCoverage"):
+            self.make(per_target={"10.0.0.1": "UP"})
+
+    def test_t33_defensive_copy_of_per_target(self):
+        source = {
+            "10.0.0.1": TargetCoverage(
+                TargetPresence.UNKNOWN, False,
+                (CertificationDefect("TARGET_UNKNOWN", "10.0.0.1"),),
+            )
+        }
+        cert = self.make(per_target=source)
+        source["10.0.0.1"] = TargetCoverage(TargetPresence.UP, True)
+        source["10.0.0.9"] = TargetCoverage(TargetPresence.UP, True)
+        assert set(cert.per_target) == {"10.0.0.1"}
+        assert cert.per_target["10.0.0.1"].certified is False
+
+    def test_n11_per_target_mapping_is_read_only(self):
+        cert = self.make()
+        assert isinstance(cert.per_target, MappingProxyType)
+        with pytest.raises(TypeError):
+            cert.per_target["10.0.0.9"] = TargetCoverage(TargetPresence.UP, True)
+
+    def test_t37_defects_deduplicated_and_sorted(self):
+        d_global = CertificationDefect("RC_NONZERO", None)
+        d_dup = CertificationDefect("PORT_DUPLICATED", "10.0.0.2")
+        d_absent = CertificationDefect("TARGET_ABSENT", "10.0.0.1")
+        cert = RunCertificate(
+            process_finished=False, coverage_certified=False,
+            per_target={}, degradation=[d_dup, d_global, d_dup, d_absent, d_global],
+        )
+        # Tri par (code, target ou "") : PORT_DUPLICATED < RC_NONZERO < TARGET_ABSENT
+        assert cert.degradation == (d_dup, d_global, d_absent)
+
+    def test_degradation_rejects_non_defects(self):
+        with pytest.raises(TypeError):
+            self.make(degradation=("RC_NONZERO",))
+
+    def test_completeness_complete_when_coverage_certified(self):
+        cert = RunCertificate(
+            process_finished=True, coverage_certified=True,
+            per_target={"10.0.0.1": TargetCoverage(TargetPresence.UP, True)},
+            degradation=(),
+        )
+        assert cert.completeness == Completeness.COMPLETE
+
+    @pytest.mark.parametrize("code,expected", [
+        ("LAUNCH_ERROR", Completeness.FAILED),
+        ("TIMEOUT", Completeness.TIMEOUT),
+        ("CANCELLED", Completeness.CANCELLED),
+        ("RC_NONZERO", Completeness.FAILED),
+        ("RC_UNKNOWN", Completeness.UNKNOWN),
+        ("RUNSTATS_EXIT_MISSING", Completeness.UNKNOWN),
+        ("SCANINFO_TYPE_MISMATCH", Completeness.INCOMPLETE),
+        ("XML_UNPARSEABLE", Completeness.INCOMPLETE),
+    ])
+    def test_completeness_projects_defect_causes(self, code, expected):
+        cert = self.make(degradation=(CertificationDefect(code, None),))
+        assert cert.completeness == expected
+
+    def test_g3_cancelled_takes_priority_over_rc_nonzero(self):
+        cert = self.make(degradation=(
+            CertificationDefect("RC_NONZERO", None),
+            CertificationDefect("CANCELLED", None),
+        ))
+        assert cert.completeness == Completeness.CANCELLED
+
+    def test_launch_error_and_timeout_priority_preserved(self):
+        cert = self.make(degradation=(
+            CertificationDefect("RC_NONZERO", None),
+            CertificationDefect("CANCELLED", None),
+            CertificationDefect("TIMEOUT", None),
+        ))
+        assert cert.completeness == Completeness.TIMEOUT
+        cert = self.make(degradation=(
+            CertificationDefect("RC_NONZERO", None),
+            CertificationDefect("CANCELLED", None),
+            CertificationDefect("LAUNCH_ERROR", None),
+        ))
+        assert cert.completeness == Completeness.FAILED
+
+
+class TestCertifyTcpRun:
+    def test_t01_nominal_run_certified(self):
+        cert = certify_tcp_run(make_raw(stdout=NOMINAL_XML), make_inv())
+        assert cert.process_finished is True
+        assert cert.coverage_certified is True
+        assert cert.completeness == Completeness.COMPLETE
+        assert cert.degradation == ()
+        cov = cert.per_target["10.0.0.1"]
+        assert cov.presence == TargetPresence.UP
+        assert cov.certified is True
+        assert cov.defects == ()
+
+    def test_t02_extraports_only_exact_count(self):
+        xml = variant(NOMINAL_XML,
+                      port_element='<extraports state="closed" count="1"/>')
+        cert = certify_tcp_run(make_raw(stdout=xml), make_inv())
+        assert cert.process_finished is True
+        assert cert.coverage_certified is True
+        assert cert.per_target["10.0.0.1"].certified is True
+        # Aucun état individuel n'est déduit d'un agrégat : pas d'observation
+        # de port produite, pas de défaut.
+        assert cert.degradation == ()
+
+    def test_t03_two_concordant_scaninfo(self):
+        xml = variant(
+            NOMINAL_XML,
+            scaninfo_line=('<scaninfo type="connect" protocol="tcp" numservices="1" services="443"/>\n'
+                           '  <scaninfo type="connect" protocol="tcp" numservices="1" services="443"/>'),
+        )
+        cert = certify_tcp_run(make_raw(stdout=xml), make_inv())
+        assert cert.coverage_certified is True
+
+    def test_t04_extrareasons_without_individual_ports(self):
+        xml = variant(
+            NOMINAL_XML,
+            port_element=('<extraports state="closed" count="1">\n'
+                          '          <extrareasons reason="conn-refused" count="1"/>\n'
+                          '        </extraports>'),
+        )
+        cert = certify_tcp_run(make_raw(stdout=xml), make_inv())
+        assert cert.coverage_certified is True
+        assert cert.per_target["10.0.0.1"].certified is True
+
+    def test_t05_count_excessive(self):
+        xml = variant(
+            NOMINAL_XML,
+            port_close=('</port>\n'
+                        '        <extraports state="closed" count="1"/>'),
+        )
+        cert = certify_tcp_run(make_raw(stdout=xml), make_inv())
+        assert cert.process_finished is True
+        assert cert.coverage_certified is False
+        assert cert.per_target["10.0.0.1"].presence == TargetPresence.UP
+        assert "PORT_COUNT_EXCESSIVE" in local_codes(cert, "10.0.0.1")
+
+    def test_t06_count_insufficient(self):
+        xml = variant(NOMINAL_XML,
+                      scaninfo_line='<scaninfo type="connect" protocol="tcp" numservices="2" services="443-444"/>')
+        cert = certify_tcp_run(make_raw(stdout=xml), make_inv(scope="443-444"))
+        assert cert.coverage_certified is False
+        assert "PORT_COUNT_INSUFFICIENT" in local_codes(cert, "10.0.0.1")
+
+    def test_t07_absent_address_in_interpretable_inventory(self):
+        xml = variant(NOMINAL_XML,
+                      address='<address addr="10.0.0.99" addrtype="ipv4"/>')
+        cert = certify_tcp_run(make_raw(stdout=xml), make_inv())
+        assert cert.process_finished is True
+        assert cert.coverage_certified is False
+        cov = cert.per_target["10.0.0.1"]
+        assert cov.presence == TargetPresence.ABSENT
+        assert cov.certified is False
+        assert {d.code for d in cov.defects} == {"TARGET_ABSENT"}
+        assert cert.completeness == Completeness.INCOMPLETE
+
+    def test_t08_host_explicitly_down(self):
+        xml = variant(NOMINAL_XML,
+                      status='<status state="down" reason="no-response" reason_ttl="0"/>')
+        cert = certify_tcp_run(make_raw(stdout=xml), make_inv())
+        cov = cert.per_target["10.0.0.1"]
+        assert cov.presence == TargetPresence.DOWN
+        assert cov.certified is False
+        assert {d.code for d in cov.defects} == {"TARGET_DOWN"}
+        assert cert.coverage_certified is False
+
+    def test_t09_truncated_xml(self):
+        cert = certify_tcp_run(make_raw(stdout='<nmaprun scanner="nmap"'), make_inv())
+        assert cert.process_finished is False
+        assert cert.coverage_certified is False
+        assert "XML_UNPARSEABLE" in global_codes(cert)
+        cov = cert.per_target["10.0.0.1"]
+        assert cov.presence == TargetPresence.UNKNOWN
+        assert {d.code for d in cov.defects} == {"TARGET_UNKNOWN"}
+        assert cert.completeness == Completeness.INCOMPLETE
+
+    def test_t10_malformed_xml(self):
+        cert = certify_tcp_run(make_raw(stdout="<nmaprun><host></nmaprun>"), make_inv())
+        assert cert.process_finished is False
+        assert "XML_UNPARSEABLE" in global_codes(cert)
+        assert cert.per_target["10.0.0.1"].presence == TargetPresence.UNKNOWN
+
+    def test_t11_nonzero_returncode_keeps_known_facts(self):
+        cert = certify_tcp_run(make_raw(stdout=NOMINAL_XML, returncode=1), make_inv())
+        assert cert.process_finished is False
+        assert cert.coverage_certified is False
+        assert "RC_NONZERO" in global_codes(cert)
+        cov = cert.per_target["10.0.0.1"]
+        assert cov.presence == TargetPresence.UP
+        assert cov.certified is False
+        assert "GLOBAL_DEFECT_PRESENT" in {d.code for d in cov.defects}
+        assert cert.completeness == Completeness.FAILED
+
+    def test_t12_launch_error_yields_unknown_targets(self):
+        cert = certify_tcp_run(
+            make_raw(stdout="", launch_error="FileNotFoundError"), make_inv())
+        assert cert.process_finished is False
+        assert "LAUNCH_ERROR" in global_codes(cert)
+        assert cert.per_target["10.0.0.1"].presence == TargetPresence.UNKNOWN
+        assert cert.completeness == Completeness.FAILED
+
+    def test_t13_timeout_keeps_explicit_facts(self):
+        cert = certify_tcp_run(make_raw(stdout=NOMINAL_XML, timed_out=True), make_inv())
+        assert cert.process_finished is False
+        assert cert.coverage_certified is False
+        assert "TIMEOUT" in global_codes(cert)
+        cov = cert.per_target["10.0.0.1"]
+        assert cov.presence == TargetPresence.UP
+        assert cov.certified is False
+        assert cert.completeness == Completeness.TIMEOUT
+
+    def test_t14_cancelled_keeps_explicit_facts(self):
+        cert = certify_tcp_run(make_raw(stdout=NOMINAL_XML, cancelled=True), make_inv())
+        assert cert.process_finished is False
+        assert cert.coverage_certified is False
+        assert "CANCELLED" in global_codes(cert)
+        cov = cert.per_target["10.0.0.1"]
+        assert cov.presence == TargetPresence.UP
+        assert cov.certified is False
+        assert cert.completeness == Completeness.CANCELLED
+
+    def test_t15_runstats_finished_absent(self):
+        xml = variant(NOMINAL_XML, finished_line='')
+        cert = certify_tcp_run(make_raw(stdout=xml), make_inv())
+        assert cert.process_finished is False
+        assert "RUNSTATS_MISSING" in global_codes(cert)
+        assert cert.coverage_certified is False
+
+    def test_t16_multiple_finished_elements(self):
+        xml = variant(
+            NOMINAL_XML,
+            finished_line=('<finished time="1748476800" elapsed="0.01" exit="success"/>\n'
+                           '    <finished time="1748476801" elapsed="0.02" exit="success"/>'),
+        )
+        cert = certify_tcp_run(make_raw(stdout=xml), make_inv())
+        assert cert.process_finished is False
+        assert "RUNSTATS_MISSING" in global_codes(cert)
+
+    def test_t17_finished_exit_error(self):
+        xml = variant(NOMINAL_XML,
+                      finished_line='<finished time="1748476800" elapsed="0.01" exit="error"/>')
+        cert = certify_tcp_run(make_raw(stdout=xml), make_inv())
+        assert cert.process_finished is False
+        assert "RUNSTATS_NOT_SUCCESS" in global_codes(cert)
+        assert cert.coverage_certified is False
+
+    def test_t18_hosts_counters_inconsistent(self):
+        xml = variant(NOMINAL_XML, hosts='<hosts up="1" down="0" total="2"/>')
+        cert = certify_tcp_run(make_raw(stdout=xml), make_inv())
+        assert "RUNSTATS_HOSTS_INCONSISTENT" in global_codes(cert)
+        assert cert.coverage_certified is False
+        # Aucun ABSENT déduit d'un inventaire non concluant
+        assert cert.per_target["10.0.0.1"].presence == TargetPresence.UP
+
+    def test_t19_runstats_hosts_absent_is_not_conclusive(self):
+        xml = variant(NOMINAL_XML, hosts='')
+        cert = certify_tcp_run(make_raw(stdout=xml), make_inv(targets=("10.0.0.9",)))
+        assert "RUNSTATS_HOSTS_MISSING" in global_codes(cert)
+        cov = cert.per_target["10.0.0.9"]
+        assert cov.presence == TargetPresence.UNKNOWN
+        assert {d.code for d in cov.defects} == {"TARGET_UNKNOWN"}
+
+    def test_t20_type_syn_contradicts_tcp_connect(self):
+        xml = variant(NOMINAL_XML, scaninfo_line='<scaninfo type="syn" protocol="tcp" numservices="1" services="443"/>')
+        cert = certify_tcp_run(make_raw(stdout=xml), make_inv())
+        assert "SCANINFO_TYPE_MISMATCH" in global_codes(cert)
+        assert cert.coverage_certified is False
+
+    def test_t21_type_ping_is_not_a_tcp_proof(self):
+        xml = variant(NOMINAL_XML, scaninfo_line='<scaninfo type="ping" protocol="tcp" numservices="1" services="443"/>')
+        cert = certify_tcp_run(make_raw(stdout=xml), make_inv())
+        assert "SCANINFO_TYPE_MISMATCH" in global_codes(cert)
+        assert cert.coverage_certified is False
+
+    def test_t22_numservices_conflict(self):
+        xml = variant(
+            NOMINAL_XML,
+            scaninfo_line=('<scaninfo type="connect" protocol="tcp" numservices="1" services="443"/>\n'
+                           '  <scaninfo type="connect" protocol="tcp" numservices="2" services="443"/>'),
+        )
+        cert = certify_tcp_run(make_raw(stdout=xml), make_inv())
+        assert "SCANINFO_NUMSERVICES_CONFLICT" in global_codes(cert)
+        assert cert.coverage_certified is False
+
+    def test_t23_missing_root_attributes(self):
+        xml = variant(NOMINAL_XML, root_tag='<nmaprun scanner="nmap" version="7.95">')
+        cert = certify_tcp_run(make_raw(stdout=xml), make_inv())
+        assert "XML_MISSING_ROOT_ATTRS" in global_codes(cert)
+        assert cert.coverage_certified is False
+
+    def test_t24_port_out_of_scope(self):
+        xml = variant(
+            NOMINAL_XML,
+            port_element='<port protocol="tcp" portid="8080">\n        <state state="closed" reason="conn-refused" reason_ttl="0"/>\n      </port>',
+        )
+        cert = certify_tcp_run(make_raw(stdout=xml), make_inv())
+        assert "PORT_OUT_OF_SCOPE" in local_codes(cert, "10.0.0.1")
+        assert cert.per_target["10.0.0.1"].certified is False
+        assert cert.coverage_certified is False
+
+    def test_t25_duplicated_port(self):
+        xml = variant(
+            NOMINAL_XML,
+            port_close=('</port>\n'
+                        '        <port protocol="tcp" portid="443">\n'
+                        '          <state state="closed" reason="conn-refused" reason_ttl="0"/>\n'
+                        '        </port>'),
+        )
+        cert = certify_tcp_run(make_raw(stdout=xml), make_inv())
+        assert "PORT_DUPLICATED" in local_codes(cert, "10.0.0.1")
+        assert cert.per_target["10.0.0.1"].certified is False
+        assert cert.coverage_certified is False
+
+    def test_t26_incomplete_port_state(self):
+        xml = variant(
+            NOMINAL_XML,
+            state_line='<state state="closed" reason="conn-refused"/>',
+        )
+        cert = certify_tcp_run(make_raw(stdout=xml), make_inv())
+        assert "PORT_STATE_INCOMPLETE" in local_codes(cert, "10.0.0.1")
+        assert cert.per_target["10.0.0.1"].certified is False
+
+    def test_t27_two_targets_second_absent(self):
+        xml = variant(NOMINAL_XML, hosts='<hosts up="1" down="0" total="1"/>')
+        cert = certify_tcp_run(make_raw(stdout=xml),
+                                make_inv(targets=("10.0.0.1", "10.0.0.2")))
+        assert cert.coverage_certified is False
+        first = cert.per_target["10.0.0.1"]
+        assert first.presence == TargetPresence.UP and first.certified is True
+        second = cert.per_target["10.0.0.2"]
+        assert second.presence == TargetPresence.ABSENT
+        assert second.certified is False
+        assert {d.code for d in second.defects} == {"TARGET_ABSENT"}
+
+    def test_t28_local_defect_isolated_to_its_target(self):
+        old_second = (
+            '<address addr="10.0.0.2" addrtype="ipv4"/>\n'
+            '    <ports>\n'
+            '      <port protocol="tcp" portid="443">\n'
+            '        <state state="closed" reason="conn-refused" reason_ttl="0"/>\n'
+            '      </port>\n'
+            '    </ports>'
+        )
+        new_second = (
+            '<address addr="10.0.0.2" addrtype="ipv4"/>\n'
+            '    <ports>\n'
+            '      <port protocol="tcp" portid="443">\n'
+            '        <state state="closed" reason="conn-refused" reason_ttl="0"/>\n'
+            '      </port>\n'
+            '      <port protocol="tcp" portid="443">\n'
+            '        <state state="closed" reason="conn-refused" reason_ttl="0"/>\n'
+            '      </port>\n'
+            '    </ports>'
+        )
+        xml = variant(TWO_HOSTS_XML, **{old_second: new_second})
+        cert = certify_tcp_run(make_raw(stdout=xml),
+                               make_inv(targets=("10.0.0.1", "10.0.0.2")))
+        assert cert.per_target["10.0.0.1"].certified is True
+        second = cert.per_target["10.0.0.2"]
+        assert second.certified is False
+        assert "PORT_DUPLICATED" in {d.code for d in second.defects}
+        assert cert.coverage_certified is False
+
+    def test_t29_global_defect_blocks_local_certification(self):
+        xml = variant(NOMINAL_XML, root_tag='<nmaprun version="7.95" xmloutputversion="1.05">')
+        cert = certify_tcp_run(make_raw(stdout=xml), make_inv())
+        cov = cert.per_target["10.0.0.1"]
+        assert cov.presence == TargetPresence.UP
+        assert cov.certified is False
+        assert "GLOBAL_DEFECT_PRESENT" in {d.code for d in cov.defects}
+        assert cert.coverage_certified is False
+
+    def test_t30_udp_technique_refused(self):
+        with pytest.raises(ValueError, match="only TCP"):
+            certify_tcp_run(make_raw(stdout=NOMINAL_XML),
+                            make_inv(technique=Technique.UDP, protocol=PortProtocol.UDP))
+
+    def test_type_errors_on_arguments(self):
+        with pytest.raises(TypeError, match="RawNmapResult"):
+            certify_tcp_run("not-raw", make_inv())
+        with pytest.raises(TypeError, match="InvocationEvidence"):
+            certify_tcp_run(make_raw(stdout=NOMINAL_XML), "not-inv")
+
+    def test_t34_idempotent(self):
+        raw = make_raw(stdout=NOMINAL_XML)
+        inv = make_inv()
+        assert certify_tcp_run(raw, inv) == certify_tcp_run(raw, inv)
+
+    def test_t38_exact_contradictory_args_token(self):
+        xml = variant(NOMINAL_XML,
+                      root_tag='<nmaprun scanner="nmap" version="7.95" xmloutputversion="1.05" args="nmap -sS -p 443 10.0.0.1">')
+        cert = certify_tcp_run(make_raw(stdout=xml), make_inv())
+        assert "ARGS_CONTRADICTION" in global_codes(cert)
+        assert cert.coverage_certified is False
+
+    def test_t40_tcp_syn_nominal(self):
+        xml = variant(NOMINAL_XML,
+                      scaninfo_line='<scaninfo type="syn" protocol="tcp" numservices="1" services="443"/>')
+        cert = certify_tcp_run(
+            make_raw(stdout=xml), make_inv(technique=Technique.TCP_SYN))
+        assert cert.coverage_certified is True
+        assert cert.completeness == Completeness.COMPLETE
+
+    def test_t41_n01_returncode_none_is_never_success(self):
+        cert = certify_tcp_run(
+            make_raw(stdout=NOMINAL_XML, returncode=None), make_inv())
+        assert cert.process_finished is False
+        assert cert.coverage_certified is False
+        assert "RC_UNKNOWN" in global_codes(cert)
+        assert cert.completeness == Completeness.UNKNOWN
+        # Faits XML conservés malgré l'incertitude de terminaison
+        cov = cert.per_target["10.0.0.1"]
+        assert cov.presence == TargetPresence.UP
+        assert cov.certified is False
+
+    def test_t42_n02_finished_without_exit_attribute(self):
+        xml = variant(NOMINAL_XML,
+                      finished_line='<finished time="1748476800" elapsed="0.01"/>')
+        cert = certify_tcp_run(make_raw(stdout=xml), make_inv())
+        assert cert.process_finished is False
+        assert cert.coverage_certified is False
+        assert "RUNSTATS_EXIT_MISSING" in global_codes(cert)
+        assert cert.completeness == Completeness.UNKNOWN
+
+    @pytest.mark.parametrize("status_xml,expected_presence,expected_code", [
+        (None, TargetPresence.UNKNOWN, "TARGET_STATE_UNKNOWN"),
+        ('<status/>', TargetPresence.UNKNOWN, "TARGET_STATE_UNKNOWN"),
+        ('<status reason="user-set" reason_ttl="0"/>', TargetPresence.UNKNOWN, "TARGET_STATE_UNKNOWN"),
+        ('<status state="unknown" reason="user-set" reason_ttl="0"/>', TargetPresence.UNKNOWN, "TARGET_STATE_UNKNOWN"),
+        ('<status state="weird" reason="user-set" reason_ttl="0"/>', TargetPresence.UNKNOWN, "TARGET_STATE_UNKNOWN"),
+        ('<status state="up" reason="user-set" reason_ttl="0"/>', TargetPresence.UP, None),
+        ('<status state="down" reason="no-response" reason_ttl="0"/>', TargetPresence.DOWN, "TARGET_DOWN"),
+    ])
+    def test_t43_n03_only_explicit_up_down_states(self, status_xml, expected_presence, expected_code):
+        if status_xml is None:
+            xml = NOMINAL_XML.replace('    <status state="up" reason="user-set" reason_ttl="0"/>\n', '')
+            assert "<status" not in xml
+        else:
+            xml = variant(NOMINAL_XML, status=status_xml)
+        cert = certify_tcp_run(make_raw(stdout=xml), make_inv())
+        cov = cert.per_target["10.0.0.1"]
+        assert cov.presence == expected_presence
+        if expected_code is None:
+            assert cov.certified is True
+        else:
+            assert cov.certified is False
+            assert {d.code for d in cov.defects} == {expected_code}
+
+    def test_t44_n04_scope_absent_blocks_coverage(self):
+        cert = certify_tcp_run(make_raw(stdout=NOMINAL_XML),
+                               make_inv(protocol=PortProtocol.TCP, scope=None))
+        assert "SCOPE_UNKNOWN" in global_codes(cert)
+        assert cert.coverage_certified is False
+        cov = cert.per_target["10.0.0.1"]
+        # Présence UP conservée, certification bloquée par le défaut global.
+        assert cov.presence == TargetPresence.UP
+        assert cov.certified is False
+        assert "GLOBAL_DEFECT_PRESENT" in {d.code for d in cov.defects}
+
+    def test_t44_scope_contains_unknown_never_counts_as_member(self):
+        # scope_contains(...) is None n'est jamais compté comme appartenance :
+        # la table n'est vérifiée que si le scope est confirmé ; un port avec
+        # un scope non confirmé ne peut jamais équilibrer la cardinalité.
+        xml = variant(NOMINAL_XML,
+                      scaninfo_line='<scaninfo type="connect" protocol="tcp" numservices="2" services="443"/>')
+        cert = certify_tcp_run(make_raw(stdout=xml),
+                               make_inv(protocol=PortProtocol.TCP, scope=None))
+        assert "SCOPE_UNKNOWN" in global_codes(cert)
+        assert cert.coverage_certified is False
+        assert cert.per_target["10.0.0.1"].certified is False
+
+    @pytest.mark.parametrize("scaninfo_line,code", [
+        ('<scaninfo type="connect" protocol="tcp" numservices="1"/>',
+         "SCOPE_SERVICES_MISSING"),
+        ('<scaninfo type="connect" protocol="tcp" numservices="1" services="not-a-scope"/>',
+         "SCOPE_SERVICES_INVALID"),
+        ('<scaninfo type="connect" protocol="tcp" numservices="1" services="444"/>',
+         "SCOPE_SERVICES_MISMATCH"),
+        ('<scaninfo type="connect" protocol="tcp" numservices="2" services="443"/>',
+         "SCOPE_NUMSERVICES_MISMATCH"),
+    ])
+    def test_t45_n05_services_and_cardinality_checks(self, scaninfo_line, code):
+        xml = variant(NOMINAL_XML, scaninfo_line=scaninfo_line)
+        cert = certify_tcp_run(make_raw(stdout=xml), make_inv())
+        assert code in global_codes(cert)
+        assert cert.coverage_certified is False
+
+    def test_t45_multiple_scaninfo_with_discordant_services(self):
+        xml = variant(
+            NOMINAL_XML,
+            scaninfo_line=('<scaninfo type="connect" protocol="tcp" numservices="1" services="443"/>\n'
+                           '  <scaninfo type="connect" protocol="tcp" numservices="1" services="444"/>'),
+        )
+        cert = certify_tcp_run(make_raw(stdout=xml), make_inv())
+        assert "SCOPE_SERVICES_MISMATCH" in global_codes(cert)
+        assert cert.coverage_certified is False
+
+    def test_t46_n06_partial_run_keeps_all_keys_and_presence(self):
+        cert = certify_tcp_run(
+            make_raw(stdout=NOMINAL_XML, returncode=1),
+            make_inv(targets=("10.0.0.1", "10.0.0.2")))
+        assert set(cert.per_target) == {"10.0.0.1", "10.0.0.2"}
+        first = cert.per_target["10.0.0.1"]
+        assert first.presence == TargetPresence.UP
+        assert first.certified is False
+        second = cert.per_target["10.0.0.2"]
+        assert second.presence == TargetPresence.UNKNOWN
+        assert {d.code for d in second.defects} == {"TARGET_UNKNOWN"}
+        assert cert.coverage_certified is False
+
+    def test_t46_unreadable_xml_yields_unknown_for_every_target(self):
+        cert = certify_tcp_run(make_raw(stdout=""), make_inv(targets=("10.0.0.1", "10.0.0.2")))
+        assert set(cert.per_target) == {"10.0.0.1", "10.0.0.2"}
+        for cov in cert.per_target.values():
+            assert cov.presence == TargetPresence.UNKNOWN
+            assert {d.code for d in cov.defects} == {"TARGET_UNKNOWN"}
+
+    def test_t47_n07_factory_returns_exactly_requested_keys(self):
+        cert = certify_tcp_run(make_raw(stdout=NOMINAL_XML),
+                               make_inv(targets=("10.0.0.1", "10.0.0.2")))
+        assert set(cert.per_target) == {"10.0.0.1", "10.0.0.2"}
+        assert cert.coverage_certified is False  # 10.0.0.2 absente
+
+    @pytest.mark.parametrize("type_value,code", [
+        (None, "SCANINFO_TYPE_MISSING"),
+        ("ack", "SCANINFO_TYPE_UNKNOWN"),
+        ("syn", "SCANINFO_TYPE_MISMATCH"),
+        ("ping", "SCANINFO_TYPE_MISMATCH"),
+    ])
+    def test_t48_n08_scaninfo_type_states_distinguished(self, type_value, code):
+        attrs = ' type="%s"' % type_value if type_value is not None else ""
+        xml = variant(NOMINAL_XML,
+                      scaninfo_line='<scaninfo%s protocol="tcp" numservices="1" services="443"/>' % attrs)
+        cert = certify_tcp_run(make_raw(stdout=xml), make_inv())
+        assert code in global_codes(cert)
+        assert cert.coverage_certified is False
+
+    def test_t49_n09_non_tcp_port_entry_in_tcp_run(self):
+        xml = variant(
+            NOMINAL_XML,
+            port_element=('<port protocol="udp" portid="443">\n'
+                          '          <state state="open" reason="udp-response" reason_ttl="0"/>\n'
+                          '        </port>'),
+        )
+        cert = certify_tcp_run(make_raw(stdout=xml), make_inv())
+        codes = local_codes(cert, "10.0.0.1")
+        assert "PORT_PROTOCOL_MISMATCH" in codes
+        # L'élément non-TCP n'est compté ni ignoré : cardinalité insuffisante.
+        assert "PORT_COUNT_INSUFFICIENT" in codes
+        assert cert.coverage_certified is False
+
+    @pytest.mark.parametrize("portid", [None, "0", "65536", "abc", "44٣"])
+    def test_t49_invalid_port_ids(self, portid):
+        attrs = ' portid="%s"' % portid if portid is not None else ""
+        xml = variant(
+            NOMINAL_XML,
+            port_element='<port protocol="tcp"%s>\n          <state state="closed" reason="conn-refused" reason_ttl="0"/>\n        </port>' % attrs,
+        )
+        cert = certify_tcp_run(make_raw(stdout=xml), make_inv())
+        assert "PORT_ID_INVALID" in local_codes(cert, "10.0.0.1")
+        assert cert.coverage_certified is False
+
+    @pytest.mark.parametrize("extraports,code", [
+        ('<extraports state="closed"/>', "EXTRAPORTS_INVALID"),
+        ('<extraports count="1"/>', "EXTRAPORTS_INVALID"),
+        ('<extraports state="closed" count="many"/>', "EXTRAPORTS_INVALID"),
+        ('<extraports state="" count="1"/>', "EXTRAPORTS_INVALID"),
+    ])
+    def test_t49_invalid_extraports(self, extraports, code):
+        xml = variant(NOMINAL_XML, port_element=extraports)
+        cert = certify_tcp_run(make_raw(stdout=xml), make_inv())
+        assert code in local_codes(cert, "10.0.0.1")
+        assert cert.coverage_certified is False
+
+    def test_t50_n10_substring_only_is_no_contradiction(self):
+        xml = variant(
+            NOMINAL_XML,
+            root_tag='<nmaprun scanner="nmap" version="7.95" xmloutputversion="1.05" args="nmap -p 443 host-sS.example">',
+        )
+        cert = certify_tcp_run(make_raw(stdout=xml), make_inv())
+        assert "ARGS_CONTRADICTION" not in global_codes(cert)
+        assert cert.coverage_certified is True
+
+    def test_t50_n10_syn_invocation_contradicted_by_exact_sT(self):
+        xml = variant(
+            NOMINAL_XML,
+            scaninfo_line='<scaninfo type="syn" protocol="tcp" numservices="1" services="443"/>',
+            root_tag='<nmaprun scanner="nmap" version="7.95" xmloutputversion="1.05" args="nmap -sT -p 443 10.0.0.1">',
+        )
+        cert = certify_tcp_run(make_raw(stdout=xml), make_inv(technique=Technique.TCP_SYN))
+        assert "ARGS_CONTRADICTION" in global_codes(cert)
+        assert cert.coverage_certified is False
+
+    def test_t51_n11_certificate_mapping_cannot_be_mutated(self):
+        cert = certify_tcp_run(make_raw(stdout=NOMINAL_XML), make_inv())
+        assert isinstance(cert.per_target, MappingProxyType)
+        with pytest.raises(TypeError):
+            cert.per_target["10.0.0.9"] = TargetCoverage(TargetPresence.UP, True)
+        assert isinstance(cert.degradation, tuple)
+        with pytest.raises(dataclasses.FrozenInstanceError):
+            cert.degradation = (CertificationDefect("X", None),)
+
+    def test_g1_unicode_digit_numservices_is_not_a_number(self):
+        xml = variant(NOMINAL_XML,
+                      scaninfo_line='<scaninfo type="connect" protocol="tcp" numservices="٤" services="443"/>')
+        cert = certify_tcp_run(make_raw(stdout=xml), make_inv())
+        assert "SCANINFO_NUMSERVICES_INVALID" in global_codes(cert)
+        assert cert.coverage_certified is False
+        assert cert.per_target["10.0.0.1"].certified is False
+
+    def test_g1_parse_int_attr_rejects_non_ascii_and_out_of_bounds(self):
+        import xml.etree.ElementTree as ET
+        good = ET.fromstring('<e a="42" b=" 7 " c="0" d="65536"/>')
+        assert _cert_parse_int_attr(good, "a", minimum=0) == 42
+        assert _cert_parse_int_attr(good, "b", minimum=0) == 7
+        assert _cert_parse_int_attr(good, "c", minimum=0, maximum=10) == 0
+        assert _cert_parse_int_attr(good, "d", minimum=0, maximum=65535) is None
+        bad = ET.fromstring('<e a="٤٢" b="²" c="-5" d="1.5" e=""/>')
+        for attr in ("a", "b", "c", "d", "e", "missing"):
+            assert _cert_parse_int_attr(bad, attr, minimum=0) is None
+        assert _cert_parse_int_attr(good, "c", minimum=1) is None  # borne basse
+
+    @pytest.mark.parametrize("state_xml", [
+        '<state state="closed" reason="conn-refused"/>',
+        '<state state="closed" reason_ttl="0"/>',
+        '<state state="closed" reason="" reason_ttl="0"/>',
+        '<state state="closed" reason="conn-refused" reason_ttl=""/>',
+        '<state state="" reason="conn-refused" reason_ttl="0"/>',
+    ])
+    def test_g2_missing_or_empty_state_attributes_rejected(self, state_xml):
+        xml = variant(NOMINAL_XML, state_line=state_xml)
+        cert = certify_tcp_run(make_raw(stdout=xml), make_inv())
+        assert "PORT_STATE_INCOMPLETE" in local_codes(cert, "10.0.0.1")
+        assert cert.per_target["10.0.0.1"].certified is False
+
+    def test_g2_reason_ttl_zero_stays_valid(self):
+        # NOMINAL_XML porte reason_ttl="0" et certifie : "0" reste valide.
+        cert = certify_tcp_run(make_raw(stdout=NOMINAL_XML), make_inv())
+        assert cert.coverage_certified is True
+
+    def test_g3_cancelled_with_nonzero_returncode_stays_cancelled(self):
+        cert = certify_tcp_run(
+            make_raw(stdout=NOMINAL_XML, returncode=1, cancelled=True), make_inv())
+        assert cert.completeness == Completeness.CANCELLED
+        assert cert.coverage_certified is False
+        assert cert.process_finished is False
+
+    def test_g3_cancelled_without_returncode_does_not_become_unknown(self):
+        cert = certify_tcp_run(
+            make_raw(stdout=NOMINAL_XML, returncode=None, cancelled=True), make_inv())
+        assert cert.completeness == Completeness.CANCELLED
+        assert "RC_UNKNOWN" not in global_codes(cert)
+
+
+# ---------------------------------------------------------------------------
+# Lot 2 — corrections post-review (MINOR-01, MINOR-02)
+# ---------------------------------------------------------------------------
+
+BIG_DIGITS = "9" * 5000  # > limite int() de l'interpréteur (4300 chiffres)
+
+
+class TestCertifyTcpRunHostileIntegers:
+    """MINOR-01 : aucun XML hostile/corrompu à entiers surlongs ne doit
+    provoquer de ValueError inattendu ; le certificat reste dégradé."""
+
+    def test_parse_int_attr_overlong_returns_none_without_raising(self):
+        import xml.etree.ElementTree as ET
+        e = ET.fromstring('<e a="%s" b="%s"/>' % (BIG_DIGITS, "0" * 5000 + "7"))
+        assert _cert_parse_int_attr(e, "a", minimum=0) is None
+        assert _cert_parse_int_attr(e, "b", minimum=0) is None
+        # Bornes connues : la longueur est validée avant conversion.
+        assert _cert_parse_int_attr(ET.fromstring('<e a="65535"/>'), "a", maximum=65535) == 65535
+        assert _cert_parse_int_attr(ET.fromstring('<e a="100000"/>'), "a", maximum=65535) is None
+        assert _cert_parse_int_attr(ET.fromstring('<e a="65536"/>'), "a", maximum=65535) is None
+
+    def test_scope_port_count_overlong_is_zero_without_raising(self):
+        assert _cert_scope_port_count("1-" + BIG_DIGITS) == 0
+        assert _cert_scope_port_count("443") == 1
+        assert _cert_scope_port_count(None) == 0
+
+    def test_numservices_overlong_digits(self):
+        xml = variant(
+            NOMINAL_XML,
+            scaninfo_line='<scaninfo type="connect" protocol="tcp" numservices="%s" services="443"/>' % BIG_DIGITS,
+        )
+        cert = certify_tcp_run(make_raw(stdout=xml), make_inv())
+        assert "SCANINFO_NUMSERVICES_INVALID" in global_codes(cert)
+        assert cert.coverage_certified is False
+        assert cert.per_target["10.0.0.1"].certified is False
+
+    def test_hosts_counters_overlong_digits(self):
+        xml = variant(NOMINAL_XML, hosts='<hosts up="1" down="0" total="%s"/>' % BIG_DIGITS)
+        cert = certify_tcp_run(make_raw(stdout=xml), make_inv())
+        assert "RUNSTATS_HOSTS_INCONSISTENT" in global_codes(cert)
+        assert cert.coverage_certified is False
+
+    def test_extraports_count_overlong_digits(self):
+        xml = variant(NOMINAL_XML, port_element='<extraports state="closed" count="%s"/>' % BIG_DIGITS)
+        cert = certify_tcp_run(make_raw(stdout=xml), make_inv())
+        assert "EXTRAPORTS_INVALID" in local_codes(cert, "10.0.0.1")
+        assert cert.coverage_certified is False
+
+    def test_portid_overlong_digits(self):
+        xml = variant(
+            NOMINAL_XML,
+            port_element='<port protocol="tcp" portid="%s">\n          <state state="closed" reason="r" reason_ttl="0"/>\n        </port>' % BIG_DIGITS,
+        )
+        cert = certify_tcp_run(make_raw(stdout=xml), make_inv())
+        assert "PORT_ID_INVALID" in local_codes(cert, "10.0.0.1")
+        assert cert.coverage_certified is False
+
+    def test_services_overlong_digits(self):
+        xml = variant(
+            NOMINAL_XML,
+            scaninfo_line='<scaninfo type="connect" protocol="tcp" numservices="1" services="1-%s"/>' % BIG_DIGITS,
+        )
+        cert = certify_tcp_run(make_raw(stdout=xml), make_inv())
+        assert "SCOPE_SERVICES_INVALID" in global_codes(cert)
+        assert cert.coverage_certified is False
+
+    def test_overlong_values_keep_valid_runs_working(self):
+        # La valeur valide nominale continue de certifier (T01) même avec la
+        # garde de longueur en place.
+        cert = certify_tcp_run(make_raw(stdout=NOMINAL_XML), make_inv())
+        assert cert.coverage_certified is True
+        assert cert.completeness == Completeness.COMPLETE
+
+
+class TestCertifyTcpRunCoverageGaps:
+    """MINOR-02 : branches insuffisamment couvertes."""
+
+    def test_m02_01_scaninfo_missing(self):
+        xml = NOMINAL_XML.replace(
+            '  <scaninfo type="connect" protocol="tcp" numservices="1" services="443"/>\n', '')
+        assert "<scaninfo" not in xml
+        cert = certify_tcp_run(make_raw(stdout=xml), make_inv())
+        assert "SCANINFO_MISSING" in global_codes(cert)
+        assert cert.process_finished is True
+        assert cert.coverage_certified is False
+        cov = cert.per_target["10.0.0.1"]
+        assert cov.presence == TargetPresence.UP
+        assert cov.certified is False
+        assert "GLOBAL_DEFECT_PRESENT" in {d.code for d in cov.defects}
+        assert cert.completeness == Completeness.INCOMPLETE
+
+    def test_m02_02_target_ambiguous_across_hosts(self):
+        # Adresse 10.0.0.1 présente dans deux éléments <host> distincts.
+        xml = TWO_HOSTS_XML.replace('<address addr="10.0.0.2" addrtype="ipv4"/>',
+                                    '<address addr="10.0.0.1" addrtype="ipv4"/>')
+        cert = certify_tcp_run(make_raw(stdout=xml), make_inv())
+        cov = cert.per_target["10.0.0.1"]
+        assert cov.presence == TargetPresence.AMBIGUOUS
+        assert cov.certified is False
+        assert {d.code for d in cov.defects} == {"TARGET_AMBIGUOUS"}
+        assert cert.coverage_certified is False
+        assert cert.completeness == Completeness.INCOMPLETE
+
+    def test_m02_03_target_ambiguous_within_single_host(self):
+        xml = variant(
+            NOMINAL_XML,
+            address=('<address addr="10.0.0.1" addrtype="ipv4"/>\n'
+                     '    <address addr="10.0.0.1" addrtype="ipv4"/>'),
+        )
+        cert = certify_tcp_run(make_raw(stdout=xml), make_inv())
+        cov = cert.per_target["10.0.0.1"]
+        assert cov.presence == TargetPresence.AMBIGUOUS
+        assert cov.certified is False
+        assert {d.code for d in cov.defects} == {"TARGET_AMBIGUOUS"}
+        assert cert.coverage_certified is False
+
+    def test_m02_04_target_timedout(self):
+        xml = NOMINAL_XML.replace(
+            '<host>\n    <status state="up"',
+            '<host timedout="true">\n    <status state="up"')
+        cert = certify_tcp_run(make_raw(stdout=xml), make_inv())
+        cov = cert.per_target["10.0.0.1"]
+        assert cov.presence == TargetPresence.UP
+        assert "TARGET_TIMEDOUT" in {d.code for d in cov.defects}
+        assert cov.certified is False
+        assert cert.coverage_certified is False
+        assert cert.completeness == Completeness.INCOMPLETE
+
+    def test_m02_05_up_host_without_ports_element(self):
+        xml = NOMINAL_XML.replace('    <ports>\n      <port protocol="tcp" portid="443">\n        <state state="closed" reason="conn-refused" reason_ttl="0"/>\n      </port>\n    </ports>\n', '')
+        assert "<ports>" not in xml
+        cert = certify_tcp_run(make_raw(stdout=xml), make_inv())
+        cov = cert.per_target["10.0.0.1"]
+        assert cov.presence == TargetPresence.UP
+        assert "PORT_COUNT_INSUFFICIENT" in {d.code for d in cov.defects}
+        assert cov.certified is False
+        assert cert.coverage_certified is False
+
+    def test_m02_06_args_with_valid_quotes(self):
+        xml = variant(
+            NOMINAL_XML,
+            root_tag='<nmaprun scanner="nmap" version="7.95" xmloutputversion="1.05" args="nmap -p &quot;443&quot; 10.0.0.1">',
+        )
+        cert = certify_tcp_run(make_raw(stdout=xml), make_inv())
+        assert "ARGS_CONTRADICTION" not in global_codes(cert)
+        assert cert.coverage_certified is True
+
+    def test_m02_07_args_with_malformed_quotes(self):
+        xml = variant(
+            NOMINAL_XML,
+            root_tag='<nmaprun scanner="nmap" version="7.95" xmloutputversion="1.05" args="nmap -p &quot;443 10.0.0.1">',
+        )
+        # Tokenisation impossible : aucun défaut déduit, aucune exception.
+        cert = certify_tcp_run(make_raw(stdout=xml), make_inv())
+        assert "ARGS_CONTRADICTION" not in global_codes(cert)
+        assert cert.coverage_certified is True
+        assert cert.per_target["10.0.0.1"].certified is True
+
+
+# ---------------------------------------------------------------------------
+# Lot 2 — correction finale : garde active même limite Python désactivée
+# (sys.get_int_max_str_digits() == 0)
+# ---------------------------------------------------------------------------
+
+
+class TestCertifyTcpRunIntLimitDisabled:
+    """Régression réelle : interpréteur relancé avec -X int_max_str_digits=0."""
+
+    REGRESSION_SCRIPT = (
+        "import sys\n"
+        "assert sys.get_int_max_str_digits() == 0, 'interpreter limit must be disabled'\n"
+        "from core.process_control import RawNmapResult\n"
+        "from core.scan_context import (\n"
+        "    Completeness, InvocationEvidence, PortProtocol, Technique,\n"
+        "    certify_tcp_run,\n"
+        ")\n"
+        "XML = '<nmaprun scanner=\"nmap\" version=\"7.95\" xmloutputversion=\"1.05\">'\n"
+        "XML += '<scaninfo type=\"connect\" protocol=\"tcp\" numservices=\"1\" services=\"443\"/>'\n"
+        "XML += '<host><status state=\"up\" reason=\"user-set\" reason_ttl=\"0\"/>'\n"
+        "XML += '<address addr=\"10.0.0.1\" addrtype=\"ipv4\"/><ports>'\n"
+        "XML += '<port protocol=\"tcp\" portid=\"443\"><state state=\"closed\" reason=\"conn-refused\" reason_ttl=\"0\"/></port>'\n"
+        "XML += '</ports></host>'\n"
+        "XML += '<runstats><finished time=\"1748476800\" elapsed=\"0.01\" exit=\"success\"/>'\n"
+        "XML += '<hosts up=\"1\" down=\"0\" total=\"1\"/></runstats></nmaprun>'\n"
+        "inv = InvocationEvidence(\n"
+        "    technique=Technique.TCP_CONNECT, protocol=PortProtocol.TCP,\n"
+        "    requested_scope='443', requested_targets=('10.0.0.1',),\n"
+        ")\n"
+        "def raw(s):\n"
+        "    return RawNmapResult(\n"
+        "        argv_redacted=('nmap',), returncode=0, stdout=s, stderr_redacted='',\n"
+        "        timed_out=False, cancelled=False, launch_error=None, duration=0.1,\n"
+        "    )\n"
+        "# XML nominal : toujours certifiable malgré la limite désactivée\n"
+        "cert = certify_tcp_run(raw(XML), inv)\n"
+        "assert cert.coverage_certified is True, cert\n"
+        "assert cert.completeness == Completeness.COMPLETE\n"
+        "assert cert.per_target['10.0.0.1'].certified is True\n"
+        "# Entier surlong : toujours rejeté, sans exception inattendue\n"
+        "big = '9' * 5000\n"
+        "cert2 = certify_tcp_run(raw(XML.replace('numservices=\"1\"', 'numservices=\"%s\"' % big)), inv)\n"
+        "assert cert2.coverage_certified is False\n"
+        "assert 'SCANINFO_NUMSERVICES_INVALID' in {d.code for d in cert2.degradation}, cert2.degradation\n"
+        "print('REGRESSION_OK')\n"
+    )
+
+    def test_int_max_str_digits_disabled_regression(self):
+        if sys.version_info < (3, 11):
+            pytest.skip("-X int_max_str_digits requires Python 3.11+")
+        repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        proc = subprocess.run(
+            [sys.executable, "-X", "int_max_str_digits=0", "-c", self.REGRESSION_SCRIPT],
+            capture_output=True, text=True, cwd=repo_root, timeout=120,
+        )
+        assert proc.returncode == 0, proc.stdout + proc.stderr
+        assert "REGRESSION_OK" in proc.stdout

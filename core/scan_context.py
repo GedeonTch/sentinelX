@@ -15,11 +15,16 @@ Rules enforced here:
 
 from __future__ import annotations
 
+import shlex
+import sys
+import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from datetime import datetime
 from enum import Enum
 from types import MappingProxyType
 from typing import Mapping, Optional, Tuple, Union
+
+from core.process_control import RawNmapResult
 
 
 # ---------------------------------------------------------------------------
@@ -150,6 +155,14 @@ class Dominance(str, Enum):
 
 MIN_PORT = 1
 MAX_PORT = 65535
+
+# Upper bound on the length of a decimal string before int() conversion, so a
+# hostile/corrupted XML attribute can never trigger the interpreter's
+# integer-string conversion limit (ValueError) inside the certifier.
+# sys.get_int_max_str_digits() returns 0 when the limit is disabled
+# (PYTHONINTMAXSTRDIGITS=0 / -X int_max_str_digits=0): the guard must still
+# reject overlong digit strings, so the documented default (4300) is used.
+_CERT_INT_STR_LIMIT = sys.get_int_max_str_digits() or 4300
 
 _MUTABLE_TYPES = (list, dict, set, bytearray)
 
@@ -449,6 +462,153 @@ class SentinelCycleContext(ScanContextBase):
 
 
 # ---------------------------------------------------------------------------
+# Invocation evidence and run certificate (TOOL-01 L3 lot 2)
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class InvocationEvidence:
+    """Immutable projection of what was actually passed to nmap at call time.
+
+    Built by the adapter BEFORE execution, transported with the RawNmapResult
+    of THAT call only. Never reconstructed from profile, args XML or any
+    indirect source. nmaprun/@args may corroborate, never replace.
+    """
+
+    technique: Technique
+    protocol: Optional[PortProtocol]
+    requested_scope: Optional[str]
+    requested_targets: Tuple[str, ...]
+
+    def __post_init__(self) -> None:
+        _require_enum(self.technique, Technique, "technique")
+        if self.technique == Technique.UNKNOWN:
+            raise ValueError(
+                "InvocationEvidence.technique must be known at construction; UNKNOWN is forbidden"
+            )
+        if self.protocol is not None:
+            _require_enum(self.protocol, PortProtocol, "protocol")
+        # Protocol/technique consistency mirrors context invariants I1–I3
+        if self.technique in (Technique.TCP_CONNECT, Technique.TCP_SYN):
+            if self.protocol != PortProtocol.TCP:
+                raise ValueError("I1-mirror: TCP technique requires protocol == TCP")
+        elif self.technique == Technique.UDP:
+            if self.protocol != PortProtocol.UDP:
+                raise ValueError("I2-mirror: UDP technique requires protocol == UDP")
+        elif self.technique in (Technique.OS, Technique.DISCOVERY):
+            if self.protocol is not None:
+                raise ValueError("I3-mirror: OS/DISCOVERY technique requires protocol is None")
+        # scope
+        object.__setattr__(
+            self, "requested_scope",
+            _canonical_scope_or_none(self.requested_scope, "requested_scope"),
+        )
+        if self.protocol is None and self.requested_scope is not None:
+            raise ValueError("requested_scope must be None when protocol is None")
+        # targets: reject a bare string, then make a defensive tuple copy
+        if isinstance(self.requested_targets, (str, bytes)) or not hasattr(
+            self.requested_targets, "__iter__"
+        ):
+            raise TypeError("requested_targets: expected an iterable of target strings")
+        raw_targets = tuple(self.requested_targets)
+        for i, t in enumerate(raw_targets):
+            _require_str(t, f"requested_targets[{i}]")
+        if not raw_targets:
+            raise ValueError("requested_targets must not be empty")
+        # The caller supplies the canonical address strings; this pure type
+        # neither resolves names nor performs network-based canonicalization.
+        object.__setattr__(self, "requested_targets", raw_targets)
+
+
+@dataclass(frozen=True, slots=True)
+class RunCertificate:
+    """Immutable result of certify_tcp_run().
+
+    process_finished: rc==0, parsable XML, single runstats/finished success.
+    coverage_certified: ALL global + per-target criteria satisfied.
+
+    per_target maps each requested canonical target to its TargetCoverage.
+    It is populated regardless of process_finished: even a failed run may
+    have partial per-target presence if the XML was parseable.
+
+    degradation: deduplicated, sorted by (code, target or '').
+    target=None means a global defect; global defect => no target certified.
+    """
+
+    process_finished: bool
+    coverage_certified: bool
+    per_target: Mapping[str, TargetCoverage]   # MappingProxyType after init
+    degradation: Tuple[CertificationDefect, ...]
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.process_finished, bool):
+            raise TypeError(
+                f"process_finished: expected bool, got {type(self.process_finished).__name__}"
+            )
+        if not isinstance(self.coverage_certified, bool):
+            raise TypeError(
+                f"coverage_certified: expected bool, got {type(self.coverage_certified).__name__}"
+            )
+        if self.coverage_certified and not self.process_finished:
+            raise ValueError("coverage_certified requires process_finished")
+        # per_target: defensive copy -> MappingProxyType
+        if not isinstance(self.per_target, Mapping):
+            raise TypeError(
+                f"per_target: expected Mapping, got {type(self.per_target).__name__}"
+            )
+        frozen = {}
+        for key, value in self.per_target.items():
+            _require_str(key, "per_target key")
+            if not isinstance(value, TargetCoverage):
+                raise TypeError(
+                    f"per_target[{key!r}]: expected TargetCoverage, "
+                    f"got {type(value).__name__}"
+                )
+            frozen[key] = value
+        object.__setattr__(self, "per_target", MappingProxyType(dict(frozen)))
+        # degradation: validate, defensive copy, deduplicate and sort
+        validated_degradation = _tuple_of(
+            self.degradation, "degradation", _require_defect
+        )
+        object.__setattr__(
+            self, "degradation", _cert_sort_defects(list(validated_degradation))
+        )
+        # Consistency invariants
+        if self.coverage_certified:
+            if not self.per_target:
+                raise ValueError(
+                    "coverage_certified=True requires at least one per_target entry"
+                )
+            for t, cov in self.per_target.items():
+                if not cov.certified:
+                    raise ValueError(
+                        f"coverage_certified=True but per_target[{t!r}].certified=False"
+                    )
+            if self.degradation:
+                raise ValueError(
+                    "coverage_certified=True must not carry degradation defects"
+                )
+
+    @property
+    def completeness(self) -> Completeness:
+        """Derived Completeness enum for ScanContextBase.completeness."""
+        if self.coverage_certified:
+            return Completeness.COMPLETE
+        codes = {d.code for d in self.degradation}
+        if "LAUNCH_ERROR" in codes:
+            return Completeness.FAILED
+        if "TIMEOUT" in codes:
+            return Completeness.TIMEOUT
+        if "CANCELLED" in codes:
+            return Completeness.CANCELLED
+        if "RC_NONZERO" in codes:
+            return Completeness.FAILED
+        if "RC_UNKNOWN" in codes or "RUNSTATS_EXIT_MISSING" in codes:
+            return Completeness.UNKNOWN
+        return Completeness.INCOMPLETE
+
+
+# ---------------------------------------------------------------------------
 # Certification of one target inside a run
 # ---------------------------------------------------------------------------
 
@@ -604,3 +764,443 @@ def origin_matches_context(origin: ObservationOrigin, context: ScanContextBase) 
     if isinstance(origin.subject, PortSubject) and origin.subject.protocol != context.protocol:
         return False
     return True
+
+
+# ---------------------------------------------------------------------------
+# TCP run certification — pure, no I/O, no process, no global state
+# ---------------------------------------------------------------------------
+
+
+def _cert_parse_int_attr(
+    elem: "ET.Element", attr: str, minimum: int = 0,
+    maximum: Optional[int] = None,
+) -> Optional[int]:
+    """Parse an integer XML attribute; return None if absent, non-ASCII,
+    non-digit or out of bounds."""
+    raw = elem.get(attr)
+    if raw is None:
+        return None
+    raw = raw.strip()
+    if not raw.isascii() or not raw.isdigit():
+        return None
+    # Length validation BEFORE conversion: a digit string longer than the
+    # interpreter limit can never be converted; with a known upper bound, a
+    # longer (stripped) digit string is necessarily out of bounds.
+    if len(raw) > _CERT_INT_STR_LIMIT:
+        return None
+    if maximum is not None:
+        digits = raw.lstrip("0") or "0"
+        if len(digits) > len(str(maximum)):
+            return None
+    try:
+        value = int(raw)
+    except ValueError:
+        return None
+    if value < minimum:
+        return None
+    if maximum is not None and value > maximum:
+        return None
+    return value
+
+
+def _cert_sort_defects(
+    defects: list,
+) -> Tuple[CertificationDefect, ...]:
+    """Deduplicate by (code, target or '') and sort deterministically."""
+    seen: dict = {}
+    for d in defects:
+        key = (d.code, d.target or "")
+        if key not in seen:
+            seen[key] = d
+    return tuple(seen[k] for k in sorted(seen.keys()))
+
+
+def _cert_scope_port_count(scope: Optional[str]) -> int:
+    """Number of ports in a canonical scope string; 0 if invalid/absent.
+
+    _parse_canonical_scope() (lot 1) is left untouched; a hostile scope with
+    overlong numeric tokens raises ValueError there and is contained here."""
+    try:
+        intervals = _parse_canonical_scope(scope)
+    except ValueError:
+        return 0
+    if intervals is None:
+        return 0
+    return sum(hi - lo + 1 for lo, hi in intervals)
+
+
+def _cert_tokenize_nmap_args(args: str) -> Tuple[str, ...]:
+    """Tokenize Nmap's quoted @args conservatively; never search substrings."""
+    try:
+        return tuple(shlex.split(args, posix=True))
+    except ValueError:
+        return ()
+
+
+def _cert_unknown_per_target(
+    invocation: InvocationEvidence, defects: list,
+) -> dict:
+    """Return UNKNOWN entries when no interpretable nmaprun tree is available."""
+    result = {}
+    for target in invocation.requested_targets:
+        defect = CertificationDefect("TARGET_UNKNOWN", target)
+        result[target] = TargetCoverage(TargetPresence.UNKNOWN, False, (defect,))
+        defects.append(defect)
+    return result
+
+
+def _cert_per_target_from_xml(
+    root: "ET.Element",
+    invocation: InvocationEvidence,
+    defects: list,
+    numservices: Optional[int] = None,
+    global_defect_codes: Optional[set] = None,
+    inventory_interpretable: bool = False,
+    scope_confirmed: bool = False,
+) -> dict:
+    """Preserve per-target presence; certify only explicit UP plus valid coverage."""
+    global_defect_codes = global_defect_codes or set()
+    per_target: dict = {}
+
+    for target in invocation.requested_targets:
+        matches = [
+            (h, a) for h in root.findall("host") for a in h.findall("address")
+            if a.get("addr") == target
+        ]
+        if not matches:
+            code = "TARGET_ABSENT" if inventory_interpretable else "TARGET_UNKNOWN"
+            presence = TargetPresence.ABSENT if inventory_interpretable else TargetPresence.UNKNOWN
+            defect = CertificationDefect(code, target)
+            defects.append(defect)
+            per_target[target] = TargetCoverage(presence, False, (defect,))
+            continue
+
+        if len(matches) > 1:
+            defect = CertificationDefect("TARGET_AMBIGUOUS", target)
+            defects.append(defect)
+            per_target[target] = TargetCoverage(
+                TargetPresence.AMBIGUOUS, False, (defect,)
+            )
+            continue
+
+        host_elem = matches[0][0]
+        status = host_elem.find("status")
+        state = status.get("state") if status is not None else None
+
+        if state == "down":
+            local_defects = [CertificationDefect("TARGET_DOWN", target)]
+            presence = TargetPresence.DOWN
+        elif state == "up":
+            local_defects = []
+            presence = TargetPresence.UP
+        else:
+            local_defects = [CertificationDefect("TARGET_STATE_UNKNOWN", target)]
+            presence = TargetPresence.UNKNOWN
+
+        if presence == TargetPresence.UP:
+            if host_elem.get("timedout") == "true":
+                local_defects.append(CertificationDefect("TARGET_TIMEDOUT", target))
+            if global_defect_codes:
+                local_defects.append(CertificationDefect("GLOBAL_DEFECT_PRESENT", target))
+            # Run the local checks even when a global defect exists so established
+            # local defects are retained. A global defect still prevents certification.
+            if numservices is not None and scope_confirmed:
+                local_defects.extend(
+                    _cert_check_port_table(host_elem, invocation, numservices, target)
+                )
+            # Sinon la table n'est pas vérifiable : la cause est déjà un défaut
+            # global (SCANINFO_NUMSERVICES_INVALID / SCOPE_UNKNOWN) et
+            # GLOBAL_DEFECT_PRESENT a déjà été ajouté. Une cause globale ne doit
+            # pas être déguisée en défaut local.
+
+        defects.extend(local_defects)
+        certified = presence == TargetPresence.UP and not local_defects
+        per_target[target] = TargetCoverage(
+            presence=presence, certified=certified, defects=tuple(local_defects)
+        )
+
+    return per_target
+
+
+def _cert_check_port_table(
+    host_elem: "ET.Element",
+    invocation: InvocationEvidence,
+    numservices: int,
+    target: str,
+) -> list:
+    local: list = []
+    ports_elem = host_elem.find("ports")
+    n_explicit = 0
+    n_extra = 0
+    seen_portids: set = set()
+
+    if ports_elem is not None:
+        for port in ports_elem.findall("port"):
+            if port.get("protocol") != "tcp":
+                local.append(CertificationDefect("PORT_PROTOCOL_MISMATCH", target))
+                continue
+            portid_raw = port.get("portid")
+            if (portid_raw is None or not portid_raw.isascii()
+                    or not portid_raw.isdigit()):
+                local.append(CertificationDefect("PORT_ID_INVALID", target))
+                continue
+            if len(portid_raw) > _CERT_INT_STR_LIMIT:
+                local.append(CertificationDefect("PORT_ID_INVALID", target))
+                continue
+            try:
+                portid = int(portid_raw)
+            except ValueError:
+                local.append(CertificationDefect("PORT_ID_INVALID", target))
+                continue
+            if not is_valid_port(portid):
+                local.append(CertificationDefect("PORT_ID_INVALID", target))
+                continue
+
+            in_scope = scope_contains(invocation.requested_scope, portid)
+            if in_scope is False:
+                local.append(CertificationDefect("PORT_OUT_OF_SCOPE", target))
+                continue
+            if in_scope is None:
+                local.append(CertificationDefect("PORT_SCOPE_UNKNOWN", target))
+                continue
+            if portid in seen_portids:
+                local.append(CertificationDefect("PORT_DUPLICATED", target))
+                continue
+            seen_portids.add(portid)
+            n_explicit += 1
+
+            state_elem = port.find("state")
+            if state_elem is None or any(
+                not state_elem.get(attr) for attr in ("state", "reason", "reason_ttl")
+            ):
+                local.append(CertificationDefect("PORT_STATE_INCOMPLETE", target))
+
+        for ep in ports_elem.findall("extraports"):
+            count = _cert_parse_int_attr(ep, "count", minimum=0)
+            state = ep.get("state")
+            if count is None or not state:
+                local.append(CertificationDefect("EXTRAPORTS_INVALID", target))
+            else:
+                n_extra += count
+
+    total = n_explicit + n_extra
+    if total > numservices:
+        local.append(CertificationDefect("PORT_COUNT_EXCESSIVE", target))
+    elif total < numservices:
+        local.append(CertificationDefect("PORT_COUNT_INSUFFICIENT", target))
+
+    # A malformed entry cannot be ignored while a different entry happens to
+    # balance the counts. The table only certifies if every encountered entry
+    # was individually valid and the exact count matches.
+    return local
+
+
+def certify_tcp_run(
+    raw: RawNmapResult,
+    invocation: InvocationEvidence,
+) -> RunCertificate:
+    """Certify one TCP nmap run. Pure and idempotent; never raises on
+    degraded input — every degraded case yields a RunCertificate with
+    coverage_certified=False. Raises TypeError on wrong argument types and
+    ValueError when the invocation technique is not a TCP technique."""
+    # --- Préconditions de type ---
+    if not isinstance(raw, RawNmapResult):
+        raise TypeError(f"raw: expected RawNmapResult, got {type(raw).__name__}")
+    if not isinstance(invocation, InvocationEvidence):
+        raise TypeError(f"invocation: expected InvocationEvidence, got {type(invocation).__name__}")
+    if invocation.technique not in (Technique.TCP_CONNECT, Technique.TCP_SYN):
+        raise ValueError(
+            f"certify_tcp_run supports only TCP techniques, got {invocation.technique}"
+        )
+
+    # Règle de contrôle — aucun retour anticipé avant collecte des faits.
+    # --- Étape 1 — défauts de processus, sans retour immédiat ---
+    defects: list = []
+    process_status_valid = True
+
+    if raw.cancelled:
+        defects.append(CertificationDefect("CANCELLED", None))
+        process_status_valid = False
+    if raw.launch_error is not None:
+        defects.append(CertificationDefect("LAUNCH_ERROR", None))
+        process_status_valid = False
+    if raw.timed_out:
+        defects.append(CertificationDefect("TIMEOUT", None))
+        process_status_valid = False
+    if raw.returncode is None:
+        process_status_valid = False
+        # Ajouter RC_UNKNOWN seulement si aucune cause de processus plus précise
+        # (timeout, annulation ou échec de lancement) n'est déjà connue.
+        if not (raw.cancelled or raw.launch_error is not None or raw.timed_out):
+            defects.append(CertificationDefect("RC_UNKNOWN", None))
+    elif raw.returncode != 0:
+        defects.append(CertificationDefect("RC_NONZERO", None))
+        process_status_valid = False
+
+    # --- Étape 2 — parsing XML, présence de l'arbre et process_finished ---
+    root = None
+    try:
+        root = ET.fromstring(raw.stdout or "")
+    except ET.ParseError:
+        defects.append(CertificationDefect("XML_UNPARSEABLE", None))
+
+    if root is not None and root.tag != "nmaprun":
+        defects.append(CertificationDefect("XML_UNPARSEABLE", None))
+        root = None
+
+    finished_ok = False
+    if root is not None:
+        finished_elems = root.findall("runstats/finished")
+        if len(finished_elems) != 1:
+            defects.append(CertificationDefect("RUNSTATS_MISSING", None))
+        else:
+            exit_value = finished_elems[0].get("exit")
+            if exit_value is None:
+                defects.append(CertificationDefect("RUNSTATS_EXIT_MISSING", None))
+            elif exit_value != "success":
+                defects.append(CertificationDefect("RUNSTATS_NOT_SUCCESS", None))
+            else:
+                finished_ok = True
+
+    process_finished = root is not None and process_status_valid and finished_ok
+
+    # --- Étape 3 — éléments globaux XML ---
+    hosts_counts_valid = False
+    if root is not None:
+        for attr in ("scanner", "version", "xmloutputversion"):
+            if not root.get(attr):
+                defects.append(CertificationDefect("XML_MISSING_ROOT_ATTRS", None))
+                break
+
+        hosts_elem = root.find("runstats/hosts")
+        if hosts_elem is None:
+            defects.append(CertificationDefect("RUNSTATS_HOSTS_MISSING", None))
+        else:
+            total = _cert_parse_int_attr(hosts_elem, "total", minimum=0)
+            up = _cert_parse_int_attr(hosts_elem, "up", minimum=0)
+            down = _cert_parse_int_attr(hosts_elem, "down", minimum=0)
+            hosts_counts_valid = (
+                total is not None and up is not None and down is not None
+                and total == up + down
+            )
+            if not hosts_counts_valid:
+                defects.append(CertificationDefect("RUNSTATS_HOSTS_INCONSISTENT", None))
+
+    # --- Étape 4 — scaninfo TCP, technique et scope ---
+    scaninfo_tcp = (
+        [e for e in root.findall("scaninfo") if e.get("protocol") == "tcp"]
+        if root is not None else []
+    )
+    numservices: Optional[int] = None
+    technique_confirmed = False
+
+    # --- scope demandé : évalué indépendamment de la présence de scaninfo ---
+    scope = invocation.requested_scope
+    scope_count = _cert_scope_port_count(scope)
+    scope_confirmed = scope is not None and scope_count > 0
+    if not scope_confirmed:
+        defects.append(CertificationDefect("SCOPE_UNKNOWN", None))
+
+    if not scaninfo_tcp:
+        defects.append(CertificationDefect("SCANINFO_MISSING", None))
+    else:
+        ns_values = set()
+        numservices_parse_failed = False
+        for e in scaninfo_tcp:
+            ns = _cert_parse_int_attr(e, "numservices", minimum=1, maximum=MAX_PORT)
+            if ns is None:
+                numservices_parse_failed = True
+                defects.append(CertificationDefect("SCANINFO_NUMSERVICES_INVALID", None))
+            else:
+                ns_values.add(ns)
+        if len(ns_values) > 1:
+            defects.append(CertificationDefect("SCANINFO_NUMSERVICES_CONFLICT", None))
+        elif len(ns_values) == 1 and not numservices_parse_failed:
+            numservices = next(iter(ns_values))
+        # La cardinalité du scope et l'égalité de @services sont deux
+        # conditions distinctes et cumulatives.
+        if numservices is not None and scope_confirmed and numservices != scope_count:
+            defects.append(CertificationDefect("SCOPE_NUMSERVICES_MISMATCH", None))
+
+        expected_type = "connect" if invocation.technique == Technique.TCP_CONNECT else "syn"
+        type_values = [e.get("type") for e in scaninfo_tcp]
+        if any(value is None for value in type_values):
+            defects.append(CertificationDefect("SCANINFO_TYPE_MISSING", None))
+        known_types = {"connect", "syn", "ping"}
+        if any(value is not None and value not in known_types for value in type_values):
+            defects.append(CertificationDefect("SCANINFO_TYPE_UNKNOWN", None))
+        if any(
+            value is not None and value in known_types and value != expected_type
+            for value in type_values
+        ):
+            defects.append(CertificationDefect("SCANINFO_TYPE_MISMATCH", None))
+        if all(value == expected_type for value in type_values):
+            technique_confirmed = True
+
+        for e in scaninfo_tcp:
+            services_raw = e.get("services")
+            services_sig = None
+            if services_raw is not None:
+                try:
+                    services_sig = normalize_ports(services_raw)
+                except ValueError:
+                    # Hostile/corrupted @services with overlong numeric tokens:
+                    # contained here, reported as SCOPE_SERVICES_INVALID below.
+                    services_sig = None
+            if services_raw is None:
+                defects.append(CertificationDefect("SCOPE_SERVICES_MISSING", None))
+            elif services_sig is None:
+                defects.append(CertificationDefect("SCOPE_SERVICES_INVALID", None))
+            elif scope_confirmed and services_sig != scope:
+                defects.append(CertificationDefect("SCOPE_SERVICES_MISMATCH", None))
+            # Scope non confirmé : l'égalité n'est pas jugeable; le défaut
+            # global SCOPE_UNKNOWN porte déjà la cause.
+
+    # --- Étape 5 — corroboration prudente de nmaprun/@args ---
+    args_str = root.get("args", "") if root is not None else ""
+    if args_str:
+        args_tokens = _cert_tokenize_nmap_args(args_str)
+        if (invocation.technique == Technique.TCP_CONNECT and "-sS" in args_tokens):
+            defects.append(CertificationDefect("ARGS_CONTRADICTION", None))
+        elif (invocation.technique == Technique.TCP_SYN and "-sT" in args_tokens):
+            defects.append(CertificationDefect("ARGS_CONTRADICTION", None))
+
+    # --- Étape 6 — présence par cible et refus de certification sur défaut global ---
+    has_global_defect = any(d.target is None for d in defects)
+    inventory_interpretable = (
+        process_finished and hosts_counts_valid and not has_global_defect
+    )
+
+    if root is None:
+        per_target = _cert_unknown_per_target(invocation, defects)
+    else:
+        global_defect_codes = {d.code for d in defects if d.target is None}
+        per_target = _cert_per_target_from_xml(
+            root, invocation, defects, numservices=numservices,
+            global_defect_codes=global_defect_codes,
+            inventory_interpretable=inventory_interpretable,
+            scope_confirmed=scope_confirmed,
+        )
+
+    # La fonction seule connaît le jeu exact des cibles attendues.
+    targets_expected = set(invocation.requested_targets)
+    if set(per_target) != targets_expected:
+        raise AssertionError("internal error: per_target keys differ from requested_targets")
+
+    coverage_certified = (
+        process_finished
+        and not has_global_defect
+        and technique_confirmed
+        and scope_confirmed
+        and numservices is not None
+        and bool(targets_expected)
+        and len(per_target) == len(targets_expected)
+        and all(per_target[t].certified for t in invocation.requested_targets)
+    )
+
+    return RunCertificate(
+        process_finished=process_finished,
+        coverage_certified=coverage_certified,
+        per_target=per_target,
+        degradation=_cert_sort_defects(defects),
+    )

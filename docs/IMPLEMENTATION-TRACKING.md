@@ -58,10 +58,12 @@ Branche   : a4-arena — HEAD 8a58c1f (vérifié 2026-12-04)
 Tests     : D5-B : 150 passed ; présentation 47 passed ; lifecycle : flakiness préexistante
             WL-CLI : 2443 passed ; D1 : 2462 passed
             L2 : 52 tests ciblés passed ; L3 lot 1 : 125 tests ciblés passed
+            L3 lot 2 : 257 tests ciblés passed (normal + PYTHONINTMAXSTRDIGITS=0)
 Workspace : modifications préexistantes non commitées (gouvernance documentaire, voir git status)
 TOOL-01   : L0 43fea29 · L1 095f023 · L2 f0baff3 · L3 lot 1 db3c25a (ratifié 2026-12-04)
-            L3 lots 2+ non autorisés (certification TCP, comparabilité, adaptateurs, VERIFY)
-            décisions R2.2/C26-C28 en attente
+            L3 lot 2 accepté par le propriétaire le 2026-12-05 (verdict Antigravity : PASS)
+            Restent : L3 lots 3+ (comparabilité, adaptateurs, VERIFY), L4-L7
+            décisions R2.2/C26-C28 en attente ; réserve DTD NON PROUVÉ maintenue
 D1        : accepté par le propriétaire le 2026-11-26 (audit Arena 5 : PASS) ; commit 163a73c
 SENTINEL-WL-CLI : accepté avec réserves (Arena 5 : PASS WITH RESERVATIONS)
             réserve mineure : `return True` inatteignable dans `remove_mac()`
@@ -75,10 +77,11 @@ Nettoyage : .vscode/settings.json supprimé dans 6af1f72 (poussé)
 Ticket        : TOOL-01 — L3
 Branche       : a4-arena — HEAD 8a58c1f (vérifié 2026-12-04)
 Lots          : L0 43fea29 · L1 095f023 · L2 f0baff3 · L3 lot 1 db3c25a (ratifié 2026-12-04)
+                L3 lot 2 accepté par le propriétaire le 2026-12-05 (verdict Antigravity : PASS)
 En cours      : aucun lot actif autorisé
 Acceptation   : aucune acceptation globale de TOOL-01 à ce jour
 Tests généraux: différés — exécution unique après achèvement de tous les lots
-Dernière vérification : 2026-12-04 — Kiro — faits Git uniquement
+Dernière vérification : 2026-12-05 — Antigravity — contre-revue LOT 2 (PASS)
 ```
 
 **TOOL-01 — L3 lot 1**
@@ -90,6 +93,26 @@ commité     : db3c25a — branche a4-arena (vérifié : git log --oneline -12)
 ratifié     : 2026-12-04 — propriétaire. Ratification postérieure à la réalisation ;
               aucune autorisation préalable n'est documentée et aucune n'est reconstituée
 accepté     : NON — la ratification du lot 1 ne vaut pas acceptation de TOOL-01
+note        : tests généraux de TOOL-01 différés à l'achèvement de tous les lots
+```
+
+**TOOL-01 — L3 lot 2**
+```
+périmètre   : core/scan_context.py, tests/test_scan_context.py
+              (mêmes fichiers que le lot 1, extension ciblée)
+livré       : InvocationEvidence, RunCertificate, certify_tcp_run()
+              garde _CERT_INT_STR_LIMIT = sys.get_int_max_str_digits() or 4300
+              (désactivation de la limite Python gérée correctement)
+implémenté  : oui
+tests       : 257 passed (normal) — 257 passed (PYTHONINTMAXSTRDIGITS=0)
+              test de régression : véritable sous-processus -X int_max_str_digits=0
+              couverture : désactivation limite, XML nominal, numservices 5000 chiffres,
+              absence d'exception inattendue
+contre-revue: Antigravity — 2026-12-05 — verdict : PASS
+accepté     : OUI — par le propriétaire le 2026-12-05
+réserve     : DTD — NON PROUVÉ, acceptée et maintenue (ne bloque pas la clôture)
+SHA-256     : core/scan_context.py      a78b3fec83de2f7cb0806930ac622555152dcb53b884a8e024366d44180b7588
+              tests/test_scan_context.py aea80423b9f36291b144a141569ace556a277b455a80a658273ae34ea8f41d48
 note        : tests généraux de TOOL-01 différés à l'achèvement de tous les lots
 ```
 
@@ -332,7 +355,7 @@ Prochain arrêt : validation propriétaire du mandat L3 complet (R2.2 + six déc
 | D5 | Preuve de fermeture dans `events.details` (D5-B) | P3 | **Implémenté, accepté avec réserves explicites (Arena : PASS WITH RESERVATIONS) ; commit `3d17dd7` (non poussé)** ; preuve `{observed, consecutive, scan, run}` sur fermeture `CLOSED` explicite uniquement, legacy et autres types sans preuve ; aucun schéma, aucune réécriture ; tests ciblés 150 passed + 47 présentation ; **réserves** : test whitelist non représentatif de la production, couverture partielle des lecteurs de `proof`, `consecutive: 2` codé en dur, sémantique `CLOSED` explicite à entériner ; lifecycle non imputable (flaky reproduit au HEAD de référence) | A1 |
 | D1 | Présentation : distinction preuve / historique | P2 | **Accepté par le propriétaire le 2026-11-26 (audit Arena 5 : PASS) ; commit `163a73c` (`feat(sentinel): add D1 proof-aware port labels`, non poussé) ; DEC-03 Option A ; tests ciblés 145 passed, suite complète 2462 passed ; dépendances D5 + DEC-03 résolues ; TCP-05 historique absorbé par D5** | D5, DEC-03 |
 | D6 | Politique des ports filtrés à l'apprentissage baseline (hors A1, indépendant) | P2 | Proposition ; DEC-04 examinée au moment du ticket | DEC-04 |
-| TOOL-01 | `netlab doctor` ne vérifie que `--help` | P2 | **En cours — L0/L1/L2 commités, L3 lot 1 commité et ratifié (2026-12-04)** : L0 `43fea29`, L1 `095f023`, L2 `f0baff3`, L3 lot 1 `db3c25a` (125 tests ciblés). L3 lot 1 : ratifié, non accepté. Restent : L3 lots 2+ (certification TCP, comparabilité, adaptateurs, VERIFY), L4-L7 ; décisions R2.2/C26-C28. | SMB-02 |
+| TOOL-01 | `netlab doctor` ne vérifie que `--help` | P2 | **En cours — L0/L1/L2 commités, L3 lot 1 commité et ratifié (2026-12-04), L3 lot 2 accepté (2026-12-05)** : L0 `43fea29`, L1 `095f023`, L2 `f0baff3`, L3 lot 1 `db3c25a` (125 tests ciblés), L3 lot 2 accepté par le propriétaire (verdict Antigravity : PASS, 257 tests ciblés normal + 257 `PYTHONINTMAXSTRDIGITS=0`). Périmètre lot 2 : `InvocationEvidence`, `RunCertificate`, `certify_tcp_run()`. Réserve DTD : NON PROUVÉ, acceptée et maintenue. Restent : L3 lots 3+ (comparabilité, adaptateurs, VERIFY), L4-L7 ; décisions R2.2/C26-C28. | SMB-02 |
 | REP-01 | « 0 » du rapport = quota de notification 60 min | P2 | Proposition | DEC-16 |
 | OS-01 | Timeouts OS Nmap et messages (causes non mesurées) | P2 | Hypothèse ; mesure requise | DEC-12 |
 | SCO-01 | Libellé « CVSS » | P2 | Partiel ; à confirmer | DEC-09 |
