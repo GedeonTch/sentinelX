@@ -375,14 +375,20 @@ Prochain arrêt : décision propriétaire explicite sur le mandat L3 (R2.2 et si
 
 ### T25 — Multi-host : 1 confirmation par opération
 
-**Commit livré :** `f87b140` | **Statut :** `[-]` Code livré, validation critère par critère non effectuée
+**Commit initial :** `f87b140` | **Correctif DISCOVER :** `34a9149` | **Statut :** `[x]` Validé et clos le 2026-12-06 (rapport : `agent-exchange/t25/T25-VALIDATION-REPORT.md`)
 
 - [x] Code livré : `_confirm_batch_scan(module, ips, ports, profile)`, `--yes`, tests `test_scan_confirmations.py`
   - Proof: ✓ commit `f87b140`, git show --stat (238 lignes de tests)
-- [ ] Valider : 1 confirmation par opération réseau (DISCOVER / TCP / UDP), pas par hôte
-  - Proof: vérification `test_scan_confirmations.py` à faire
-- [ ] Valider : `--yes` court-circuite toutes les confirmations
-  - Proof: vérification terrain à faire
+- [x] Valider : 1 confirmation par opération réseau (DISCOVER / TCP / UDP), pas par hôte
+  - Proof: ✓ correctif `34a9149` — consentement DISCOVER dédié (`confirm_discovery`) avant création de session ; TCP et UDP conservent un batch unique pour tous les hôtes ; aucun prompt par hôte. Tests `test_scan_confirmations.py` : 3 prompts pour 1 hôte comme pour 3 hôtes, soit 1 DISCOVER + 1 TCP + 1 UDP ; 0 hôte = 1 prompt DISCOVER.
+- [x] Valider : `--yes` court-circuite toutes les confirmations
+  - Proof: ✓ `TestYes` : `run.prompts == []` et `auto_confirm=True` transmis à chaque module ; `tests/test_cli.py -k TestScan` 36 passed.
+
+**Contre-revue Copilot (correctif DISCOVER) :** `CONFORME` — 2026-12-06, aucun constat.
+**Verdict de validation T25 :** `PASS_WITH_RESERVATIONS` — 98 tests ciblés exécutés après correctif (44 `test_device_fingerprint.py`, 14 `test_scan_confirmations.py`, 36 `TestScan`, 3 cohérence, 1 `test_pipeline_integration.py`).
+**Acceptation propriétaire :** 2026-12-06, conformément à l'autorisation conditionnelle de clôture.
+**Réserves maintenues :** [MOCK] aucun trafic réseau réel ; Windows non validé ; validation limitée au HEAD/version vérifiée ; suite générale non exécutée.
+**Note :** le commit initial `f87b140` reste inchangé ; le correctif DISCOVER est le commit `34a9149`.
 
 ---
 
