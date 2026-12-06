@@ -54,27 +54,28 @@ Ces règles s'appliquent à tout agent lisant ou modifiant ce fichier.
 ## État général du projet (branche `a4-arena`)
 
 ```
-Branche   : a4-arena — HEAD 98f699269582f3d43a0611e58553b99fc2e53e8d (vérifié 2026-12-05)
-Tests     : résultats précédemment rapportés, non relancés pendant cette mise à jour :
-            D5-B : 150 passed ; présentation 47 passed ; lifecycle : flakiness préexistante
-            WL-CLI : 2443 passed ; D1 : 2462 passed
-            L2 : 52 tests ciblés ; L3 lot 1 : 125 tests ciblés
-            L3 lot 2 : 257 tests ciblés (normal + PYTHONINTMAXSTRDIGITS=0)
-Workspace : hors présente mise à jour du tracking, changements non commités déjà présents avant
-            cette intervention ; origine/propriétaire non attribués ici. Suivis modifiés :
-            cli.py, core/database.py, sentinel/README_sentinel_spec.md,
-            tests/test_sentinel_baseline.py,
+Branche   : a4-arena — HEAD à consulter via git log (dernier commit code LOT 3 : 22f6b7a ; vérifié 2026-12-06)
+Tests     : Exécutés le 2026-12-06 : L3 lot 3 122 passed (comparabilité) ;
+            257 passed (scan_context) ; 285 passed (scan_context + verify).
+            Rappelés, non réexécutés dans cette session : D5-B 150 ; présentation 47 ;
+            WL-CLI 2443 ; D1 2462 ; L2 52 ; L3 lot 1 125 ;
+            L3 lot 2 257 normal + 257 PYTHONINTMAXSTRDIGITS=0.
+            Lifecycle : flakiness préexistante.
+Workspace : changements non commités préexistants, non attribués ici :
+            sentinel/README_sentinel_spec.md, tests/test_sentinel_baseline.py,
             agent-exchange/PROJECT-DOCUMENTATION-GOVERNANCE-RESOLUTION-PLAN.md,
             agent-exchange/tool-01/TOOL-01-L3-LOT-2-IMPLEMENTATION-SPEC.md.
             Non suivis : .vscode/, agent-exchange/ecc-audit/,
-            agent-exchange/sentinel-notif-01/,
+            agent-exchange/scan-01/, agent-exchange/t25/,
             agent-exchange/tool-01/TOOL-01-L3-LOT-2-SPEC-VALIDATION.md,
-            tests/test_sentinel_notifications_list.py, nohup.out.
-TOOL-01   : L0 43fea29 · L1 095f023 · L2 f0baff3 · L3 lot 1 db3c25a · L3 lot 2 98f6992
-            Lots L3 1 et 2 acceptés individuellement par le propriétaire ; lot 1 ratifié le 2026-12-04,
-            lot 2 accepté le 2026-12-05 (contre-revue Antigravity : PASS).
-            TOOL-01 global reste non accepté. Restent : L3 lots 3+ (comparabilité,
-            adaptateurs, VERIFY), L4-L7 ; mandat L3 et décisions R2.2/C26-C28 à valider.
+            agent-exchange/tool-01/TOOL-01-L3-LOT-3-C27-CLARIFICATION.md,
+            nohup.out.
+TOOL-01   : L0 43fea29 · L1 095f023 · L2 f0baff3 · L3 lot 1 db3c25a · L3 lot 2 98f6992 · L3 lot 3 22f6b7a
+            Lots L3 1, 2 et 3 acceptés individuellement par le propriétaire ; lot 1 ratifié le 2026-12-04,
+            lot 2 accepté le 2026-12-05 (contre-revue Antigravity : PASS), lot 3 accepté le 2026-12-06
+            (contre-revue Copilot : PASS_WITH_RESERVATIONS).
+            TOOL-01 global reste non accepté. Restent : L3 lots 4+ (adaptateurs, branchement VERIFY
+            de production), L4-L7 ; mandat L3 et décisions R2.2/C26-C28 à valider.
             Réserve DTD du lot 2 : NON PROUVÉ, acceptée et maintenue.
 D1        : accepté par le propriétaire le 2026-11-26 (audit Arena 5 : PASS) ; commit 163a73c
 SENTINEL-WL-CLI : accepté avec réserves (Arena 5 : PASS WITH RESERVATIONS)
@@ -87,14 +88,15 @@ Nettoyage : .vscode/settings.json supprimé dans 6af1f72 (poussé)
 
 ```
 Ticket        : TOOL-01 — L3
-Branche       : a4-arena — HEAD 98f699269582f3d43a0611e58553b99fc2e53e8d (vérifié 2026-12-05)
+Branche       : a4-arena — dernier commit code LOT 3 : 22f6b7a (vérifié 2026-12-06)
 Lots          : L0 43fea29 · L1 095f023 · L2 f0baff3 · L3 lot 1 db3c25a (accepté individuellement,
                 ratifié le 2026-12-04) · L3 lot 2 98f6992 (accepté individuellement le 2026-12-05,
-                verdict Antigravity : PASS)
+                verdict Antigravity : PASS) · L3 lot 3 22f6b7a (accepté individuellement le 2026-12-06,
+                verdict Copilot : PASS_WITH_RESERVATIONS)
 En cours      : aucun lot actif autorisé
-Acceptation   : TOOL-01 global non accepté ; acceptations des lots 1 et 2 limitées à leurs périmètres
+Acceptation   : TOOL-01 global non accepté ; acceptations des lots 1, 2 et 3 limitées à leurs périmètres
 Tests généraux: différés — exécution unique après achèvement de tous les lots
-Dernière vérification : 2026-12-05 — Antigravity — contre-revue LOT 2 (PASS)
+Dernière vérification : 2026-12-06 — Copilot — contre-revue LOT 3 (PASS_WITH_RESERVATIONS)
 ```
 
 **TOOL-01 — L3 lot 1**
@@ -130,6 +132,39 @@ réserve     : DTD — NON PROUVÉ, acceptée par le propriétaire pour le lot 2
               elle ne rouvre pas rétroactivement cette acceptation
 SHA-256     : core/scan_context.py      a78b3fec83de2f7cb0806930ac622555152dcb53b884a8e024366d44180b7588
               tests/test_scan_context.py aea80423b9f36291b144a141569ace556a277b455a80a658273ae34ea8f41d48
+note        : tests généraux de TOOL-01 différés à l'achèvement de tous les lots
+```
+
+**TOOL-01 — L3 lot 3**
+```
+périmètre   : core/scan_comparability.py, tests/test_scan_comparability.py
+livré       : compare(), enrich(), assess_verify_closure() ;
+              CASE_ROWS 1..23, ENRICH_CASES E01..E26, VERIFY_CASES V01..V27 ;
+              C27 choix C (R_COMPLETENESS_CONFLICT) ; C26/C28 exposés en
+              OWNER_DECISION_REQUIRED sans décision inventée
+implémenté  : oui — couche pure : aucune I/O, réseau, base, subprocess ni mutation de statut
+tests       : Exécutés le 2026-12-06 :
+              122 passed (tests/test_scan_comparability.py)
+              257 passed (tests/test_scan_context.py)
+              285 passed (tests/test_scan_context.py + tests/test_verify.py),
+              dont 28 tests VERIFY exécutés en complément
+              Rappelés, non réexécutés dans cette session :
+              LOT 1 : 125 tests ; LOT 2 : 257 normal + 257 PYTHONINTMAXSTRDIGITS=0
+contre-revue: Copilot — 2026-12-06 — verdict : PASS_WITH_RESERVATIONS
+              (verdict transmis par le propriétaire)
+commit      : 22f6b7a005424ea004d811e32c46e6fe9fec912f — branche a4-arena,
+              commit local non poussé
+accepté     : OUI — accepté individuellement par le propriétaire le 2026-12-06 ;
+              cette acceptation limitée au lot 3 ne vaut pas acceptation de TOOL-01 global
+réserve 1   : absence de producteur réel de ProducerSnapshot — les tests utilisent un
+              snapshot fabriqué ; le producteur devra être fourni par le coordinateur
+              de confiance lors de l'intégration future
+réserve 2   : le sceau Python rend la falsification détectable dans le module, mais ne
+              constitue pas une frontière de confiance intra-processus : du code hostile
+              exécuté dans le même processus peut accéder aux privés
+réserve 3   : C26/C28 non tranchés ; le module les expose sans décision inventée
+SHA-256     : core/scan_comparability.py      b177256c8ff7e4ff5a0235c4e9dd8d8aec0805bf50ca2baa69413eb8585788a7
+              tests/test_scan_comparability.py cf13af0639123122fb8a518a03050f6a41f03df8244cd644770b361ee04f6ed8
 note        : tests généraux de TOOL-01 différés à l'achèvement de tous les lots
 ```
 
