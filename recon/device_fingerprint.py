@@ -57,6 +57,16 @@ class DiscoveryFailed(Exception):
     """Raised when the discovery tool cannot provide a valid result."""
 
 
+def confirm_discovery(target: str) -> bool:
+    """Ask the single DISCOVER-specific consent.
+
+    The prompt authorizes host discovery only. It must be shown before any
+    network traffic and, in the scan command, before session creation. TCP and
+    UDP keep their own per-module consents.
+    """
+    return typer.confirm(f"[device_fingerprint] Start host discovery on {target}?")
+
+
 # ---------------------------------------------------------------------------
 # Public entry point
 # ---------------------------------------------------------------------------
@@ -85,10 +95,7 @@ def fingerprint(target: str, session_id: str, auto_confirm: bool = False) -> Lis
         DiscoveryFailed: If the discovery tool returns no valid result.
     """
     if not auto_confirm:
-        confirmed = typer.confirm(
-            f"[device_fingerprint] Start host discovery on {target}?"
-        )
-        if not confirmed:
+        if not confirm_discovery(target):
             display("[yellow]Host discovery cancelled.[/yellow]")
             raise DiscoveryCancelled("User cancelled host discovery")
 

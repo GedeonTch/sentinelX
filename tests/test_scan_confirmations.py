@@ -1,4 +1,4 @@
-"""T25 — confirmations groupées du scan multi-hôtes.
+"""T25 — consentements par opération du scan multi-hôtes (DISCOVER, TCP, UDP).
 
 Le chemin réel de `netlab scan` est exécuté, y compris le lecteur de saisie de
 Click (`typer._click.termui.visible_prompt_func`) : un Ctrl+C est donc simulé à
@@ -24,6 +24,7 @@ SID = "t25-confirmations"
 TARGET = "192.0.2.0/24"
 DISCOVERED = ["192.0.2.30", "192.0.2.9", "192.0.2.10"]  # ordre volontairement non trié
 SORTED = ["192.0.2.9", "192.0.2.10", "192.0.2.30"]      # 9 avant 10 : tri numérique
+DISCOVERY_PROMPT = f"[device_fingerprint] Start host discovery on {TARGET}?"
 
 
 def _host(ip, session_id):
@@ -104,15 +105,15 @@ def session_status():
 
 
 class TestBatchConsent:
-    def test_three_hosts_accepted_asks_global_tcp_and_udp_only(self, env, monkeypatch):
+    def test_three_hosts_accepted_asks_discovery_tcp_and_udp_only(self, env, monkeypatch):
         run = run_scan(monkeypatch, [True, True, True])
 
         assert run.code == 0
         assert len(run.prompts) == 3
-        assert run.prompts[0] == f"Start full scan on {TARGET} with profile 'normal'?"
+        assert run.prompts[0] == DISCOVERY_PROMPT
+        assert len([p for p in run.prompts if "discovery" in p.lower()]) == 1
         assert len(module_prompts(run, "tcp_scan")) == 1
         assert len(module_prompts(run, "udp_scan")) == 1
-        assert not any("discovery" in p.lower() for p in run.prompts)
 
     def test_batch_prompt_lists_every_host_in_numeric_order(self, env, monkeypatch):
         run = run_scan(monkeypatch, [True, True, True])
@@ -134,7 +135,7 @@ class TestBatchConsent:
         run = run_scan(monkeypatch, [True])
 
         assert run.code == 0
-        assert run.prompts == [f"Start full scan on {TARGET} with profile 'normal'?"]
+        assert run.prompts == [DISCOVERY_PROMPT]
         env.tcp.assert_not_called()
         env.udp.assert_not_called()
 
@@ -144,17 +145,18 @@ class TestBatchConsent:
 
         assert run.code == 0
         assert len(run.prompts) == 3
+        assert run.prompts[0] == DISCOVERY_PROMPT
         env.tcp.assert_called_once()
         env.udp.assert_called_once()
         assert session_status() == "completed"
 
 
 class TestRefusal:
-    def test_global_refusal_exits_zero_without_session_or_traffic(self, env, monkeypatch):
+    def test_discovery_refusal_exits_zero_without_session_or_traffic(self, env, monkeypatch):
         run = run_scan(monkeypatch, [False])
 
         assert run.code == 0
-        assert "Scan cancelled." in run.output
+        assert "Host discovery cancelled." in run.output
         assert not env.db_file.exists()
         env.ping.assert_not_called()
         env.tcp.assert_not_called()
@@ -182,7 +184,7 @@ class TestRefusal:
 
 
 class TestCtrlC:
-    def test_ctrl_c_at_global_prompt_exits_130_without_session(self, env, monkeypatch):
+    def test_ctrl_c_at_discovery_prompt_exits_130_without_session(self, env, monkeypatch):
         run = run_scan(monkeypatch, [KeyboardInterrupt()])
 
         assert run.code == 130
@@ -196,6 +198,7 @@ class TestCtrlC:
 
         assert run.code == 130
         assert len(run.prompts) == 2
+        assert run.prompts[0] == DISCOVERY_PROMPT
         env.tcp.assert_not_called()
         env.udp.assert_not_called()
         # Neither module ran: both are recorded as cancelled, none as completed.
@@ -209,6 +212,7 @@ class TestCtrlC:
 
         assert run.code == 130
         assert len(run.prompts) == 3
+        assert run.prompts[0] == DISCOVERY_PROMPT
         assert [c.args[0] for c in env.tcp.call_args_list] == SORTED
         env.udp.assert_not_called()
         assert outcomes("tcp_scan") == {ip: "completed" for ip in SORTED}

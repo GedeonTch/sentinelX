@@ -32,6 +32,7 @@ from recon.device_fingerprint import (
     _run_nmap_os,
     DiscoveryCancelled,
     DiscoveryFailed,
+    confirm_discovery,
     fingerprint,
 )
 
@@ -315,6 +316,19 @@ class TestParseHost:
 # ---------------------------------------------------------------------------
 # fingerprint() — integration (nmap mocked)
 # ---------------------------------------------------------------------------
+
+class TestConfirmDiscovery:
+    def test_prompt_is_discovery_scoped(self):
+        with patch("recon.device_fingerprint.typer.confirm", return_value=True) as confirm:
+            assert confirm_discovery("192.168.1.0/24") is True
+        confirm.assert_called_once_with(
+            "[device_fingerprint] Start host discovery on 192.168.1.0/24?"
+        )
+
+    def test_refusal_returns_false(self):
+        with patch("recon.device_fingerprint.typer.confirm", return_value=False):
+            assert confirm_discovery("192.168.1.0/24") is False
+
 
 class TestFingerprint:
     def test_cancelled_by_user_raises_discovery_cancelled(self):

@@ -682,7 +682,7 @@ class TestScan:
         assert save_findings.call_args_list[1].args[0] == enriched_findings
         assert save_findings.call_args_list[2].args[0] == score_findings.return_value
 
-    def test_scan_yes_skips_global_confirmation(self):
+    def test_scan_yes_skips_discovery_confirmation(self):
         result, _, _ = self._run_scan_with_stubbed_pipeline(
             "192.168.1.1",
             "normal",
@@ -690,7 +690,7 @@ class TestScan:
         )
 
         assert result.exit_code == 0
-        assert "Start full scan" not in result.output
+        assert "[device_fingerprint] Start host discovery" not in result.output
 
     def test_scan_attaches_knowledge_base_explanation(self):
         explanation = Explanation(
@@ -740,16 +740,16 @@ class TestScan:
         assert explained[0].explanation is None
         assert explained[1].explanation == second_explanation
 
-    def test_scan_shows_confirmation_prompt(self):
-        """The global prompt is shown verbatim, before any traffic, and refusal stops the scan."""
+    def test_scan_shows_discovery_confirmation_prompt(self):
+        """The DISCOVER prompt is shown verbatim, before any traffic, and refusal stops the scan."""
         result = runner.invoke(
             app,
             ["scan", "--target", "192.168.1.1"],
             input="n\n",
         )
-        prompt = "Start full scan on 192.168.1.1 with profile 'normal'? [y/N]"
+        prompt = "[device_fingerprint] Start host discovery on 192.168.1.1? [y/N]"
         assert prompt in result.output
-        assert result.output.index(prompt) < result.output.index("Scan cancelled.")
+        assert result.output.index(prompt) < result.output.index("Host discovery cancelled.")
         assert result.exit_code == 0
         assert "Session:" not in result.output
 

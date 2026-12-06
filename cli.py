@@ -874,15 +874,17 @@ def scan(
     ))
 
     if not yes:
-        # Single consent for the whole scan. It also covers host discovery,
-        # which therefore never asks again (T25).
+        # DISCOVER-specific consent. It authorizes host discovery only; TCP and
+        # UDP keep their own per-module consents. Collected before session
+        # creation so a refusal leaves no session and no traffic (T25).
+        from recon.device_fingerprint import confirm_discovery
         try:
-            confirmed = typer.confirm(f"Start full scan on {target} with profile '{profile}'?")
+            confirmed = confirm_discovery(target)
         except (KeyboardInterrupt, typer.Abort):
-            display("[yellow]Scan interrompu avant tout trafic : aucune session créée.[/yellow]")
+            display("[yellow]Découverte interrompue avant tout trafic : aucune session créée.[/yellow]")
             raise typer.Exit(code=130) from None
         if not confirmed:
-            display("[yellow]Scan cancelled.[/yellow]")
+            display("[yellow]Host discovery cancelled.[/yellow]")
             raise typer.Exit(code=0)
 
     result = PipelineResult()
@@ -996,7 +998,8 @@ def _run_pipeline(
                 DiscoveryFailed,
                 fingerprint,
             )
-            # The global consent (or --yes) already covers discovery: no second prompt.
+            # The DISCOVER-specific consent was collected by scan() before
+            # session creation (or skipped by --yes): fingerprint must not ask again.
             host_findings = fingerprint(target, session_id, auto_confirm=True)
             if host_findings:
                 discover_status = "OK"
