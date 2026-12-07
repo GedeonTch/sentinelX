@@ -712,15 +712,36 @@ def _open_credential_vault(writable: bool = False) -> AbstractContextManager[Cre
             raise VaultError("Interactive confirmation is required to initialize the credential vault")
         if not typer.confirm("Create the encrypted credential vault?", default=False):
             raise typer.Abort()
-    phrase = typer.prompt("Vault passphrase", hide_input=True, confirmation_prompt=absent)
+    if absent:
+        display("[bold]Vault master passphrase[/bold] — policy: 4 to 1024 characters. "
+                "No uppercase, digit, symbol, or character-diversity requirement.")
+        display("Losing this passphrase makes the vault contents unrecoverable. "
+                "Back up only the encrypted vault; never store the passphrase in the vault.")
+    phrase = typer.prompt("Vault master passphrase", hide_input=True, confirmation_prompt=absent)
+    if absent and 4 <= len(phrase) < 12:
+        display("[yellow]Security warning: this passphrase is shorter than 12 characters. "
+                "If the vault file is stolen, offline guessing attacks are easier. "
+                "This warning is informational only and does not block vault use.[/yellow]")
     return open_vault(path, phrase, create=absent, writable=writable)
+
+
+def _credential_service_status(item: object) -> str:
+    """Classify one service from safe counters only; zero attempts is never a success."""
+    if getattr(item, 'state', '') == 'cancelled' or getattr(item, 'reason', '') == 'USER_REFUSED':
+        return '[DECLINED BY USER]'
+    if getattr(item, 'attempts', 0) == 0:
+        return '[NOT TESTED]'
+    if getattr(item, 'state', '') == 'partial':
+        return '[PARTIAL/ERROR]'
+    return '[TESTED]'
 
 
 def _render_credential_summary(report: CheckReport) -> None:
     """Only safe counters and fixed reason codes, never candidate values."""
     display("Credential verification — no result proves that a service is safe.")
     for item in report.services:
-        display(Text(f"{item.service}: {item.state}; candidates={item.candidates}; "
+        status = _credential_service_status(item)
+        display(Text(f"{status} {item.service}: {item.state}; candidates={item.candidates}; "
                      f"tested={item.candidates_tested}; attempts={item.attempts}; confirmed={item.outcomes['SUCCESS']}; "
                      f"stored={item.created + item.updated} (created={item.created}, updated={item.updated}); "
                      f"save_failures={item.save_failures}; save_uncertain={item.save_uncertain}; reason={item.reason or '—'}"))
@@ -731,6 +752,8 @@ def _render_credential_summary(report: CheckReport) -> None:
         if item.service == "ssh":
             display(Text(f"SSH host keys accepted on first contact and saved: {item.host_keys_learned} "
                          "(TOFU: not a proof of the server's identity)"))
+    if sum(item.attempts for item in report.services) == 0:
+        display("No credential attempt was made (all services declined or not testable).")
     if any(item.save_uncertain for item in report.services):
         display("[yellow]Vault write outcome uncertain: testing stopped. "
                 "Inspect the vault before retrying; the last record may already exist.[/yellow]")

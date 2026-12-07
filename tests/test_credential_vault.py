@@ -87,11 +87,47 @@ def test_wrong_phrase_and_corruption_never_overwrite(path):
     assert path.read_bytes()==corrupt
 
 
-@pytest.mark.parametrize('phrase',['short','x'*30,'x'*1025])
-def test_weak_initial_phrase_refused(path,phrase):
+@pytest.mark.parametrize('phrase',['abc','x'*1025])
+def test_out_of_policy_initial_phrase_refused(path,phrase):
     with pytest.raises(cv.VaultError):
         with cv.open_vault(path,phrase,create=True):pass
     assert not path.exists()
+
+
+def test_length_failures_have_distinct_explicit_messages(path):
+    with pytest.raises(cv.VaultError,match='at least 4 characters'):
+        with cv.open_vault(path,'abc',create=True):pass
+    with pytest.raises(cv.VaultError,match='must not exceed 1024 characters'):
+        with cv.open_vault(path,'x'*1025,create=True):pass
+    assert not path.exists()
+
+
+@pytest.mark.parametrize('phrase',['aaaa','x'*20,'Ab3!'*5,'x'*1024])
+def test_new_policy_accepts_short_repetitive_and_maximum(path,phrase):
+    with cv.open_vault(path,phrase,create=True,writable=True) as v:
+        assert v.ready and record(v)
+    with cv.open_vault(path,phrase) as v:
+        assert len(v.list_metadata())==1
+
+
+def test_vault_created_under_old_policy_still_opens(path):
+    # Old creation policy: 20-1024 characters with at least 8 distinct ones.
+    old='Old policy phrase 2026!Aa'
+    assert len(old)>=20 and len(set(old))>=8
+    with cv.open_vault(path,old,create=True,writable=True) as v:
+        record(v)
+    with cv.open_vault(path,old) as v:
+        assert len(v.list_metadata())==1
+
+
+def test_wrong_phrase_on_existing_vault_is_clean_failure(path):
+    with cv.open_vault(path,PHRASE,create=True,writable=True) as v:
+        record(v)
+    original=path.read_bytes()
+    with pytest.raises(cv.VaultError) as caught:
+        with cv.open_vault(path,'wrongphrase'):pass
+    assert path.read_bytes()==original
+    assert 'wrongphrase' not in str(caught.value)
 
 
 def test_absent_not_created_for_consultation(path):

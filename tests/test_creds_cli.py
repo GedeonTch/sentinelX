@@ -216,3 +216,129 @@ def test_summary_shows_tested_and_cut_repetitions_without_secret(monkeypatch):
     assert 'tested=1' in text and 'attempts=3' in text and 'TIMEOUT_STOP' in text
     assert 'Repetitions not performed' in text and "'BUDGET': 1" in text
     assert 'SYNTHETIC' not in text
+
+
+def _creation_setup(tmp_path, monkeypatch, phrase):
+    import sys
+    import core.credential_vault as cv
+    path = tmp_path/'private'/'vault.enc'
+    monkeypatch.setattr(cv, 'default_vault_path', lambda: path)
+    monkeypatch.setattr(sys.stdin, 'isatty', lambda: True)
+    monkeypatch.setattr(sys.stdout, 'isatty', lambda: True)
+    confirm = Mock(return_value=True)
+    prompt = Mock(return_value=phrase)
+    monkeypatch.setattr(cli.typer, 'confirm', confirm)
+    monkeypatch.setattr(cli.typer, 'prompt', prompt)
+    lines = []
+    monkeypatch.setattr(cli, 'display', lambda *args, **kwargs: lines.append(str(args[0])))
+    return path, confirm, prompt, lines
+
+
+def test_creation_prompt_shows_policy_and_unrecoverable_warning(tmp_path, monkeypatch):
+    phrase = 'Synthetic passphrase for policy 47!'
+    path, confirm, prompt, lines = _creation_setup(tmp_path, monkeypatch, phrase)
+    with cli._open_credential_vault(writable=True) as v:
+        assert v.ready
+    text = '\n'.join(lines)
+    assert 'Vault master passphrase' in text
+    assert '4 to 1024' in text and 'diversity' in text
+    assert 'unrecoverable' in text and 'encrypted vault' in text
+    assert prompt.call_args.args == ('Vault master passphrase',)
+    assert prompt.call_args.kwargs == {'hide_input': True, 'confirmation_prompt': True}
+    assert confirm.call_count == 1
+    assert phrase not in text
+    assert path.exists()
+
+
+@pytest.mark.parametrize('phrase', ['abcd', 'abcde'])
+def test_short_passphrase_accepted_with_non_blocking_warning(tmp_path, monkeypatch, phrase):
+    path, confirm, _, lines = _creation_setup(tmp_path, monkeypatch, phrase)
+    with cli._open_credential_vault(writable=True) as v:
+        assert v.ready and v.list_metadata() == []
+    text = '\n'.join(lines)
+    assert 'shorter than 12 characters' in text and 'does not block' in text
+    assert confirm.call_count == 1  # only the vault creation confirmation, no extra gate
+    assert phrase not in text
+    assert path.exists()
+
+
+def test_check_runs_only_after_vault_is_open(setup, monkeypatch):
+    _, dictionary = setup
+    calls = []
+
+    def check(target, session, *, candidates, services, recorder, report):
+        assert recorder.ready
+        calls.append(target)
+        return []
+
+    monkeypatch.setattr(dc, 'check_default_creds', check)
+    result = runner.invoke(cli.app, ['creds_check', '-t', '192.0.2.1', '--dict', str(dictionary),
+                                     '--service', 'ftp'], input='y\n')
+    assert result.exit_code == 0, result.output
+    assert calls == ['192.0.2.1']
+
+
+def test_declined_confirmation_makes_zero_attempts_and_exits_zero(setup, monkeypatch):
+    _, dictionary = setup
+    monkeypatch.setattr(dc.typer, 'confirm', Mock(return_value=False))
+    result = runner.invoke(cli.app, ['creds_check', '-t', '192.0.2.1', '--dict', str(dictionary),
+                                     '--service', 'ftp'])
+    assert result.exit_code == 0, result.output
+    assert '[DECLINED BY USER]' in result.output
+    assert 'USER_REFUSED' in result.output
+    assert 'attempts=0' in result.output
+    assert 'No credential attempt was made (all services declined or not testable).' in result.output
+    assert 'confirmed=0' in result.output and 'stored=0' in result.output
+    assert SECRET not in result.output and 'Synthetic_Identity' not in result.output
+    dc._try_ftp_login.assert_not_called()
+
+
+def test_accepted_confirmation_triggers_verification(setup):
+    _, dictionary = setup
+    result = runner.invoke(cli.app, ['creds_check', '-t', '192.0.2.1', '--dict', str(dictionary),
+                                     '--service', 'ftp'], input='y\n')
+    assert result.exit_code == 0, result.output
+    dc._try_ftp_login.assert_called_once()
+    assert '[TESTED]' in result.output and 'attempts=1' in result.output
+    assert SECRET not in result.output and 'Synthetic_Identity' not in result.output
+
+
+def test_each_service_gets_its_own_confirmation(setup, monkeypatch):
+    _, dictionary = setup
+    dictionary.write_text('\n'.join([
+        json.dumps(dict(service='ftp', username='Synthetic_Identity', password=SECRET)),
+        json.dumps(dict(service='snmp', community='synthetic-community')),
+    ]))
+    confirm = Mock(return_value=False)
+    monkeypatch.setattr(dc.typer, 'confirm', confirm)
+    result = runner.invoke(cli.app, ['creds_check', '-t', '192.0.2.1', '--dict', str(dictionary)])
+    assert result.exit_code == 0, result.output
+    assert confirm.call_count == 2
+    assert result.output.count('[DECLINED BY USER]') == 2
+    assert 'No credential attempt was made' in result.output
+    dc._try_ftp_login.assert_not_called(); dc._try_snmp_community.assert_not_called()
+
+
+def test_summary_reports_not_tested_service_and_zero_attempts(monkeypatch):
+    from detect.default_creds import CheckReport, ServiceReport
+    report = CheckReport(services=[ServiceReport('snmp', 3, reason='NO_COMPATIBLE_CANDIDATE')])
+    report.services[0].skipped['NO_COMPATIBLE_CANDIDATE'] = 3
+    lines = []
+    monkeypatch.setattr(cli, 'display', lambda *args, **kwargs: lines.append(str(args[0])))
+    cli._render_credential_summary(report)
+    text = '\n'.join(lines)
+    assert '[NOT TESTED]' in text and 'NO_COMPATIBLE_CANDIDATE' in text
+    assert 'No credential attempt was made' in text
+
+
+def test_technical_error_is_not_a_false_success(setup):
+    _, dictionary = setup
+    dc._try_ftp_login.return_value = dc.CredentialProbeResult('ftp', dc.ERROR, 'UNEXPECTED_BACKEND_ERROR')
+    result = runner.invoke(cli.app, ['creds_check', '-t', '192.0.2.1', '--dict', str(dictionary),
+                                     '--service', 'ftp'], input='y\n')
+    assert result.exit_code == 1
+    assert '[PARTIAL/ERROR]' in result.output
+    assert 'confirmed=0' in result.output and 'stored=0' in result.output
+    assert 'ERROR' in result.output
+    assert SECRET not in result.output and 'Synthetic_Identity' not in result.output
+    assert 'Traceback' not in result.output

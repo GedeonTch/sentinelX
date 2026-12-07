@@ -286,8 +286,12 @@ def open_vault(path: Path, phrase: str, *, create: bool = False,
     try:
         if path.is_symlink():
             raise VaultError('Vault links are not allowed')
-        if not 1 <= len(phrase) <= 1024:
+        if len(phrase) > 1024:
+            raise VaultError('Vault master passphrase must not exceed 1024 characters')
+        if len(phrase) < 1:
             raise VaultError('Invalid passphrase length')
+        if not path.exists() and create and len(phrase) < 4:
+            raise VaultError('Vault master passphrase must be at least 4 characters')
         if not path.exists() and not create:
             raise VaultError('Vault absent; initialize through creds_check')
         _directory(path.parent)
@@ -318,8 +322,8 @@ def open_vault(path: Path, phrase: str, *, create: bool = False,
             vault = CredentialVault(path, key, header, {})
             vault._data = vault._payload(json.dumps(envelope).encode('ascii'))
         else:
-            if not create or len(phrase) < 20 or len(set(phrase)) < 8 or len(phrase) > 1024:
-                raise VaultError('Use a long non-trivial vault passphrase (20-1024 characters)')
+            if not create:
+                raise VaultError('Vault absent; initialize through creds_check')
             salt, key, nonce = os.urandom(16), os.urandom(32), os.urandom(12)
             wrapping = _derive(phrase, salt)
             header = dict(version=1, kdf=[N, R, P], salt=_encode(salt), wrap_nonce=_encode(nonce),
