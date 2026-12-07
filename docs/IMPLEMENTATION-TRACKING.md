@@ -239,6 +239,20 @@ Prochain arrêt : décision propriétaire explicite sur le mandat L3 (R2.2 et si
 
 **Validation critère par critère non effectuée** — voir MASTER-REFERENCE.md §6.2.
 
+#### Livraison locale — parcours Credentials (phrase maître et résumé) — 2026-12-06
+
+**Base :** branche `a4-arena`, HEAD `7614476` (descendant de `579c4f3`). **Code et tests commités dans `7188c62e16ff815aede9f343f51a237c6bada38d` (commit local) ; documentation dans un commit séparé ; aucun push.**
+**Fichiers :** `core/credential_vault.py`, `cli.py`, `tests/test_credential_vault.py`, `tests/test_creds_cli.py`, `docs/T22-CREDENTIALS.md`, `docs/MASTER-REFERENCE.md`, `docs/IMPLEMENTATION-TRACKING.md`.
+
+- [x] Politique de phrase maître : 4–1024 caractères, sans exigence de diversité ; messages distincts pour moins de 4 et plus de 1024 caractères ; validation d'ouverture des coffres existants préservée.
+  - Proof: ✓ `tests/test_credential_vault.py` — 31 passed (3 refusé, 4/20/1024 acceptés, coffre ancienne politique ouvert, mauvaise phrase refusée proprement).
+- [x] Prompt de création `Vault master passphrase` : politique 4–1024 et irrécupérabilité affichées avant saisie, avertissement non bloquant sous 12 caractères, double saisie conservée, phrase jamais affichée ni journalisée.
+  - Proof: ✓ `tests/test_creds_cli.py` — 27 passed.
+- [x] Résumé : `[TESTED]`, `[DECLINED BY USER]`, `[NOT TESTED]`, `[PARTIAL/ERROR]` ; message explicite à zéro tentative ; refus volontaire en sortie `0` ; confirmations par service conservées ; aucun `--yes`.
+  - Proof: ✓ tests ciblés CLI ; `check_default_creds()` appelé après ouverture du coffre ; erreur technique non transformée en succès.
+- [x] Non-régression Credentials : `test_creds_security.py`, `test_default_creds.py`, `test_smb_creds.py` — 208 passed ; `test_ssh_creds.py` — 58 passed (`umask 022`) ; `test_credential_dictionary.py` — 34 passed ; `test_cli.py -k "cred or vault"` — 4 passed.
+- [x] Aucun changement du KDF, du salt, d'AES-GCM, de la clé enveloppée ni du format v1 ; aucune réouverture de DEC-05.
+
 ---
 
 ### D1–D4 — Event persistence reliable
@@ -453,7 +467,7 @@ Prochain arrêt : décision propriétaire explicite sur le mandat L3 (R2.2 et si
 
 ### DEC-05 — Exécution privilégiée des commandes credentials (décision propriétaire 2026-11-21)
 
-- **Refus des trois commandes `creds` sous root** : `creds check`, `creds list` et `creds show` sont refusés lorsque `os.geteuid() == 0` (sudo ou root direct), avant tout accès/création du vault, toute session de credential testing, toute transmission de credential, tout accès réseau et toute écriture persistante.
+- **Refus des trois commandes `creds` sous root** : `creds_check`, `creds list` et `creds show` sont refusés lorsque `os.geteuid() == 0` (sudo ou root direct), avant tout accès/création du vault, toute session de credential testing, toute transmission de credential, tout accès réseau et toute écriture persistante.
 - **Migration automatique** : interdite. Aucun déplacement, fusion, écrasement, suppression ou création silencieuse de coffre.
 - **`NETLAB_HOME`** : hors périmètre V1.
 - **Schéma / format du vault / KDF / verrou** : aucun changement autorisé.

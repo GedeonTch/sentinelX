@@ -311,10 +311,15 @@ interactif privé requis, sans interface graphique. Première utilisation : si a
 coffre utilisateur valide n'existe, avertissement qu'un ancien coffre peut exister
 sous `/root/.netlab` (possibilité non inspectée), confirmation interactive
 explicite, puis accord de création et phrase saisie deux fois sans écho
-(20-1024 caractères, diversité minimale), puis test effectif
-chiffrer/écrire/relire un marqueur synthétique et le retirer. La
-longueur/diversité ne garantissent pas l'entropie : choisir une longue
-phrase aléatoire. Aucun secret maître en argument, environnement ou configuration.
+(4-1024 caractères ; aucune exigence de majuscule, de chiffre, de symbole ni de
+diversité de caractères), puis test effectif
+chiffrer/écrire/relire un marqueur synthétique et le retirer. Pour une phrase de
+moins de 12 caractères, un avertissement de sécurité non bloquant signale le
+risque d'attaques par devinette hors ligne en cas de vol du fichier du coffre ;
+cet avertissement n'empêche ni ne retarde la création. La longueur ne garantit
+pas l'entropie : choisir une longue phrase aléatoire. La perte de cette phrase
+rend le coffre irrécupérable. Aucun secret maître en argument, environnement ou
+configuration.
 
 ### CRED-01 — exécution non privilégiée
 

@@ -110,7 +110,7 @@ Ces décisions sont closes et ne peuvent être remises en question sans autorisa
 
 | Élément | Décision |
 |---|---|
-| Décision initiale (Option B) | Refus de `creds check` lorsque l'effective UID est 0 (via `sudo` ou exécution directe en root). Le credential testing s'exécute depuis la session normale de l'utilisateur, sans élévation de privilèges. |
+| Décision initiale (Option B) | Refus de `creds_check` lorsque l'effective UID est 0 (via `sudo` ou exécution directe en root). Le credential testing s'exécute depuis la session normale de l'utilisateur, sans élévation de privilèges. |
 | Décision complémentaire | Le refus est étendu à `creds list` et `creds show`, y compris en lecture seule. |
 | Condition de référence | `os.geteuid() == 0` (POSIX). La détection ne repose pas uniquement sur `SUDO_USER`/`SUDO_UID`. |
 | Effet du refus | Aucun accès, lecture, déchiffrement, création ou initialisation du vault ; aucune session de credential testing ; aucune transmission de credential ; aucun accès réseau ; aucune écriture persistante ; aucune modification de baseline ou d'état. |
