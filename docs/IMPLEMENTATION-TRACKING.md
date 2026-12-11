@@ -837,3 +837,25 @@ Copier et coller ce bloc dans la section appropriée (terminée, en cours, non c
 - [x] Sous-tâche terminée
   - Proof: ✓ résultat observé
 ```
+
+---
+
+## SXAG / ECC — statut des lots (2026-12-11)
+
+**Source de statut :** décisions propriétaires archivées sous `sxag/evidence/`. Ce tableau est un suivi ; il ne remplace aucune décision ni aucun contrat.
+
+| Lot | Objet | Statut | Référence |
+|---|---|---|---|
+| Lot 0 | Implementation Contract (C8), version `0.1.0` | `ACCEPTED WITH RESERVATIONS` (2026-12-10) | `sxag/evidence/lot-0/LOT-0-FINALIZATION-2026-12-10.md` |
+| Lot 1 | Core Component Store, manifeste et descripteur | `ACCEPTED WITH RESERVATIONS` (2026-12-10) | `sxag/evidence/lot-1/LOT-1-REPORT-2026-12-10.md` |
+| Lot 2 | Normalization Layer | `ACCEPTED WITH RESERVATIONS` (2026-12-11) | `sxag/evidence/lot-2/OWNER-ACCEPTANCE-2026-12-11.md` |
+| Lot 3 | Registry | non ouvert | `.kiro/specs/ecc-core-editor-adapters/implementation-plan.md` §8 |
+
+- [x] Lot 2 : vue à cinq membres, `core_release_id` omise seulement pour une version non établie (`None`).
+  - Proof: `37 passed` sur `tests/test_sxag_core_manifest.py` et `tests/test_sxag_normalize_view.py` ; revue AC5 finale `43154c3c…328f`.
+- [x] Lot 2 : valeurs `""`, blanches, malformées ou non textuelles bloquées.
+  - Proof: `BlockedError` sur `""`, `"   "`, `"\t"`, `"\n"`, `"1:0"`, `"0.1.0é"`, `0`, `b"0.1.0"`, `["0.1.0"]`.
+- [ ] Windows : non testé (`NOT TESTED`).
+- [ ] Publication de release : non effectuée (`NOT PUBLISHED`, aucun tag, aucun push de release).
+
+**Réserves ouvertes :** Windows `NOT TESTED` ; C8 §4.1 nomme cinq membres sans formuler l'exception à quatre membres ; accessibilité de l'ancre `C = 7247806` depuis une branche sélective non résolue.
