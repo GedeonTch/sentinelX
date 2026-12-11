@@ -966,5 +966,6 @@ Si l'une de ces cinq réponses est « non », la mise en œuvre n'est pas termin
 4. **La version du modèle n'est pas exposée** par l'environnement (`FREEBUFF_APP_VERSION=0.0.206` est la seule valeur connue). Aucune valeur n'est avancée sans preuve.
 5. **Numéros de ligne** : ceux du 2026-12-03, sur un workspace déjà modifié non commité. Ils dérivent à chaque retouche ; les agents doivent rechercher le texte.
 6. **Aucun arbitrage n'a été rendu** : les sept décisions de §11 restent ouvertes, y compris celles dont ce plan recommande une option.
+7. **Évolution externe postérieure à la vérification (19 h 07 UTC) :** trois commits ont été ajoutés sur `a4-arena` par un tiers pendant la revue — `f0baff3` (L2 doctor), `db3c25a` (L3 lot 1 : `core/scan_context.py` + `tests/test_scan_context.py`, désormais suivis), `d5837cd` (mise à jour du suivi). L'état Git décrit en §9 et en annexe A est celui observé à la date de vérification (HEAD `095f023`) ; le suivi canonique actuel (`TRACKING:64-80`) formule d'ailleurs TOOL-01 comme « L3 non autorisé/partiel », sans blocage par C26, ce qui confirme la correction de §9.5.
 
 — *Fin du document. Aucune mise en œuvre n'a été commencée.*
