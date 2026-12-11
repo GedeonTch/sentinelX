@@ -8,15 +8,21 @@ Rules from spec revision 3:
     - Every change → event in DB (resolved=0 or resolved=1)
     - Whitelisted change → event resolved=1, no Finding, no alert display
     - Non-whitelisted change → event resolved=0, Finding created, alert displayed
-    - Silent mode triggers when alert_count >= sentinel_max_alerts_per_hour
-    - During silent mode: events and Findings still written to DB, display suspended
-    - Silent mode counter is session-local — reset on Sentinel restart
-    - After 1h silence → resume message displayed
+    - At most 3 emitted notifications per host/network in a rolling 60 minutes
+    - During silence: events and Findings still written; notifications suppressed
+    - Versioned event metadata recovers the window after restart
+    - Whitelisted INFO does not consume a slot
 
 Sévérités:
     new_host    → MEDIUM
     new_port    → HIGH
     mac_change  → HIGH
+
+T23-B (révision 12):
+    - Observation types (NO_FINDING_TYPES) are persisted and budgeted like any
+      event, but never create a Finding (§9.2, §9.11 critère 11).
+    - Every persisted event takes its timestamp from an EventStamp: strictly
+      increasing per network, restored from the database at start (B1, §9.3.1).
 
 Rules enforced here:
 - ZERO import sqlite3
@@ -27,13 +33,11 @@ Rules enforced here:
 
 from __future__ import annotations
 
-import datetime
 import uuid
-from dataclasses import dataclass, field
-from datetime import timezone
-from typing import List, Optional, Tuple
+import datetime as _dt
+from typing import Callable, List, Optional
 
-from core.database import save_event, save_finding
+from core.database import sentinel_save_event, save_finding, sentinel_link_finding
 from core.finding import (
     Category,
     Confidence,
@@ -58,153 +62,199 @@ _SEVERITY_MAP = {
     "mac_change": Severity.HIGH,
 }
 
+# Observation types: persisted and notified under the T23-A quota, never a Finding (§9.2).
+# They have no severity: the monitor view shows "—" for them (B2).
+NO_FINDING_TYPES = frozenset({
+    "host_not_observed", "port_not_open", "host_recovered",
+    "scan_degraded", "host_ports_initialized",
+})
 
-# ---------------------------------------------------------------------------
-# AlertCounter — session-local, resets on restart
-# ---------------------------------------------------------------------------
+# Persisted but never displayed nor budgeted (§9.11 critère 23: host_ports_initialized
+# is neither shown nor notified). Contournement documenté : the frozen quota code
+# (sentinel/notifications.py, interdit en T23-B) counts an event without notification
+# metadata as a reserved slot for 60 min. Its metadata state is therefore 'whitelisted',
+# which the quota skips. details.whitelisted stays False: the event is not authorized.
+SILENT_TYPES = frozenset({"host_ports_initialized"})
 
-@dataclass
-class AlertCounter:
-    """Tracks alert count and silent mode state for the current Sentinel session.
 
-    This object is instantiated in sentinel_manager and passed to
-    process_changes on every cycle. It is NOT persisted — it resets
-    when Sentinel restarts, as required by spec.
+# Backwards-compatible import name, with entirely new per-host durable semantics.
+from sentinel.notifications import NotificationWindow, VERSION
+from core.logger import get_console
+from rich.text import Text
+from sentinel.monitor_view import presentation_detail, safe_text
 
-    Attributes:
-        count:              Total security alerts raised this session.
-        silent_since:       Datetime when silent mode started, or None.
-        silent_duration_s:  Duration of silent mode in seconds (3600 = 1h).
-        max_per_hour:       Threshold — silent mode triggers at count >= this.
+AlertCounter = NotificationWindow
+
+
+class EventStamp:
+    """Strictly increasing event timestamps for one network (B1, §9.3.1).
+
+    next() reads the clock; if the result is not after the last timestamp
+    handed out, it returns last + 1 µs. Comparisons are on datetime, never on
+    strings. The state is restored from the stored events at start.
     """
-    count: int = 0
-    silent_since: Optional[datetime.datetime] = None
-    silent_duration_s: int = 3600
-    max_per_hour: int = 3
 
-    @property
-    def is_silent(self) -> bool:
-        """Return True if currently in silent mode."""
-        if self.silent_since is None:
-            return False
-        elapsed = (datetime.datetime.now(timezone.utc) - self.silent_since).total_seconds()
-        return elapsed < self.silent_duration_s
+    def __init__(self, network_id: str, clock: Optional[Callable[[], _dt.datetime]] = None,
+                 last: Optional[_dt.datetime] = None):
+        self.network_id = network_id
+        self.clock = clock or _utcnow
+        self.last = last
 
-    def try_exit_silent(self) -> bool:
-        """Check if silent mode has expired. Return True if just exited."""
-        if self.silent_since is None:
-            return False
-        elapsed = (datetime.datetime.now(timezone.utc) - self.silent_since).total_seconds()
-        if elapsed >= self.silent_duration_s:
-            self.silent_since = None
-            return True
-        return False
+    @classmethod
+    def restore(cls, network_id: str, events: List[dict],
+                clock: Optional[Callable[[], _dt.datetime]] = None) -> "EventStamp":
+        last = None
+        for event in events:
+            moment = _parse_aware(event.get("timestamp"))
+            if moment is not None and (last is None or moment > last):
+                last = moment
+        return cls(network_id, clock=clock, last=last)
 
-    def increment(self) -> bool:
-        """Increment alert count. Return True if silent mode just triggered.
-
-        Returns:
-            bool: True if this increment caused silent mode to start.
-        """
-        self.count += 1
-        if self.count >= self.max_per_hour and self.silent_since is None:
-            self.silent_since = datetime.datetime.now(timezone.utc)
-            return True
-        return False
+    def next(self) -> str:
+        moment = self.clock()
+        if moment.tzinfo is None:
+            raise ValueError("EventStamp clock must return a timezone-aware datetime")
+        moment = moment.astimezone(_dt.timezone.utc)
+        if self.last is not None and moment <= self.last:
+            moment = self.last + _dt.timedelta(microseconds=1)
+        self.last = moment
+        return moment.isoformat(timespec="microseconds")
 
 
-# ---------------------------------------------------------------------------
-# Public entry point
-# ---------------------------------------------------------------------------
+def _utcnow() -> _dt.datetime:
+    # Read through the module attribute, like sentinel/notifications.py, so that a
+    # frozen clock in tests controls both the quota and the event stamps.
+    return _dt.datetime.now(_dt.timezone.utc)
 
-def process_changes(
-    changes: List[NetworkChange],
-    session_id: str,
-    whitelist: Whitelist,
-    counter: AlertCounter,
-) -> List[Finding]:
-    """Process detected network changes and produce events + Findings.
 
-    For each change:
-      - Always writes an event to DB
-      - Whitelisted → resolved=1, INFO display, no Finding, counter unchanged
-      - Non-whitelisted → resolved=0, Finding created, counter incremented
-      - If counter >= max_alerts_per_hour → silent mode (Finding still in DB,
-        display suspended)
+def _parse_aware(value) -> Optional[_dt.datetime]:
+    try:
+        moment = _dt.datetime.fromisoformat(value)
+    except (TypeError, ValueError):
+        return None
+    return moment.astimezone(_dt.timezone.utc) if moment.tzinfo else None
 
-    Args:
-        changes:    NetworkChange list from monitor.check_network().
-        session_id: Current audit session ID.
-        whitelist:  Loaded Whitelist for filtering.
-        counter:    Session-local AlertCounter (mutated in place).
 
-    Returns:
-        List[Finding]: Findings to display (empty when silent or all whitelisted).
+def _detail_extras(change: NetworkChange) -> dict:
+    """Fields the manager replays at restart (§9.8). Added to details; existing keys kept."""
+    extras = {}
+    if change.change_type in ("new_host", "host_ports_initialized"):
+        extras["initial_ports"] = change.initial_ports
+        extras["initial_ports_known"] = change.initial_ports_known
+    if change.port is not None:
+        extras["port"] = change.port
+    return extras
+
+
+def _make_initialization_event_record(
+    change: "NetworkChange",
+    network_id: str,
+    run_session_id: str,
+    stamp: "EventStamp",
+) -> dict:
+    """Build the event record dict for a host_ports_initialized change.
+
+    R3: Build the one durable event record committed with the recovered
+    baseline. The timestamp is consumed here, before subsequent cycle events
+    receive their strictly later EventStamp values. The caller must mark the
+    change ``event_pre_persisted`` with this record's ``event_id`` and
+    ``timestamp`` before handing it to process_changes(), which then reuses
+    them and does not write the event a second time.
     """
-    if not changes:
-        return []
+    now = stamp.next()
+    event_id = str(uuid.uuid4())
+    details = {
+        "ip": change.asset_ip,
+        "detail": change.detail,
+        "whitelisted": False,
+    }
+    details.update(_detail_extras(change))
+    details["notification"] = {
+        "version": VERSION,
+        "state": "whitelisted",
+        "decided_at": now,
+    }
+    return {
+        "event_id": event_id,
+        "timestamp": now,
+        "type": change.change_type,
+        "details": details,
+        "resolved": True,  # host_ports_initialized is always resolved
+    }
 
-    # Check if silent mode has expired before processing
-    just_resumed = counter.try_exit_silent()
-    if just_resumed:
-        _display_resume_message(session_id, counter)
 
-    findings_to_display: List[Finding] = []
-    max_alerts = whitelist.sentinel_max_alerts_per_hour
+def process_changes(changes: List[NetworkChange], session_id: str, whitelist: Whitelist,
+                    counter: NotificationWindow, *, network_id: str,
+                    stamp: EventStamp) -> List[Finding]:
+    """Persist every observation; separately budget real notifications per host.
 
+    Raises ValueError before anything is written when the stamp belongs to
+    another network.
+    """
+    if stamp.network_id != network_id:
+        raise ValueError("EventStamp belongs to a different network")
+    counter.bind(network_id)
+    shown = []
     for change in changes:
-        now = datetime.datetime.now(timezone.utc).isoformat()
-        event_id = str(uuid.uuid4())
-        finding_id = str(uuid.uuid4())
-
-        authorized = is_whitelisted(
-            change_type=change.change_type,
-            asset_ip=change.asset_ip,
-            detail=change.detail,
-            whitelist=whitelist,
-        )
-
-        # Always write event — whitelisted or not
-        save_event(
-            session_id=session_id,
-            event_id=event_id,
-            event_type=change.change_type,
-            timestamp=now,
-            asset_id=None,
-            details={
-                "ip": change.asset_ip,
-                "detail": change.detail,
-                "whitelisted": authorized,
-            },
-            resolved=authorized,
-        )
-
+        # R3: a deferred-host initialization event is committed atomically with
+        # its baseline by store_recovered_host_baseline(). It must not be written
+        # a second time here. Its timestamp was already consumed from the same
+        # EventStamp, so later changes keep strictly increasing timestamps.
+        if change.event_pre_persisted:
+            if not change.event_id or not change.event_timestamp:
+                raise ValueError("pre-persisted change lacks its event id or timestamp")
+            now = change.event_timestamp
+            event_id = change.event_id
+        else:
+            now = stamp.next()
+            event_id = str(uuid.uuid4())
+        authorized = is_whitelisted(change_type=change.change_type,
+                                    asset_ip=change.asset_ip, detail=change.detail,
+                                    whitelist=whitelist)
+        silent = change.change_type in SILENT_TYPES
+        details = {"ip": change.asset_ip, "detail": change.detail, "whitelisted": authorized}
+        details.update(_detail_extras(change))
+        if authorized or silent:
+            details['notification'] = {'version': VERSION, 'state': 'whitelisted', 'decided_at': now}
+        # host_ports_initialized is initialization bookkeeping, not an alert: resolved.
+        if not change.event_pre_persisted:
+            sentinel_save_event(network_id, event_id, change.change_type, now, None,
+                                details, resolved=authorized or silent)
         if authorized:
-            # Whitelisted — INFO display, no Finding, no counter increment
-            display(
-                f"[dim][INFO] {change.asset_ip} — {change.detail} "
-                f"(changement autorisé / whitelisté)[/dim]"
-            )
+            display(Text(safe_text(f"[INFO] {change.asset_ip} — {presentation_detail(change)} (changement autorisé / whitelisté)"), style='dim'))
+            counter.refresh()
+            continue
+        if silent:
+            counter.refresh()
             continue
 
-        # Non-whitelisted — create Finding, always write to DB
+        if change.change_type in NO_FINDING_TYPES:
+            def emit():
+                if counter.view is None:
+                    _display_observation(change)
+                    get_console().file.flush()
+                else:
+                    counter.view.emit(now, change, event_id=event_id, session_id=session_id)
+
+            counter.emit(event_id, change, emit)  # budgeted; never added to the returned Findings
+            continue
+
+        finding_id = str(uuid.uuid4())
         finding = _make_finding(change, session_id, finding_id, now)
         save_finding(finding)
+        sentinel_link_finding(network_id, event_id, finding_id)
 
-        # Increment counter — may trigger silent mode
-        just_silenced = counter.increment()
-        if just_silenced:
-            _display_silent_mode_message(counter)
+        def emit():
+            if counter.view is None:
+                _display_alert(change, finding)
+                get_console().file.flush()
+            else:
+                counter.view.emit(now, change, finding)
 
-        if not counter.is_silent:
-            # Display alert
-            _display_alert(change, finding)
-            findings_to_display.append(finding)
-        else:
-            # Silent — Finding in DB, no display
-            pass
-
-    return findings_to_display
+        if counter.emit(event_id, change, emit):
+            shown.append(finding)
+    counter.refresh()
+    return shown
 
 
 # ---------------------------------------------------------------------------
@@ -227,6 +277,7 @@ def _make_finding(
 
     Returns:
         Finding: Populated sentinel finding with evidence.raw set.
+        target_port is change.port; target_service is "" (never "sentinel", T23-B).
     """
     severity = _SEVERITY_MAP.get(change.change_type, Severity.MEDIUM)
 
@@ -244,8 +295,8 @@ def _make_finding(
         module=f"sentinel.{change.change_type}",
         created_at=timestamp,
         target_ip=change.asset_ip,
-        target_port=None,
-        target_service="sentinel",
+        target_port=change.port,
+        target_service="",
         category=Category.NETWORK,
         severity=severity,
         confidence=Confidence.CONFIRMED,
@@ -267,41 +318,12 @@ def _make_finding(
 # Display helpers
 # ---------------------------------------------------------------------------
 
+def _display_observation(change: NetworkChange) -> None:
+    """Standalone fallback for an observation without monitor view."""
+    display(Text(safe_text(f"[INFO] {change.asset_ip} — {presentation_detail(change)}"), style='dim'))
+
+
 def _display_alert(change: NetworkChange, finding: Finding) -> None:
-    """Display a security alert in the terminal."""
-    severity_color = {
-        Severity.HIGH:   "red",
-        Severity.MEDIUM: "yellow",
-    }.get(finding.severity, "white")
-
-    display(
-        f"[{severity_color}][ALERT] {change.asset_ip} — {change.detail}[/{severity_color}]"
-    )
-    display(f"  [dim]Finding: {finding.id[:8]} | severity: {finding.severity.value}[/dim]")
-    display(f"  [dim]› netlab sentinel history  › netlab findings show {finding.id[:8]}[/dim]")
-
-
-def _display_silent_mode_message(counter: AlertCounter) -> None:
-    """Display the silent mode activation message."""
-    display(
-        f"[yellow][!] Sentinel passe en mode silencieux "
-        f"({counter.count} alertes atteintes).\n"
-        f"    La surveillance continue. Les événements sont enregistrés.\n"
-        f"    Les nouvelles alertes ne seront plus affichées pendant 1h.\n"
-        f"    › netlab sentinel history  pour consulter l'historique[/yellow]"
-    )
-
-
-def _display_resume_message(session_id: str, counter: AlertCounter) -> None:
-    """Display the resume message after silent mode expires."""
-    from core.database import count_unresolved_events
-    try:
-        event_count = count_unresolved_events(session_id)
-    except Exception:
-        event_count = "?"
-
-    display(
-        f"[green][●] Sentinel reprend les alertes normales.\n"
-        f"    Événements enregistrés pendant le silence : {event_count}\n"
-        f"    › netlab sentinel history  pour consulter[/green]"
-    )
+    """Standalone fallback. The monitor uses its table instead (no duplicate)."""
+    color = 'red' if finding.severity == Severity.HIGH else 'yellow'
+    display(Text(safe_text(f"[ALERT] {change.asset_ip} — {change.detail}"), style=color))

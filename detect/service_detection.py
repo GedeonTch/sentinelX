@@ -80,7 +80,10 @@ _KB_ENTRIES: List[Dict[str, Any]] = _load_kb()
 # Public entry point
 # ---------------------------------------------------------------------------
 
-def enrich_findings(findings: List[Finding]) -> List[Finding]:
+def enrich_findings(
+    findings: List[Finding],
+    asset_context: Optional[Dict[str, str]] = None,
+) -> List[Finding]:
     """Enrich a list of Findings with CVE data from the local knowledge base.
 
     For each Finding, looks up matching CVE entries based on service name,
@@ -91,7 +94,14 @@ def enrich_findings(findings: List[Finding]) -> List[Finding]:
     Does NOT calculate risk_score — that is core/risk_scorer.py's job.
 
     Args:
-        findings: List of Finding objects from tcp_scan or udp_scan.
+        findings:      List of Finding objects from tcp_scan or udp_scan.
+        asset_context: Optional mapping of {target_ip: os_string} built from
+                       device_fingerprint findings. When provided, used to
+                       qualify CVE applicability for entries that require
+                       version confirmation (e.g. EternalBlue). The OS string
+                       is checked against not_affected_versions /
+                       affected_versions in the KB entry. Never increases
+                       confidence — can only exclude a CVE or confirm it.
 
     Returns:
         List[Finding]: Enriched copies. Unmatched Findings returned as-is.
@@ -107,11 +117,12 @@ def enrich_findings(findings: List[Finding]) -> List[Finding]:
             service=finding.target_service,
             product=product_context,
             version=_extract_version(finding.service_version),
+            raw_version=finding.service_version,
         )
 
         if cve_entry:
             matched += 1
-            enriched.append(_apply_cve(finding, cve_entry))
+            enriched.append(_apply_cve(finding, cve_entry, asset_context=asset_context))
         else:
             enriched.append(finding)
 
@@ -132,6 +143,7 @@ def _lookup_cve(
     product: str,
     version: Optional[str],
     kb_entries: Optional[List[Dict]] = None,
+    raw_version: Optional[str] = None,
 ) -> Optional[Dict[str, Any]]:
     """Find the best matching CVE entry for a service/product/version.
 
@@ -154,13 +166,35 @@ def _lookup_cve(
     """
     entries = kb_entries if kb_entries is not None else _KB_ENTRIES
     candidates = []
+    detected_version = raw_version if raw_version is not None else product
+    qualification = _qualify_version(detected_version, version)
 
     for entry in entries:
         if not _service_matches(service, entry.get("service", "")):
             continue
         if not _product_matches(product, entry.get("product", "")):
             continue
-        if not _version_in_range(
+
+        requires_confirmation = entry.get("requires_version_confirmation", False)
+        if requires_confirmation:
+            if qualification == "exact":
+                if _matches_version_labels(
+                    detected_version,
+                    entry.get("not_affected_versions", []),
+                ):
+                    continue
+                affected = entry.get("affected_versions")
+                if affected and not _matches_version_labels(detected_version, affected):
+                    continue
+                if not _version_in_range(
+                    version,
+                    entry.get("version_gte"),
+                    entry.get("version_lte"),
+                ):
+                    continue
+            # Missing, ambiguous, or incomplete versions remain candidates:
+            # _apply_cve() will mark them POSSIBLE rather than CONFIRMED.
+        elif not _version_in_range(
             version,
             entry.get("version_gte"),
             entry.get("version_lte"),
@@ -207,6 +241,40 @@ def _product_matches(detected_version_str: str, entry_product: str) -> bool:
     if not entry_product:
         return True  # no product constraint — match any
     return entry_product.lower() in detected_version_str.lower()
+
+
+def _qualify_version(raw_version: str, parsed_version: Optional[str]) -> str:
+    """Classify a banner as exact, ambiguous, or incomplete.
+
+    This deliberately does not decide CVE applicability. It only determines
+    whether the banner is precise enough for a KB entry requiring confirmation.
+    """
+    import re
+
+    text = (raw_version or "").strip()
+    if not text:
+        return "missing"
+    if re.search(r"\s(?:-|–|—|to)\s|\d\s*/\s*\d|\b(?:or|and)\b|[0-9][+*]", text, re.IGNORECASE):
+        return "ambiguous"
+    if parsed_version:
+        if re.search(r"\b\d+(?:\.\d+)*\.(?:x|X|\*)\b|\b\d+(?:\.x|\.X|\.\*)", text):
+            return "incomplete"
+        return "exact"
+    # Windows banners often identify an exact release without semver syntax.
+    if re.search(
+        r"\b(?:windows\s+(?:server\s+)?(?:xp|vista|7|8(?:\.1)?|10|11)|"
+        r"windows\s+server\s+\d{4}(?:\s+r\d)?)\b",
+        text,
+        re.IGNORECASE,
+    ):
+        return "exact"
+    return "incomplete"
+
+
+def _matches_version_labels(raw_version: str, labels: List[str]) -> bool:
+    """Return whether one exact banner contains one KB OS/version label."""
+    normalized = " ".join((raw_version or "").lower().split())
+    return any(" ".join(str(label).lower().split()) in normalized for label in labels)
 
 
 def _version_in_range(
@@ -272,7 +340,11 @@ def _extract_version(service_version: str) -> Optional[str]:
 # Finding enrichment
 # ---------------------------------------------------------------------------
 
-def _apply_cve(finding: Finding, cve_entry: Dict[str, Any]) -> Finding:
+def _apply_cve(
+    finding: Finding,
+    cve_entry: Dict[str, Any],
+    asset_context: Optional[Dict[str, str]] = None,
+) -> Finding:
     """Return a new Finding enriched with CVE data.
 
     Never mutates the original Finding.
@@ -287,23 +359,78 @@ def _apply_cve(finding: Finding, cve_entry: Dict[str, Any]) -> Finding:
            risk_scorer will automatically exclude this Finding from the
            global score because confidence < 0.7.
 
-        2. Otherwise (version confirmed, or no confirmation required):
+        2. If asset_context provides an OS for this IP and the entry requires
+           version confirmation:
+           - OS in not_affected_versions → return original Finding unchanged
+             (CVE does not apply to this OS; no enrichment).
+           - OS in affected_versions → enrich with original confidence
+             (confirmed affected; no confidence upgrade beyond what banner allows).
+           - OS in neither list → fall through to rule 1 (POSSIBLE).
+
+        3. Otherwise (version confirmed, or no confirmation required):
            POSSIBLE → PROBABLE upgrade if CVE was matched (existing rule).
 
+    Safety constraint: asset_context OS comes from device_fingerprint which has
+    confidence=POSSIBLE (nmap estimation). It can only exclude a CVE (not_affected)
+    or confirm applicability (affected). It never upgrades confidence above the
+    Finding's existing confidence.
+
     Args:
-        finding:   Original Finding from tcp_scan/udp_scan.
-        cve_entry: Matching CVE entry from the knowledge base.
+        finding:       Original Finding from tcp_scan/udp_scan.
+        cve_entry:     Matching CVE entry from the knowledge base.
+        asset_context: Optional {target_ip: os_string} from device_fingerprint.
 
     Returns:
-        Finding: New enriched copy.
+        Finding: New enriched copy, or original Finding if CVE not applicable.
     """
     new_severity = Severity(cve_entry.get("severity", "info"))
     new_cvss = cve_entry.get("cvss_score")
     new_cve_refs = cve_entry.get("cve_refs", [])
     requires_version = cve_entry.get("requires_version_confirmation", False)
 
-    if requires_version and not finding.service_version:
-        # Version required but not detected — preserve severity, lower confidence
+    version_qualification = _qualify_version(
+        finding.service_version,
+        _extract_version(finding.service_version),
+    )
+
+    # ── Asset context qualification ──────────────────────────────────────────
+    # Only applies when the KB entry requires version confirmation AND the
+    # banner alone is not exact enough.
+    if requires_version and version_qualification != "exact" and asset_context:
+        os_name = asset_context.get(finding.target_ip, "")
+        if os_name:
+            not_affected = cve_entry.get("not_affected_versions", [])
+            affected = cve_entry.get("affected_versions", [])
+
+            if _matches_version_labels(os_name, not_affected):
+                # OS is confirmed not affected — skip CVE enrichment entirely.
+                # Return the original Finding without any CVE data.
+                return finding
+
+            if affected and _matches_version_labels(os_name, affected):
+                # OS is confirmed affected — enrich with original confidence.
+                # Do NOT upgrade confidence: the OS came from device_fingerprint
+                # which is itself a POSSIBLE-confidence estimation.
+                return dataclasses.replace(
+                    finding,
+                    severity=new_severity,
+                    cvss_score=new_cvss,
+                    cve_refs=new_cve_refs,
+                    # confidence unchanged — never upgrade via OS context
+                    evidence=Evidence(
+                        raw=finding.evidence.raw + (
+                            "\n[service_detection] OS confirmed in affected versions "
+                            f"({os_name}) via device_fingerprint context."
+                        ),
+                        command=finding.evidence.command,
+                    ),
+                )
+            # OS present but not in either list → fall through to banner-only logic
+
+    # ── Banner-only qualification (original logic) ───────────────────────────
+    if requires_version and version_qualification != "exact":
+        # Version required but missing, ambiguous, or incomplete — preserve
+        # severity but lower confidence because applicability is unconfirmed.
         new_confidence = Confidence.POSSIBLE
         version_note = (
             "\n[service_detection] Version not confirmed. "

@@ -6,6 +6,7 @@ Covers: NetworkIdentity, detect_network_identity (mocked),
         --relearn atomicity, MAC="" never matches known MAC.
 """
 
+import subprocess
 import uuid
 import pytest
 from pathlib import Path
@@ -22,6 +23,7 @@ from sentinel.baseline import (
     detect_network_identity,
     _get_gateway_ip,
     _get_arp_mac,
+    store_recovered_host_baseline,
 )
 
 
@@ -69,6 +71,97 @@ class TestNetworkIdentity:
     def test_frozen(self):
         with pytest.raises(Exception):
             IDENTITY_A.gateway_mac = "changed"
+
+
+class TestGatewayDetection:
+    def test_specific_route_gateway_is_used(self):
+        def run(command, **kwargs):
+            if command[-2:] == ["show", "192.168.1.0/24"]:
+                return subprocess.CompletedProcess(command, 0, "192.168.1.0/24 via 192.168.1.1 dev eth0 src 192.168.1.20\n", "")
+            return subprocess.CompletedProcess(command, 0, "default via 10.0.0.1 dev eth0 src 10.0.0.20\n", "")
+
+        with patch("sentinel.baseline.subprocess.run", side_effect=run):
+            assert _get_gateway_ip("192.168.1.0/24") == "192.168.1.1"
+
+    def test_host_only_connected_route_does_not_fallback_to_default_gateway(self):
+        def run(command, **kwargs):
+            if command[-2:] == ["show", "192.168.56.0/24"]:
+                return subprocess.CompletedProcess(command, 0, "192.168.56.0/24 dev vboxnet0 scope link src 192.168.56.1\n", "")
+            return subprocess.CompletedProcess(command, 0, "default via 10.0.0.1 dev eth0 src 10.0.0.20\n", "")
+
+        with patch("sentinel.baseline.subprocess.run", side_effect=run):
+            assert _get_gateway_ip("192.168.56.0/24") == ""
+
+    def test_unavailable_route_keeps_gateway_unknown(self):
+        with patch(
+            "sentinel.baseline.subprocess.run",
+            return_value=subprocess.CompletedProcess([], 1, "", "route unavailable"),
+        ):
+            assert detect_network_identity("192.168.56.0/24") == NetworkIdentity(
+                "192.168.56.0/24", "", ""
+            )
+
+    def test_local_interface_source_is_not_a_gateway(self):
+        def run(command, **kwargs):
+            return subprocess.CompletedProcess(
+                command,
+                0,
+                "192.168.56.0/24 via 192.168.56.1 dev vboxnet0 src 192.168.56.1\n",
+                "",
+            )
+
+        with patch("sentinel.baseline.subprocess.run", side_effect=run):
+            assert _get_gateway_ip("192.168.56.0/24") == ""
+
+    # --- directly connected target route: gateway comes from a compatible default route ---
+
+    CONNECTED_ETH0 = "192.168.1.0/24 dev eth0 proto kernel scope link src 192.168.1.20\n"
+
+    @staticmethod
+    def _routes(target_output, default_output=""):
+        def run(command, **kwargs):
+            if command[-2:] == ["show", "default"]:
+                return subprocess.CompletedProcess(command, 0, default_output, "")
+            return subprocess.CompletedProcess(command, 0, target_output, "")
+        return run
+
+    def test_connected_route_with_compatible_default_route_gives_gateway(self):
+        default = "default via 192.168.1.1 dev eth0 proto dhcp src 192.168.1.20 metric 100\n"
+        with patch("sentinel.baseline.subprocess.run", side_effect=self._routes(self.CONNECTED_ETH0, default)):
+            assert _get_gateway_ip("192.168.1.0/24") == "192.168.1.1"
+
+    def test_connected_route_ignores_default_route_on_other_interface(self):
+        default = "default via 192.168.1.1 dev wlan0 proto dhcp src 192.168.1.30 metric 600\n"
+        with patch("sentinel.baseline.subprocess.run", side_effect=self._routes(self.CONNECTED_ETH0, default)):
+            assert _get_gateway_ip("192.168.1.0/24") == ""
+
+    def test_connected_route_ignores_default_gateway_outside_target_network(self):
+        default = "default via 10.0.0.1 dev eth0 proto dhcp src 192.168.1.20 metric 100\n"
+        with patch("sentinel.baseline.subprocess.run", side_effect=self._routes(self.CONNECTED_ETH0, default)):
+            assert _get_gateway_ip("192.168.1.0/24") == ""
+
+    def test_connected_route_without_default_route_keeps_gateway_unknown(self):
+        with patch("sentinel.baseline.subprocess.run", side_effect=self._routes(self.CONNECTED_ETH0, "")):
+            assert _get_gateway_ip("192.168.1.0/24") == ""
+
+    def test_connected_route_ignores_default_gateway_equal_to_local_source(self):
+        default = "default via 192.168.1.20 dev eth0 proto dhcp src 192.168.1.20 metric 100\n"
+        with patch("sentinel.baseline.subprocess.run", side_effect=self._routes(self.CONNECTED_ETH0, default)):
+            assert _get_gateway_ip("192.168.1.0/24") == ""
+
+    def test_connected_route_with_two_distinct_compatible_gateways_is_unknown(self):
+        default = (
+            "default via 192.168.1.1 dev eth0 metric 100\n"
+            "default via 192.168.1.254 dev eth0 metric 200\n"
+        )
+        with patch("sentinel.baseline.subprocess.run", side_effect=self._routes(self.CONNECTED_ETH0, default)):
+            assert _get_gateway_ip("192.168.1.0/24") == ""
+
+    def test_route_with_via_keeps_historic_result_even_if_default_is_on_other_interface(self):
+        via = "192.168.1.0/24 via 192.168.1.1 dev eth0 src 192.168.1.20\n"
+        default = "default via 10.0.0.1 dev wlan0 src 10.0.0.20\n"
+        with patch("sentinel.baseline.subprocess.run", side_effect=self._routes(via, default)):
+            assert _get_gateway_ip("192.168.1.0/24") == "192.168.1.1"
 
 
 # ---------------------------------------------------------------------------
@@ -171,16 +264,24 @@ PING_XML_ONE = """<nmaprun>
   <host><status state="up"/><address addr="192.168.1.10" addrtype="ipv4"/></host>
 </nmaprun>"""
 
-PORT_XML_ONE = """<nmaprun>
+# Complete nmap run for 192.168.1.10 over the Sentinel port list
+# (1-1024,3389,5432,3306,1433,8080,8443 = 1030 ports): port 22 open, 1029 closed.
+# Incomplete XML is unknown state (see test_sentinel_baseline_reliability).
+PORT_XML_ONE = """<?xml version="1.0"?>
+<nmaprun>
+  <scaninfo type="connect" protocol="tcp" numservices="1030" services="1-1024,3389,5432,3306,1433,8080,8443"/>
   <host>
+    <status state="up" reason="echo-reply"/>
     <address addr="192.168.1.10" addrtype="ipv4"/>
     <ports>
       <port protocol="tcp" portid="22">
-        <state state="open"/>
+        <state state="open" reason="syn-ack"/>
         <service name="ssh" method="probed"/>
       </port>
+      <extraports state="closed" count="1029"/>
     </ports>
   </host>
+  <runstats><finished exit="success" elapsed="1.20"/><hosts up="1" down="0" total="1"/></runstats>
 </nmaprun>"""
 
 
@@ -297,3 +398,41 @@ class TestComputeNetworkId:
         # Baseline still found after restart
         assert db.sentinel_baseline_exists(nid_after_restart, IDENTITY_A.target_network,
                                            IDENTITY_A.gateway_ip, IDENTITY_A.gateway_mac)
+
+
+def test_port_xml_one_is_a_complete_sentinel_run():
+    """The learning fixture is a complete run over the Sentinel scope: port 22 is open."""
+    from detect.tcp_scan import parse_sentinel_open_ports
+    from sentinel.baseline import SENTINEL_TCP_PORTS
+    assert parse_sentinel_open_ports(PORT_XML_ONE, "192.168.1.10", SENTINEL_TCP_PORTS) == [22]
+
+
+class TestStoreRecoveredHostBaseline:
+    """Issue B recovery: the first complete scan of a deferred host is stored as its baseline."""
+
+    def test_recovered_deferred_host_baseline_is_persisted_once(self):
+        with patch("sentinel.baseline._run_nmap_ping", return_value=PING_XML_ONE), \
+             patch("sentinel.baseline._run_nmap_tcp", return_value=PORT_XML_ONE), \
+             patch("sentinel.baseline._get_arp_mac", return_value=""):
+            assert learn_baseline("192.168.1.0/24", SESSION, IDENTITY_A) is True
+        assert get_baseline(SESSION, IDENTITY_A)["192.168.1.10"].ports == [22]
+
+        store_recovered_host_baseline(
+            SESSION, IDENTITY_A, "192.168.1.10", [22, 80],
+            last_scan="2026-10-29T12:00:00+00:00",
+        )
+        # The recovered host replaces its deferred state, without duplicating its row.
+        assert get_baseline(SESSION, IDENTITY_A)["192.168.1.10"].ports == [22, 80]
+        conn = db.get_sentinel_connection(SESSION)
+        try:
+            assert conn.execute("SELECT COUNT(*) FROM baseline").fetchone()[0] == 1
+        finally:
+            conn.close()
+
+    def test_complete_zero_open_port_baseline_is_a_valid_entry(self):
+        """A complete scan with no open port stores [] and not an unknown state."""
+        store_recovered_host_baseline(
+            SESSION, IDENTITY_A, "192.168.1.10", [],
+            last_scan="2026-10-29T12:00:00+00:00",
+        )
+        assert get_baseline(SESSION, IDENTITY_A)["192.168.1.10"].ports == []

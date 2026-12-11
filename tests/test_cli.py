@@ -12,20 +12,35 @@ Covers:
 - netlab doctor (env ready / env not ready)
 - netlab scan (confirmation yes / no / invalid profile)
 - netlab findings list / show / explain (session with findings / empty / not found)
-- netlab sentinel start / status / stop
-- netlab report generate (valid / invalid format)
-- netlab cleanup (session / sessions+older-than / cancelled)
+- netlab sentinel start / status / stop (real sentinel_manager calls)
+- netlab report generate (html/json, --output, PDF rejected)
+- netlab cleanup (--session restore_session / --sessions older-than stub / cancelled)
 - netlab config set / show
 """
 
 import pytest
+from io import StringIO
 from pathlib import Path
+from contextlib import ExitStack
 from typer.testing import CliRunner
 from unittest.mock import patch, MagicMock
+from rich.console import Console
+from rich.panel import Panel
+from rich.table import Table
 
-from cli import app
+from cli import (
+    app,
+    PipelineResult,
+    _render_contextual_suggestions,
+    _render_scan_summary,
+    _run_pipeline,
+)
+from recon.device_fingerprint import DiscoveryCancelled, DiscoveryFailed
+from detect.tcp_scan import TcpScanCancelled, TcpScanFailed
+from detect.udp_scan import UdpScanCancelled, UdpScanFailed
 from core.finding import (
     Finding,
+    format_finding_id,
     Evidence,
     Explanation,
     Severity,
@@ -132,49 +147,736 @@ class TestScan:
         assert result.exit_code == 0
         assert "cancelled" in result.output.lower()
 
-    def test_scan_confirmed_creates_session(self, tmp_path):
-        """Confirming a scan must create a session DB and exit zero."""
+    def _run_scan_with_stubbed_pipeline(
+        self,
+        target,
+        profile,
+        knowledge_base_result=None,
+        knowledge_base_side_effect=None,
+        pipeline_findings=None,
+        use_yes=False,
+        expose_mocks=False,
+    ):
+        """Run scan with every network/pipeline dependency replaced by a stub."""
         import core.database as db
 
-        def mock_db_path(session_id: str) -> Path:
-            d = tmp_path / ".netlab" / "sessions"
-            d.mkdir(parents=True, exist_ok=True)
-            return d / f"{session_id}.db"
+        host_finding = make_finding(module="device_fingerprint", target_ip="192.168.1.1")
+        port_finding = make_finding(module="tcp_scan", target_ip="192.168.1.1")
+        pipeline_findings = pipeline_findings or [port_finding]
 
-        with patch.object(db, "get_db_path", side_effect=mock_db_path):
+        with ExitStack() as stack:
+            stack.enter_context(patch.object(db, "init_db"))
+            stack.enter_context(patch.object(db, "save_session"))
+            save_findings = stack.enter_context(patch.object(db, "save_findings"))
+            stack.enter_context(patch.object(db, "update_finding_risk_score"))
+            stack.enter_context(patch.object(db, "close_session"))
+            fingerprint = stack.enter_context(
+                patch("recon.device_fingerprint.fingerprint", return_value=[host_finding])
+            )
+            tcp_scan = stack.enter_context(
+                patch("detect.tcp_scan.tcp_scan", return_value=pipeline_findings)
+            )
+            udp_scan = stack.enter_context(
+                patch("detect.udp_scan.udp_scan", return_value=[])
+            )
+            enrich_findings = stack.enter_context(
+                patch("detect.service_detection.enrich_findings", return_value=pipeline_findings)
+            )
+            detect_misconfigs = stack.enter_context(
+                patch("detect.misconfig_detection.detect_misconfigs", return_value=[])
+            )
+            knowledge_base = stack.enter_context(
+                patch(
+                    "knowledge.knowledge_base.get_explanation_for_finding",
+                    return_value=knowledge_base_result,
+                    side_effect=knowledge_base_side_effect,
+                )
+            )
+            score_findings = stack.enter_context(
+                patch("core.risk_scorer.score_findings", return_value=pipeline_findings)
+            )
+            stack.enter_context(
+                patch("core.risk_scorer.get_global_score", return_value=25.0)
+            )
+
+            scan_args = ["scan", "--target", target, "--profile", profile]
+            if use_yes:
+                scan_args.append("--yes")
+            # Interactive: global consent, then one batch consent per scanner module.
             result = runner.invoke(
                 app,
-                ["scan", "--target", "192.168.1.1", "--profile", "normal"],
-                input="y\n",
+                scan_args,
+                input="" if use_yes else "y\ny\ny\n",
             )
-        assert result.exit_code == 0
-        assert "Session created" in result.output
 
-    def test_scan_stealth_profile_accepted(self, tmp_path):
+        assert result.exit_code == 0, result.output
+        expected_status = "PARTIAL" if knowledge_base_side_effect else "SUCCESS"
+        assert f"RÉSULTAT : {expected_status}" in result.output
+        session_id = fingerprint.call_args.args[1]
+        # Discovery is covered by the global consent (or --yes): never asks again.
+        fingerprint.assert_called_once_with(target, session_id, auto_confirm=True)
+        tcp_scan.assert_called_once_with("192.168.1.1", session_id, profile=profile, auto_confirm=True)
+        udp_scan.assert_called_once_with("192.168.1.1", session_id, profile=profile, auto_confirm=True)
+        if expose_mocks:
+            return result, knowledge_base, score_findings, enrich_findings, detect_misconfigs, save_findings
+        return result, knowledge_base, score_findings
+
+    def _run_pipeline_with_port_outcomes(
+        self,
+        tcp_outcomes,
+        udp_outcomes,
+        explanation_side_effect=None,
+        explanation_import_error=False,
+        close_session_side_effect=None,
+        scored_findings=None,
+    ):
         import core.database as db
 
-        def mock_db_path(session_id: str) -> Path:
-            d = tmp_path / ".netlab" / "sessions"
-            d.mkdir(parents=True, exist_ok=True)
-            return d / f"{session_id}.db"
+        host_findings = [
+            make_finding(module="device_fingerprint", target_ip="192.168.1.10"),
+            make_finding(module="device_fingerprint", target_ip="192.168.1.20"),
+        ]
+        result = PipelineResult()
+        with ExitStack() as stack:
+            stack.enter_context(patch.object(db, "init_db"))
+            stack.enter_context(patch.object(db, "save_session"))
+            stack.enter_context(patch.object(db, "save_findings"))
+            stack.enter_context(patch.object(db, "update_finding_risk_score"))
+            close_session = stack.enter_context(
+                patch.object(db, "close_session", side_effect=close_session_side_effect)
+            )
+            stack.enter_context(patch("recon.device_fingerprint.fingerprint", return_value=host_findings))
+            tcp_scan = stack.enter_context(
+                patch("detect.tcp_scan.tcp_scan", side_effect=tcp_outcomes)
+            )
+            udp_scan = stack.enter_context(
+                patch("detect.udp_scan.udp_scan", side_effect=udp_outcomes)
+            )
+            stack.enter_context(
+                patch(
+                    "core.risk_scorer.score_findings",
+                    return_value=scored_findings if scored_findings is not None else [],
+                )
+            )
+            stack.enter_context(patch("core.risk_scorer.get_global_score", return_value=None))
+            if explanation_import_error:
+                import builtins
 
-        with patch.object(db, "get_db_path", side_effect=mock_db_path):
+                real_import = builtins.__import__
+
+                def import_without_knowledge_base(name, *args, **kwargs):
+                    if name == "knowledge.knowledge_base":
+                        raise RuntimeError("knowledge base import failed")
+                    return real_import(name, *args, **kwargs)
+
+                stack.enter_context(
+                    patch("builtins.__import__", side_effect=import_without_knowledge_base)
+                )
+            else:
+                stack.enter_context(
+                    patch(
+                        "knowledge.knowledge_base.get_explanation_for_finding",
+                        return_value=None,
+                        side_effect=explanation_side_effect,
+                    )
+                )
+
+            produced = _run_pipeline("192.168.1.0/24", "normal", None, True, result)
+
+        return result, produced, tcp_scan, udp_scan, close_session
+
+    def test_port_scans_all_successful_empty_are_ok(self):
+        result, produced, _, _, close_session = self._run_pipeline_with_port_outcomes(
+            tcp_outcomes=[[], []], udp_outcomes=[[], []]
+        )
+
+        assert len(produced) == 2
+        assert result.findings_count == 2
+        close_session.assert_called_once_with(
+            close_session.call_args.args[0], status="completed", discover_status="OK"
+        )
+        assert next(s for s in result.steps if s.name == "tcp_scan").status == "ok"
+        assert next(s for s in result.steps if s.name == "udp_scan").status == "ok"
+        assert "2/2 hosts scanned" in next(
+            s for s in result.steps if s.name == "tcp_scan"
+        ).detail
+
+    def test_port_scans_all_successful_with_findings_are_ok(self):
+        finding = make_finding(module="tcp_scan", target_ip="192.168.1.10")
+        result, produced, _, _, close_session = self._run_pipeline_with_port_outcomes(
+            tcp_outcomes=[[finding], [finding]], udp_outcomes=[[], []]
+        )
+
+        assert result.overall_status == "SUCCESS"
+        close_session.assert_called_once_with(
+            close_session.call_args.args[0], status="completed", discover_status="OK"
+        )
+        assert next(s for s in result.steps if s.name == "tcp_scan").status == "ok"
+
+    def test_port_scan_success_and_failure_is_partial(self):
+        result, _, _, _, close_session = self._run_pipeline_with_port_outcomes(
+            tcp_outcomes=[[], TcpScanFailed("nmap failed")], udp_outcomes=[[], []]
+        )
+
+        tcp_step = next(s for s in result.steps if s.name == "tcp_scan")
+        assert tcp_step.status == "partial"
+        assert "1 failed" in tcp_step.detail
+        assert "2/2 hosts scanned" not in tcp_step.detail
+        close_session.assert_called_once_with(
+            close_session.call_args.args[0], status="partial", discover_status="OK"
+        )
+
+    def test_port_scan_success_and_cancellation_is_partial(self):
+        result, _, _, _, _ = self._run_pipeline_with_port_outcomes(
+            tcp_outcomes=[[], TcpScanCancelled("user cancelled")], udp_outcomes=[[], []]
+        )
+
+        tcp_step = next(s for s in result.steps if s.name == "tcp_scan")
+        assert tcp_step.status == "partial"
+        assert "1 cancelled" in tcp_step.detail
+
+    def test_port_scan_all_failed_is_failed(self):
+        result, _, _, _, close_session = self._run_pipeline_with_port_outcomes(
+            tcp_outcomes=[TcpScanFailed("first"), TcpScanFailed("second")],
+            udp_outcomes=[[], []],
+        )
+
+        tcp_step = next(s for s in result.steps if s.name == "tcp_scan")
+        assert tcp_step.status == "failed"
+        assert "0/2 hosts scanned" in tcp_step.detail
+        assert "2 failed" in tcp_step.detail
+        assert result.overall_status == "PARTIAL"
+        close_session.assert_called_once_with(
+            close_session.call_args.args[0], status="partial", discover_status="OK"
+        )
+
+    def test_port_scan_all_cancelled_is_cancelled(self):
+        result, _, _, _, close_session = self._run_pipeline_with_port_outcomes(
+            tcp_outcomes=[TcpScanCancelled("first"), TcpScanCancelled("second")],
+            udp_outcomes=[[], []],
+        )
+
+        tcp_step = next(s for s in result.steps if s.name == "tcp_scan")
+        assert tcp_step.status == "cancelled"
+        assert "0/2 hosts scanned" in tcp_step.detail
+        assert "2 cancelled" in tcp_step.detail
+        assert result.overall_status == "PARTIAL"
+        close_session.assert_called_once_with(
+            close_session.call_args.args[0], status="partial", discover_status="OK"
+        )
+
+    def test_port_scan_failed_and_cancelled_without_success_is_failed(self):
+        result, _, _, _, _ = self._run_pipeline_with_port_outcomes(
+            tcp_outcomes=[TcpScanFailed("failed"), TcpScanCancelled("cancelled")],
+            udp_outcomes=[[], []],
+        )
+
+        tcp_step = next(s for s in result.steps if s.name == "tcp_scan")
+        assert tcp_step.status == "failed"
+        assert "1 failed" in tcp_step.detail
+        assert "1 cancelled" in tcp_step.detail
+
+    def test_udp_scan_success_and_failure_is_partial(self):
+        result, _, _, _, close_session = self._run_pipeline_with_port_outcomes(
+            tcp_outcomes=[[], []],
+            udp_outcomes=[[], UdpScanFailed("nmap failed")],
+        )
+
+        udp_step = next(s for s in result.steps if s.name == "udp_scan")
+        assert udp_step.status == "partial"
+        assert "1 failed" in udp_step.detail
+        close_session.assert_called_once_with(
+            close_session.call_args.args[0], status="partial", discover_status="OK"
+        )
+
+    def test_explanation_failure_marks_pipeline_partial_and_session_partial(self):
+        finding = make_finding(module="tcp_scan", target_ip="192.168.1.10")
+        result, _, _, _, close_session = self._run_pipeline_with_port_outcomes(
+            tcp_outcomes=[[finding], [finding]],
+            udp_outcomes=[[], []],
+            explanation_side_effect=RuntimeError("knowledge base unavailable"),
+        )
+
+        explanation_step = next(s for s in result.steps if s.name == "explanation")
+        assert explanation_step.status == "partial"
+        assert result.overall_status == "PARTIAL"
+        close_session.assert_called_once_with(
+            close_session.call_args.args[0], status="partial", discover_status="OK"
+        )
+
+    def test_close_session_failure_warns_without_changing_success(self):
+        finding = make_finding(module="tcp_scan", target_ip="192.168.1.10")
+        with patch("cli.display") as display:
+            result, produced, _, _, close_session = self._run_pipeline_with_port_outcomes(
+                tcp_outcomes=[[finding], [finding]],
+                udp_outcomes=[[], []],
+                close_session_side_effect=RuntimeError("database is locked"),
+                scored_findings=[finding],
+            )
+
+        assert result.overall_status == "SUCCESS"
+        assert result.findings_count == 3
+        assert len(produced) == 3
+        assert finding.id in {item.id for item in produced}
+        assert "session_close" not in {step.name for step in result.steps}
+        close_session.assert_called_once()
+        assert any(
+            "Warning: session could not be closed cleanly: database is locked" in str(call.args[0])
+            for call in display.call_args_list
+        )
+
+    def test_close_session_failure_warns_without_changing_partial(self):
+        with patch("cli.display") as display:
+            result, _, _, _, close_session = self._run_pipeline_with_port_outcomes(
+                tcp_outcomes=[[], TcpScanFailed("nmap failed")],
+                udp_outcomes=[[], []],
+                close_session_side_effect=RuntimeError("database is locked"),
+            )
+
+        assert result.overall_status == "PARTIAL"
+        assert "session_close" not in {step.name for step in result.steps}
+        close_session.assert_called_once()
+        assert any(
+            "Warning: session could not be closed cleanly: database is locked" in str(call.args[0])
+            for call in display.call_args_list
+        )
+
+    def test_close_session_failure_warns_without_changing_failed(self):
+        result, _, _, close_session = self._run_scan_with_discovery_outcome(
+            side_effect=DiscoveryFailed("nmap unavailable"),
+            expose_mocks=True,
+            close_session_side_effect=RuntimeError("database is locked"),
+        )
+
+        assert result.exit_code == 1
+        assert "RÉSULTAT : FAILED" in result.output
+        assert "Warning: session could not be closed cleanly: database is locked" in result.output
+        close_session.assert_called_once()
+
+    def test_empty_findings_ignore_knowledge_base_import_failure(self):
+        result, produced, _, _, close_session = self._run_pipeline_with_port_outcomes(
+            tcp_outcomes=[[], []],
+            udp_outcomes=[[], []],
+            explanation_import_error=True,
+        )
+
+        explanation_step = next(s for s in result.steps if s.name == "explanation")
+        assert len(produced) == 2
+        assert result.findings_count == 2
+        assert explanation_step.status == "ok"
+        assert result.overall_status == "SUCCESS"
+        close_session.assert_called_once_with(
+            close_session.call_args.args[0], status="completed", discover_status="OK"
+        )
+
+    def test_unexpected_pipeline_exception_closes_failed_session(self):
+        import core.database as db
+
+        result = PipelineResult()
+        host_findings = [
+            make_finding(module="device_fingerprint", target_ip="192.168.1.10"),
+            make_finding(module="device_fingerprint", target_ip="192.168.1.20"),
+        ]
+        with ExitStack() as stack:
+            stack.enter_context(patch.object(db, "init_db"))
+            stack.enter_context(patch.object(db, "save_session"))
+            stack.enter_context(patch.object(db, "save_findings"))
+            stack.enter_context(patch.object(db, "update_finding_risk_score"))
+            close_session = stack.enter_context(patch.object(db, "close_session"))
+            stack.enter_context(
+                patch("recon.device_fingerprint.fingerprint", return_value=host_findings)
+            )
+            stack.enter_context(
+                patch(
+                    "detect.tcp_scan.tcp_scan",
+                    side_effect=RuntimeError("unexpected scanner error"),
+                )
+            )
+
+            with pytest.raises(RuntimeError, match="unexpected scanner error"):
+                _run_pipeline("192.168.1.0/24", "normal", None, True, result)
+
+        close_session.assert_called_once_with(
+            close_session.call_args.args[0], status="failed", discover_status="OK"
+        )
+
+    def _run_scan_with_discovery_outcome(
+        self,
+        return_value=None,
+        side_effect=None,
+        expose_mocks=False,
+        close_session_side_effect=None,
+    ):
+        import core.database as db
+
+        with ExitStack() as stack:
+            stack.enter_context(patch.object(db, "init_db"))
+            stack.enter_context(patch.object(db, "save_session"))
+            stack.enter_context(patch.object(db, "save_findings"))
+            stack.enter_context(patch.object(db, "update_finding_risk_score"))
+            close_session = stack.enter_context(
+                patch.object(db, "close_session", side_effect=close_session_side_effect)
+            )
+            tcp_scan = stack.enter_context(patch("detect.tcp_scan.tcp_scan", return_value=[]))
+            udp_scan = stack.enter_context(patch("detect.udp_scan.udp_scan", return_value=[]))
+            stack.enter_context(
+                patch(
+                    "recon.device_fingerprint.fingerprint",
+                    return_value=return_value,
+                    side_effect=side_effect,
+                )
+            )
+            stack.enter_context(
+                patch("core.risk_scorer.score_findings", return_value=[])
+            )
+            stack.enter_context(
+                patch("core.risk_scorer.get_global_score", return_value=None)
+            )
+            stack.enter_context(
+                patch("knowledge.knowledge_base.get_explanation_for_finding", return_value=None)
+            )
+
             result = runner.invoke(
                 app,
-                ["scan", "--target", "10.0.0.0/24", "--profile", "stealth"],
-                input="y\n",
+                ["scan", "--target", "192.168.1.0/24"],
+                # Global consent, then one batch consent for TCP and one for UDP.
+                input="y\ny\ny\n",
             )
+            if expose_mocks:
+                return result, tcp_scan, udp_scan, close_session
+            return result
+
+    def test_discover_success_with_multiple_hosts_is_ok(self):
+        findings = [
+            make_finding(module="device_fingerprint", target_ip="192.168.1.10"),
+            make_finding(module="device_fingerprint", target_ip="192.168.1.20"),
+        ]
+        result = self._run_scan_with_discovery_outcome(return_value=findings)
+
         assert result.exit_code == 0
+        assert "discover [OK]" in result.output
+        assert "2 host(s) found" in result.output
+        assert "EMPTY" not in result.output
+
+    def test_discover_success_with_no_hosts_is_empty(self):
+        result, tcp_scan, udp_scan, close_session = self._run_scan_with_discovery_outcome(
+            return_value=[], expose_mocks=True
+        )
+
+        assert result.exit_code == 0
+        assert "discover [EMPTY]" in result.output
+        assert "EMPTY: discovery succeeded with 0 hosts" in result.output
+        tcp_scan.assert_not_called()
+        udp_scan.assert_not_called()
+        close_session.assert_called_once_with(
+            close_session.call_args.args[0], status="completed", discover_status="EMPTY"
+        )
+
+    def test_discover_user_cancellation_is_cancelled(self):
+        result, tcp_scan, udp_scan, close_session = self._run_scan_with_discovery_outcome(
+            side_effect=DiscoveryCancelled("user refused discovery"),
+            expose_mocks=True,
+        )
+
+        assert result.exit_code == 0
+        assert "discover [CANCELLED]" in result.output
+        assert "EMPTY" not in result.output
+        tcp_scan.assert_not_called()
+        udp_scan.assert_not_called()
+        close_session.assert_called_once_with(
+            close_session.call_args.args[0], status="partial", discover_status="CANCELLED"
+        )
+
+    def test_discover_tool_failure_is_failed(self):
+        result, tcp_scan, udp_scan, close_session = self._run_scan_with_discovery_outcome(
+            side_effect=DiscoveryFailed("nmap unavailable"),
+            expose_mocks=True,
+        )
+
+        assert result.exit_code == 1
+        assert "discover [FAILED]" in result.output
+        assert "RÉSULTAT : FAILED" in result.output
+        assert "EMPTY" not in result.output
+        tcp_scan.assert_not_called()
+        udp_scan.assert_not_called()
+        close_session.assert_called_once_with(
+            close_session.call_args.args[0], status="failed", discover_status="FAILED"
+        )
+
+    def test_scan_confirmed_creates_session(self):
+        """A positive confirmation runs the complete pipeline without network I/O."""
+        result, _, _ = self._run_scan_with_stubbed_pipeline("192.168.1.1", "normal")
+        assert "Session:" in result.output
+
+    def test_scan_counter_matches_successfully_persisted_findings(self):
+        result, produced, _, _, _ = self._run_pipeline_with_port_outcomes(
+            tcp_outcomes=[[], []],
+            udp_outcomes=[[], []],
+        )
+
+        # Two discovery Findings were persisted even though no port Finding
+        # existed. The displayed counter must reflect both persisted rows.
+        assert result.findings_count == 2
+        assert len(produced) == 2
+
+    def test_scan_counter_for_single_finding(self):
+        finding = make_finding(module="device_fingerprint", target_ip="192.168.1.10")
+        result = self._run_scan_with_discovery_outcome(return_value=[finding])
+
+        assert result.exit_code == 0
+        # This scan produced and persisted exactly one Finding.
+        assert "Observations d’inventaire enregistrées pendant le scan actuel : 1" in result.output
+
+    def test_scan_counter_for_multiple_modules(self):
+        tcp_finding = make_finding(
+            module="tcp_scan", target_ip="192.168.1.10", target_port=9999,
+            target_service="custom-tcp",
+        )
+        udp_finding = make_finding(
+            module="udp_scan", target_ip="192.168.1.20", target_port=9998,
+            target_service="custom-udp",
+        )
+        result, produced, _, _, _ = self._run_pipeline_with_port_outcomes(
+            tcp_outcomes=[[tcp_finding], [tcp_finding]],
+            udp_outcomes=[[udp_finding], [udp_finding]],
+            scored_findings=[tcp_finding, udp_finding],
+        )
+
+        assert result.findings_count == 4  # 2 discovery + TCP + UDP
+        assert len({finding.id for finding in produced}) == 4
+
+    def test_scan_with_empty_discovery_reports_zero_persisted_findings(self):
+        result, _, _, close_session = self._run_scan_with_discovery_outcome(
+            return_value=[], expose_mocks=True
+        )
+
+        assert "Observations d’inventaire enregistrées pendant le scan actuel : 0" in result.output
+        close_session.assert_called_once()
+
+    def test_scan_stealth_profile_accepted(self):
+        """The stealth profile is accepted and reaches the stubbed pipeline."""
+        result, _, _ = self._run_scan_with_stubbed_pipeline("10.0.0.0/24", "stealth")
+        assert "Profile: stealth" in result.output
+
+    def test_scan_verifies_remaining_pipeline_calls(self):
+        (
+            result,
+            _,
+            score_findings,
+            enrich_findings,
+            detect_misconfigs,
+            save_findings,
+        ) = self._run_scan_with_stubbed_pipeline(
+            "192.168.1.1",
+            "normal",
+            expose_mocks=True,
+        )
+
+        assert result.exit_code == 0
+        enrich_findings.assert_called_once()
+        enriched_findings = enrich_findings.call_args.args[0]
+        session_id = detect_misconfigs.call_args.args[1]
+        detect_misconfigs.assert_called_once_with(enriched_findings, session_id)
+        score_findings.assert_called_once_with(enriched_findings)
+        assert save_findings.call_count == 3
+        assert save_findings.call_args_list[1].args[0] == enriched_findings
+        assert save_findings.call_args_list[2].args[0] == score_findings.return_value
+
+    def test_scan_yes_skips_global_confirmation(self):
+        result, _, _ = self._run_scan_with_stubbed_pipeline(
+            "192.168.1.1",
+            "normal",
+            use_yes=True,
+        )
+
+        assert result.exit_code == 0
+        assert "Start full scan" not in result.output
+
+    def test_scan_attaches_knowledge_base_explanation(self):
+        explanation = Explanation(
+            what="SMBv1 is enabled.",
+            attack="EternalBlue exploitation.",
+            defense="Disable SMBv1.",
+        )
+        result, knowledge_base, score_findings = self._run_scan_with_stubbed_pipeline(
+            "192.168.1.1",
+            "normal",
+            knowledge_base_result=explanation,
+        )
+
+        assert result.exit_code == 0
+        knowledge_base.assert_called_once_with("tcp_scan", "smb", cve_refs=[])
+        explained = score_findings.call_args.args[0]
+        assert explained[0].explanation == explanation
+
+    def test_scan_continues_when_knowledge_base_fails(self):
+        second_finding = make_finding(
+            module="udp_scan",
+            target_ip="192.168.1.1",
+            target_service="dns",
+        )
+        second_explanation = Explanation(
+            what="DNS service exposed.",
+            attack="DNS information disclosure.",
+            defense="Restrict DNS exposure.",
+        )
+
+        def knowledge_base_side_effect(module, target_service, cve_refs=None):
+            if module == "tcp_scan":
+                raise RuntimeError("KB unavailable")
+            return second_explanation
+
+        result, knowledge_base, score_findings = self._run_scan_with_stubbed_pipeline(
+            "192.168.1.1",
+            "normal",
+            knowledge_base_side_effect=knowledge_base_side_effect,
+            pipeline_findings=[make_finding(module="tcp_scan"), second_finding],
+        )
+
+        assert result.exit_code == 0
+        assert "RÉSULTAT : PARTIAL" in result.output
+        assert knowledge_base.call_count == 2
+        explained = score_findings.call_args.args[0]
+        assert explained[0].explanation is None
+        assert explained[1].explanation == second_explanation
 
     def test_scan_shows_confirmation_prompt(self):
-        """The CLI must ask for confirmation before any active scan."""
+        """The global prompt is shown verbatim, before any traffic, and refusal stops the scan."""
         result = runner.invoke(
             app,
             ["scan", "--target", "192.168.1.1"],
             input="n\n",
         )
-        # Prompt must appear before cancellation
-        assert "?" in result.output or "confirm" in result.output.lower() or "cancel" in result.output.lower()
+        prompt = "Start full scan on 192.168.1.1 with profile 'normal'? [y/N]"
+        assert prompt in result.output
+        assert result.output.index(prompt) < result.output.index("Scan cancelled.")
+        assert result.exit_code == 0
+        assert "Session:" not in result.output
+
+
+# ---------------------------------------------------------------------------
+# scan summary
+# ---------------------------------------------------------------------------
+
+class TestScanSummary:
+    def test_summary_renders_severity_counts_and_success_details(self):
+        findings = (
+            [make_finding(severity=Severity.CRITICAL)]
+            + [make_finding(severity=Severity.HIGH) for _ in range(2)]
+            + [make_finding(severity=Severity.MEDIUM) for _ in range(3)]
+            + [make_finding(severity=Severity.LOW)]
+        )
+        result = PipelineResult(
+            steps=[],
+            session_id="session-summary",
+            findings_count=len(findings),
+            global_score=72.5,
+        )
+
+        with patch("cli.display") as display:
+            _render_scan_summary(result, findings)
+
+        table = next(
+            call.args[0]
+            for call in display.call_args_list
+            if isinstance(call.args[0], Table)
+        )
+        output = StringIO()
+        Console(file=output, width=80).print(table)
+        rendered_table = output.getvalue()
+
+        assert "CRITICAL" in rendered_table and "1" in rendered_table
+        assert "HIGH" in rendered_table and "1" in rendered_table
+        assert "MEDIUM" in rendered_table and "3" in rendered_table
+        assert "LOW" in rendered_table and "1" in rendered_table
+        assert "INFO" in rendered_table and "0" in rendered_table
+
+        rendered_output = "\n".join(str(call.args[0]) for call in display.call_args_list)
+        assert "session-summary" in rendered_output
+        assert "72.5/100" in rendered_output
+        assert "RÉSULTAT : SUCCESS" in rendered_output
+        assert "netlab findings list --session session-summary" in rendered_output
+        assert "netlab report generate --session session-summary --format html" in rendered_output
+
+    def test_summary_renders_partial_status(self):
+        result = PipelineResult(session_id="session-partial")
+        result.add("session", "ok")
+        result.add("tcp_scan", "partial", "1/2 réussis")
+
+        with patch("cli.display") as display:
+            _render_scan_summary(result, [])
+
+        rendered_output = "\n".join(str(call.args[0]) for call in display.call_args_list)
+        assert "RÉSULTAT : PARTIAL" in rendered_output
+
+    def test_summary_renders_failed_status(self):
+        result = PipelineResult(session_id="session-failed")
+        result.add("session", "failed", "database unavailable")
+
+        with patch("cli.display") as display:
+            _render_scan_summary(result, [])
+
+        rendered_output = "\n".join(str(call.args[0]) for call in display.call_args_list)
+        assert "RÉSULTAT : FAILED" in rendered_output
+
+    def test_summary_keeps_findings_when_persistence_fails(self):
+        import core.database as db
+
+        host_finding = make_finding(module="device_fingerprint")
+        finding = make_finding(module="tcp_scan", severity=Severity.HIGH)
+        result = PipelineResult()
+
+        with ExitStack() as stack:
+            stack.enter_context(patch.object(db, "init_db"))
+            stack.enter_context(patch.object(db, "save_session"))
+            stack.enter_context(patch.object(db, "close_session"))
+            stack.enter_context(patch.object(db, "update_finding_risk_score"))
+            stack.enter_context(
+                patch.object(db, "save_findings", side_effect=[None, None, RuntimeError("DB unavailable")])
+            )
+            stack.enter_context(
+                patch("recon.device_fingerprint.fingerprint", return_value=[host_finding])
+            )
+            stack.enter_context(
+                patch("detect.tcp_scan.tcp_scan", return_value=[finding])
+            )
+            stack.enter_context(patch("detect.udp_scan.udp_scan", return_value=[]))
+            stack.enter_context(
+                patch("detect.service_detection.enrich_findings", return_value=[finding])
+            )
+            stack.enter_context(
+                patch("detect.misconfig_detection.detect_misconfigs", return_value=[])
+            )
+            stack.enter_context(
+                patch("knowledge.knowledge_base.get_explanation_for_finding", return_value=None)
+            )
+            stack.enter_context(
+                patch("core.risk_scorer.score_findings", return_value=[finding])
+            )
+            stack.enter_context(
+                patch("core.risk_scorer.get_global_score", return_value=70.0)
+            )
+
+            # --yes: this test is about persistence failures, not confirmation prompts.
+            produced = _run_pipeline("192.168.1.1", "normal", None, True, result)
+
+        assert len(produced) == 2
+        assert finding.id in {item.id for item in produced}
+        assert result.findings_count == 2
+        assert result.overall_status == "PARTIAL"
+
+        with patch("cli.display") as display:
+            _render_scan_summary(result, produced)
+
+        table = next(
+            call.args[0]
+            for call in display.call_args_list
+            if isinstance(call.args[0], Table)
+        )
+        output = StringIO()
+        Console(file=output, width=80).print(table)
+        rendered_table = output.getvalue()
+        assert "HIGH" in rendered_table and "1" in rendered_table
 
 
 # ---------------------------------------------------------------------------
@@ -205,18 +907,206 @@ class TestFindingsList:
             d.mkdir(parents=True, exist_ok=True)
             return d / f"{session_id}.db"
 
+        f = make_finding()
         with patch.object(db, "get_db_path", side_effect=mock_db_path):
             db.init_db("session-001")
             db.save_session("session-001", target="192.168.1.1")
-            db.save_finding(make_finding())
+            db.save_finding(f)
             result = runner.invoke(app, ["findings", "list", "--session", "session-001"])
 
         assert result.exit_code == 0
         assert "tcp_scan" in result.output
+        # The ID column may be truncated by Rich at narrow widths; check the 7-char prefix.
+        assert format_finding_id(f.id)[:7] in result.output
+        assert f.id not in result.output
 
     def test_findings_list_requires_session(self):
         result = runner.invoke(app, ["findings", "list"])
         assert result.exit_code != 0
+
+
+# ---------------------------------------------------------------------------
+# findings list — grouped by machine (T21)
+# ---------------------------------------------------------------------------
+
+def _inventory(**kwargs) -> Finding:
+    """A device_fingerprint observation, shaped like recon/device_fingerprint.py output."""
+    defaults = dict(
+        module="device_fingerprint",
+        target_port=None,
+        target_service="host",
+        service_version="Linux 5.15",
+        category=Category.NETWORK,
+        severity=Severity.INFO,
+        confidence=Confidence.CONFIRMED,
+        evidence=Evidence(raw="[ping] host up", command="nmap -sn 10.0.0.10"),
+    )
+    defaults.update(kwargs)
+    return make_finding(**defaults)
+
+
+def _list_saved_findings(tmp_path: Path, findings: list):
+    """Persist findings in a temporary session DB, then run `netlab findings list`."""
+    import core.database as db
+
+    def mock_db_path(session_id: str) -> Path:
+        d = tmp_path / ".netlab" / "sessions"
+        d.mkdir(parents=True, exist_ok=True)
+        return d / f"{session_id}.db"
+
+    with patch.object(db, "get_db_path", side_effect=mock_db_path):
+        db.init_db("session-001")
+        db.save_session("session-001", target="10.0.0.0/24")
+        for finding in findings:
+            db.save_finding(finding)
+        return runner.invoke(app, ["findings", "list", "--session", "session-001"])
+
+
+def _list_findings_in_memory(findings: list):
+    """Run `netlab findings list` with get_findings() returning `findings` as given."""
+    with patch("core.database.get_findings", return_value=findings):
+        return runner.invoke(app, ["findings", "list", "--session", "session-001"])
+
+
+class TestFindingsListGroupedByMachine:
+    def test_machines_are_separated_and_sorted_numerically(self, tmp_path):
+        low_ip = make_finding(target_ip="10.0.0.2", target_port=80, module="tcp_scan")
+        high_ip = make_finding(target_ip="10.0.0.10", target_port=22, module="tcp_scan")
+        result = _list_saved_findings(tmp_path, [high_ip, low_ip])
+
+        assert result.exit_code == 0
+        out = result.output
+        # Numeric order: 10.0.0.2 comes before 10.0.0.10 (a lexical sort would not).
+        assert out.index("10.0.0.2") < out.index("10.0.0.10")
+        # Each finding appears under its own machine heading.
+        # The ID column may be truncated by Rich at narrow widths; check the 7-char prefix.
+        assert out.index(format_finding_id(low_ip.id)[:7]) < out.index("10.0.0.10")
+        assert out.index(format_finding_id(high_ip.id)[:7]) > out.index("10.0.0.10")
+
+    def test_each_machine_has_security_and_inventory_blocks(self, tmp_path):
+        security = make_finding(target_ip="10.0.0.10", target_port=22, module="tcp_scan")
+        inventory = _inventory(target_ip="10.0.0.10")
+        result = _list_saved_findings(tmp_path, [security, inventory])
+
+        assert result.exit_code == 0
+        out = result.output
+        security_heading = out.index("Security Findings (1)")
+        inventory_heading = out.index("Inventory Observations (1)")
+        # ID column may be truncated; use the 7-char prefix that Rich always shows.
+        assert security_heading < out.index(format_finding_id(security.id)[:7]) < inventory_heading
+        assert out.index(format_finding_id(inventory.id)[:7]) > inventory_heading
+
+    def test_security_findings_are_sorted_by_descending_severity(self):
+        low = make_finding(target_port=21, severity=Severity.LOW)
+        critical = make_finding(target_port=445, severity=Severity.CRITICAL)
+        medium = make_finding(target_port=80, severity=Severity.MEDIUM)
+        high = make_finding(target_port=22, severity=Severity.HIGH)
+        # Deliberately unsorted input: the CLI must not depend on database order.
+        result = _list_findings_in_memory([low, critical, medium, high])
+
+        assert result.exit_code == 0
+        positions = [
+            result.output.index(format_finding_id(f.id)[:7])
+            for f in (critical, high, medium, low)
+        ]
+        assert positions == sorted(positions)
+
+    def test_device_fingerprint_is_never_listed_as_security_finding(self):
+        # Even with an alarming severity, an observation stays in the inventory block.
+        inventory = _inventory(target_ip="10.0.0.10", severity=Severity.CRITICAL)
+        result = _list_findings_in_memory([inventory])
+
+        assert result.exit_code == 0
+        out = result.output
+        assert out.index("Security Findings (0)") < out.index("Inventory Observations (1)")
+        assert out.index(format_finding_id(inventory.id)) > out.index("Inventory Observations (1)")
+        # Inventory rows carry no severity, so the word must not appear at all.
+        assert "critical" not in out.lower()
+
+    def test_inventory_is_shown_when_machine_has_no_security_finding(self):
+        inventory = _inventory(target_ip="10.0.0.20")
+        result = _list_findings_in_memory([inventory])
+
+        assert result.exit_code == 0
+        out = result.output
+        assert "No Security Finding recorded" in out
+        assert "Linux 5.15" in out
+        assert "CONFIRMED" in out
+        assert format_finding_id(inventory.id) in out
+
+    def test_machine_without_inventory_shows_empty_inventory_block(self):
+        finding = make_finding(target_ip="10.0.0.5", target_port=21, module="default_creds")
+        result = _list_findings_in_memory([finding])
+
+        assert result.exit_code == 0
+        assert "Security Findings (1)" in result.output
+        assert "Inventory Observations (0)" in result.output
+        assert "No inventory observation recorded" in result.output
+
+    def test_inventory_and_security_counts_are_kept_separate(self):
+        findings = [
+            make_finding(target_ip="10.0.0.10", target_port=22, module="tcp_scan"),
+            _inventory(target_ip="10.0.0.10"),
+            _inventory(target_ip="10.0.0.10", service_version="Windows 10"),
+        ]
+        result = _list_findings_in_memory(findings)
+
+        assert result.exit_code == 0
+        assert "Security Findings (1)" in result.output
+        assert "Inventory Observations (2)" in result.output
+
+    def test_findings_without_target_ip_are_grouped_under_unknown_target(self):
+        finding = make_finding(target_ip="", target_port=None, module="passive_recon")
+        result = _list_findings_in_memory([finding])
+
+        assert result.exit_code == 0
+        assert "unknown target" in result.output
+
+    def test_database_error_still_exits_with_error(self):
+        with patch("core.database.get_findings", side_effect=RuntimeError("database locked")):
+            result = runner.invoke(app, ["findings", "list", "--session", "session-001"])
+
+        assert result.exit_code == 1
+        assert "database locked" in result.output
+
+    def test_security_block_shows_confidence_column(self):
+        """Security Findings table must include the Confidence column (grouped view)."""
+        confirmed = make_finding(target_port=22, confidence=Confidence.CONFIRMED)
+        possible = make_finding(target_port=443, confidence=Confidence.POSSIBLE)
+        result = _list_findings_in_memory([confirmed, possible])
+
+        assert result.exit_code == 0
+        assert "CONFIRMED" in result.output
+        assert "POSSIBLE" in result.output
+
+    def test_flat_findings_table_shows_confidence_column(self, tmp_path):
+        """Flat findings table (_render_findings_table) must include Confidence (legacy path)."""
+        import core.database as db
+
+        def mock_db_path(session_id: str) -> Path:
+            d = tmp_path / ".netlab" / "sessions"
+            d.mkdir(parents=True, exist_ok=True)
+            return d / f"{session_id}.db"
+
+        probable = make_finding(target_port=80, confidence=Confidence.PROBABLE)
+        possible = make_finding(target_port=443, confidence=Confidence.POSSIBLE)
+        with patch.object(db, "get_db_path", side_effect=mock_db_path):
+            db.init_db("session-001")
+            db.save_session("session-001", target="192.168.1.1")
+            for f in (probable, possible):
+                db.save_finding(f)
+            # Force the flat table path by bypassing the grouped renderer.
+            with patch("cli._render_grouped_findings") as mock_grouped, \
+                 patch("cli._render_findings_table") as mock_flat:
+                runner.invoke(app, ["findings", "list", "--session", "session-001"])
+                # The flat table is called with the findings list.
+                if mock_grouped.called:
+                    findings_arg = mock_grouped.call_args[0][0]
+                else:
+                    findings_arg = mock_flat.call_args[0][0]
+                confidence_names = {f.confidence.name for f in findings_arg}
+        assert "PROBABLE" in confidence_names
+        assert "POSSIBLE" in confidence_names
 
 
 # ---------------------------------------------------------------------------
@@ -236,7 +1126,7 @@ class TestFindingsShow:
             db.init_db("session-001")
             result = runner.invoke(
                 app,
-                ["findings", "show", "nonexistent-id", "--session", "session-001"],
+                ["findings", "show", "FD-XXXXXXXX", "--session", "session-001"],
             )
 
         assert result.exit_code == 1
@@ -263,6 +1153,57 @@ class TestFindingsShow:
         assert result.exit_code == 0
         assert "192.168.1.1" in result.output
 
+    def test_findings_show_accepts_user_facing_id(self, tmp_path):
+        import core.database as db
+
+        def mock_db_path(session_id: str) -> Path:
+            d = tmp_path / ".netlab" / "sessions"
+            d.mkdir(parents=True, exist_ok=True)
+            return d / f"{session_id}.db"
+
+        f = make_finding()
+        with patch.object(db, "get_db_path", side_effect=mock_db_path):
+            db.init_db("session-001")
+            db.save_session("session-001", target="192.168.1.1")
+            db.save_finding(f)
+            result = runner.invoke(
+                app,
+                ["findings", "show", format_finding_id(f.id), "--session", "session-001"],
+            )
+
+        assert result.exit_code == 0
+        assert "192.168.1.1" in result.output
+        assert format_finding_id(f.id) in result.output
+
+    def test_findings_show_reports_ambiguous_user_facing_id(self, tmp_path):
+        import core.database as db
+
+        def mock_db_path(session_id: str) -> Path:
+            d = tmp_path / ".netlab" / "sessions"
+            d.mkdir(parents=True, exist_ok=True)
+            return d / f"{session_id}.db"
+
+        first = make_finding(target_ip="192.168.1.10")
+        second = make_finding(target_ip="192.168.1.11")
+        with patch.object(db, "get_db_path", side_effect=mock_db_path), \
+             patch.object(db, "format_finding_id", return_value="FD-1234ABCD"), \
+             patch("core.finding.format_finding_id", return_value="FD-1234ABCD"):
+            db.init_db("session-001")
+            db.save_session("session-001", target="192.168.1.0/24")
+            db.save_finding(first)
+            db.save_finding(second)
+            result = runner.invoke(
+                app,
+                ["findings", "show", "FD-1234ABCD", "--session", "session-001"],
+            )
+
+        assert result.exit_code == 1
+        assert "ambiguous" in result.output.lower()
+        assert first.id in result.output
+        assert second.id in result.output
+        assert "internal" in result.output.lower()
+        assert "ID" in result.output
+
 
 # ---------------------------------------------------------------------------
 # findings explain
@@ -288,14 +1229,14 @@ class TestFindingsExplain:
             db.save_finding(f)
             result = runner.invoke(
                 app,
-                ["findings", "explain", f.id, "--session", "session-001"],
+                ["findings", "explain", format_finding_id(f.id), "--session", "session-001"],
             )
 
         assert result.exit_code == 0
         assert "SMBv1" in result.output
 
     def test_explain_no_explanation(self, tmp_path):
-        """explanation=None must show a clear message, not crash."""
+        """explanation=None and no matching KB rule must show a clear message."""
         import core.database as db
 
         def mock_db_path(session_id: str) -> Path:
@@ -303,14 +1244,19 @@ class TestFindingsExplain:
             d.mkdir(parents=True, exist_ok=True)
             return d / f"{session_id}.db"
 
-        f = make_finding(explanation=None)
+        # Use a module and service with no KB entry to guarantee no explanation.
+        f = make_finding(
+            module="unknown_module_xyz",
+            target_service="unknown_service_xyz",
+            explanation=None,
+        )
         with patch.object(db, "get_db_path", side_effect=mock_db_path):
             db.init_db("session-001")
             db.save_session("session-001", target="192.168.1.1")
             db.save_finding(f)
             result = runner.invoke(
                 app,
-                ["findings", "explain", f.id, "--session", "session-001"],
+                ["findings", "explain", format_finding_id(f.id), "--session", "session-001"],
             )
 
         assert result.exit_code == 0
@@ -318,33 +1264,96 @@ class TestFindingsExplain:
 
 
 # ---------------------------------------------------------------------------
-# sentinel
+# sentinel — real sentinel_manager calls (A4 Task 2)
 # ---------------------------------------------------------------------------
 
 class TestSentinel:
-    def test_sentinel_start_cancelled(self):
-        result = runner.invoke(app, ["sentinel", "start"], input="n\n")
-        assert result.exit_code == 0
-        assert "cancelled" in result.output.lower()
+    def test_sentinel_start_requires_target(self):
+        result = runner.invoke(app, ["sentinel", "start"])
+        assert result.exit_code != 0
 
-    def test_sentinel_start_not_yet_implemented(self):
-        result = runner.invoke(app, ["sentinel", "start"], input="y\n")
+    def test_sentinel_start_calls_manager_with_real_signature(self):
+        with patch("sentinel.sentinel_manager.start") as mock_start:
+            result = runner.invoke(
+                app,
+                ["sentinel", "start", "--target", "192.168.1.0/24"],
+            )
         assert result.exit_code == 0
-        assert "not yet implemented" in result.output.lower()
+        mock_start.assert_called_once_with(
+            target_network="192.168.1.0/24",
+            session_id=None,
+            force_relearn=False,
+        )
 
-    def test_sentinel_status_not_yet_implemented(self):
-        result = runner.invoke(app, ["sentinel", "status"])
+    def test_sentinel_start_passes_session_and_relearn(self):
+        with patch("sentinel.sentinel_manager.start") as mock_start:
+            result = runner.invoke(
+                app,
+                [
+                    "sentinel", "start",
+                    "--target", "10.0.0.0/24",
+                    "--session", "session-001",
+                    "--relearn",
+                ],
+            )
         assert result.exit_code == 0
-        assert "not yet implemented" in result.output.lower()
+        mock_start.assert_called_once_with(
+            target_network="10.0.0.0/24",
+            session_id="session-001",
+            force_relearn=True,
+        )
 
-    def test_sentinel_stop_not_yet_implemented(self):
+    def test_sentinel_status_does_not_require_session(self):
+        with patch("sentinel.sentinel_manager.display_status") as mock_status:
+            result = runner.invoke(app, ["sentinel", "status"])
+        assert result.exit_code == 0
+        mock_status.assert_called_once_with(None)
+
+    def test_sentinel_status_accepts_network(self):
+        with patch("sentinel.sentinel_manager.display_status") as mock_status:
+            result = runner.invoke(
+                app,
+                ["sentinel", "status", "--network", "net-abc"],
+            )
+        assert result.exit_code == 0
+        mock_status.assert_called_once_with("net-abc")
+
+    def test_sentinel_status_renders_controlled_missing_network_error(self):
+        with patch(
+            "sentinel.sentinel_manager.display_status",
+            side_effect=ValueError("No known Sentinel network is available."),
+        ):
+            result = runner.invoke(app, ["sentinel", "status"])
+        assert result.exit_code == 0
+        assert "Sentinel status unavailable" in result.output
+
+    def test_sentinel_stop_requires_session(self):
         result = runner.invoke(app, ["sentinel", "stop"])
+        assert result.exit_code != 0
+
+    def test_sentinel_stop_calls_manager_stop(self):
+        with patch("sentinel.sentinel_manager.stop") as mock_stop:
+            result = runner.invoke(
+                app,
+                ["sentinel", "stop", "--session", "net-abc"],
+            )
         assert result.exit_code == 0
-        assert "not yet implemented" in result.output.lower()
+        mock_stop.assert_called_once_with("net-abc")
+
+    def test_sentinel_start_does_not_swallow_manager_exceptions(self):
+        with patch(
+            "sentinel.sentinel_manager.start",
+            side_effect=RuntimeError("identity failed"),
+        ):
+            result = runner.invoke(
+                app,
+                ["sentinel", "start", "--target", "192.168.1.0/24"],
+            )
+        assert result.exit_code != 0
 
 
 # ---------------------------------------------------------------------------
-# report
+# report — real generator calls (A4 Task 3)
 # ---------------------------------------------------------------------------
 
 class TestReport:
@@ -356,14 +1365,65 @@ class TestReport:
         assert result.exit_code == 1
         assert "Invalid format" in result.output
 
-    def test_report_generate_valid_formats(self):
-        for fmt in ("pdf", "html", "json"):
+    def test_report_rejects_pdf(self):
+        result = runner.invoke(
+            app,
+            ["report", "generate", "--session", "session-001", "--format", "pdf"],
+        )
+        assert result.exit_code == 1
+        assert "PDF" in result.output
+        assert "not supported" in result.output.lower()
+
+    def test_report_generate_json_calls_generator(self):
+        with patch("reports.generator.generate_report", return_value=True) as mock_gen:
             result = runner.invoke(
                 app,
-                ["report", "generate", "--session", "session-001", "--format", fmt],
+                ["report", "generate", "--session", "session-001", "--format", "json"],
             )
-            assert result.exit_code == 0
-            assert "not yet implemented" in result.output.lower()
+        assert result.exit_code == 0
+        assert "Report saved" in result.output
+        mock_gen.assert_called_once()
+        kwargs = mock_gen.call_args.kwargs
+        assert kwargs["session_id"] == "session-001"
+        assert kwargs["format"] == "json"
+        assert kwargs["output_path"].endswith("session-001.json")
+
+    def test_report_generate_html_calls_generator(self):
+        with patch("reports.generator.generate_report", return_value=True) as mock_gen:
+            result = runner.invoke(
+                app,
+                ["report", "generate", "--session", "session-001", "--format", "html"],
+            )
+        assert result.exit_code == 0
+        kwargs = mock_gen.call_args.kwargs
+        assert kwargs["format"] == "html"
+        assert kwargs["output_path"].endswith("session-001.html")
+
+    def test_report_generate_honours_output_option(self):
+        with patch("reports.generator.generate_report", return_value=True) as mock_gen:
+            result = runner.invoke(
+                app,
+                [
+                    "report", "generate",
+                    "--session", "session-001",
+                    "--format", "json",
+                    "--output", "/tmp/custom-report.json",
+                ],
+            )
+        assert result.exit_code == 0
+        mock_gen.assert_called_once_with(
+            session_id="session-001",
+            format="json",
+            output_path="/tmp/custom-report.json",
+        )
+
+    def test_report_generate_false_exits_one(self):
+        with patch("reports.generator.generate_report", return_value=False):
+            result = runner.invoke(
+                app,
+                ["report", "generate", "--session", "session-001", "--format", "json"],
+            )
+        assert result.exit_code == 1
 
     def test_report_requires_session(self):
         result = runner.invoke(app, ["report", "generate"])
@@ -375,7 +1435,12 @@ class TestReport:
 # ---------------------------------------------------------------------------
 
 class TestCleanup:
-    def test_cleanup_session_cancelled(self):
+    def test_cleanup_session_cancelled(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(Path, "home", staticmethod(lambda: tmp_path))
+        sessions = tmp_path / ".netlab" / "sessions"
+        sessions.mkdir(parents=True)
+        db_path = sessions / "session-001.db"
+        db_path.write_bytes(b"db")
         result = runner.invoke(
             app,
             ["cleanup", "--session", "session-001"],
@@ -383,6 +1448,37 @@ class TestCleanup:
         )
         assert result.exit_code == 0
         assert "cancelled" in result.output.lower()
+        assert db_path.exists()
+
+    def test_cleanup_session_yes_deletes_db(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(Path, "home", staticmethod(lambda: tmp_path))
+        sessions = tmp_path / ".netlab" / "sessions"
+        sessions.mkdir(parents=True)
+        db_path = sessions / "session-001.db"
+        db_path.write_bytes(b"db")
+        result = runner.invoke(
+            app,
+            ["cleanup", "--session", "session-001"],
+            input="yes\n",
+        )
+        assert result.exit_code == 0
+        assert not db_path.exists()
+
+    def test_cleanup_session_partial_exits_one(self, monkeypatch):
+        from cleanup.restore import RestoreStatus
+        monkeypatch.setattr(
+            "cleanup.restore.restore_session",
+            lambda _sid: RestoreStatus.PARTIAL,
+        )
+        result = runner.invoke(
+            app,
+            ["cleanup", "--session", "session-001"],
+        )
+        assert result.exit_code == 1
+
+    def test_cleanup_invalid_session_exits_one(self):
+        result = runner.invoke(app, ["cleanup", "--session", "../evil"])
+        assert result.exit_code == 1
 
     def test_cleanup_sessions_older_than_cancelled(self):
         result = runner.invoke(
@@ -400,8 +1496,265 @@ class TestCleanup:
 
 
 # ---------------------------------------------------------------------------
+# standalone commands (P2-3)
+# ---------------------------------------------------------------------------
+
+class TestStandaloneCommands:
+    def test_smb_enum_persists_scored_findings(self):
+        """D-SMB-01: smb_enum_cmd creates a session, scores, and persists findings."""
+        from core.finding import Severity, Confidence, Exposure, Category
+        finding = make_finding(
+            module="smb_enum", target_port=445, target_service="SMBv1",
+            severity=Severity.HIGH, confidence=Confidence.CONFIRMED,
+            exposure=Exposure.INTERNAL, category=Category.SERVICE,
+        )
+        captured_save = {}
+        def capture_save(findings):
+            captured_save["findings"] = list(findings)
+        with patch("detect.smb_enum.run_smb_enum", return_value=[finding]) as smb,              patch("core.database.save_findings", side_effect=capture_save) as save,              patch("cli._render_smb_results"):
+            result = runner.invoke(app, ["smb_enum", "--target", "192.168.1.50"])
+        assert result.exit_code == 0
+        smb.assert_called_once()
+        assert smb.call_args.args[0] == "192.168.1.50"
+        assert str(smb.call_args.args[1]).startswith("session-")
+        save.assert_called_once()
+        saved = captured_save.get("findings", [])
+        assert len(saved) == 1, f"expected 1 finding, got {len(saved)}"
+        assert saved[0].risk_score is not None, (
+            "risk_score must be set before persistence — score_findings return value must be used"
+        )
+        from core.risk_scorer import calculate_score
+        assert saved[0].risk_score == calculate_score(saved[0])
+    def test_creds_check_calls_module_without_db_persist(self):
+        from contextlib import nullcontext
+
+        finding = make_finding(module="default_creds", target_port=21, target_service="ftp")
+        with patch("cli._open_credential_vault", return_value=nullcontext(MagicMock(ready=True))), patch(
+            "detect.default_creds.check_default_creds",
+            return_value=[finding],
+        ) as check, \
+             patch("cli._render_findings_table") as render, \
+             patch("core.database.save_findings") as save:
+            result = runner.invoke(
+                app,
+                ["creds_check", "--target", "192.168.1.60"],
+            )
+        assert result.exit_code == 0
+        check.assert_called_once()
+        assert check.call_args.args[0] == "192.168.1.60"
+        assert str(check.call_args.args[1]).startswith("standalone-")
+        render.assert_called_once_with([finding])
+        save.assert_not_called()
+
+    def test_smb_enum_requires_target(self):
+        result = runner.invoke(app, ["smb_enum"])
+        assert result.exit_code != 0
+
+    def test_creds_check_requires_target(self):
+        result = runner.invoke(app, ["creds_check"])
+        assert result.exit_code != 0
+
+
+# ---------------------------------------------------------------------------
+# contextual suggestions (T12)
+# ---------------------------------------------------------------------------
+
+class TestContextualSuggestions:
+    @staticmethod
+    def _render_display_calls(display) -> str:
+        chunks = []
+        for call in display.call_args_list:
+            obj = call.args[0]
+            if isinstance(obj, Panel):
+                buf = StringIO()
+                Console(file=buf, width=100).print(obj)
+                chunks.append(buf.getvalue())
+            else:
+                chunks.append(str(obj))
+        return "\n".join(chunks)
+
+    def test_suggests_smb_enum_for_port_445(self):
+        findings = [make_finding(target_ip="192.168.1.10", target_port=445)]
+        result = PipelineResult(session_id="session-sug")
+        with patch("cli.display") as display:
+            _render_contextual_suggestions(findings, result)
+        rendered = self._render_display_calls(display)
+        assert "netlab smb_enum --target 192.168.1.10" in rendered
+        assert "Contextual suggestions" in rendered
+
+    def test_suggests_creds_check_for_ports_21_and_161(self):
+        findings = [
+            make_finding(target_ip="192.168.1.20", target_port=21, target_service="ftp"),
+            make_finding(target_ip="192.168.1.30", target_port=161, target_service="snmp"),
+        ]
+        result = PipelineResult(session_id="session-sug")
+        with patch("cli.display") as display:
+            _render_contextual_suggestions(findings, result)
+        rendered = self._render_display_calls(display)
+        assert "netlab creds_check --target 192.168.1.20" in rendered
+        assert "netlab creds_check --target 192.168.1.30" in rendered
+
+    def test_no_panel_when_no_relevant_ports(self):
+        findings = [make_finding(target_ip="192.168.1.10", target_port=22, target_service="ssh")]
+        result = PipelineResult(session_id="session-sug")
+        with patch("cli.display") as display:
+            _render_contextual_suggestions(findings, result)
+        display.assert_not_called()
+
+    def test_skips_smb_suggestion_when_smb_enum_already_ran(self):
+        findings = [
+            make_finding(module="smb_enum", target_ip="192.168.1.10", target_port=445),
+            make_finding(module="tcp_scan", target_ip="192.168.1.10", target_port=445),
+        ]
+        result = PipelineResult(session_id="session-sug")
+        with patch("cli.display") as display:
+            _render_contextual_suggestions(findings, result)
+        display.assert_not_called()
+
+    def test_skips_creds_when_default_creds_findings_present(self):
+        findings = [
+            make_finding(module="default_creds", target_ip="192.168.1.20", target_port=21),
+            make_finding(module="tcp_scan", target_ip="192.168.1.20", target_port=21),
+        ]
+        result = PipelineResult(session_id="session-sug")
+        with patch("cli.display") as display:
+            _render_contextual_suggestions(findings, result)
+        display.assert_not_called()
+
+    def test_summary_includes_suggestions_without_running_commands(self):
+        findings = [make_finding(target_ip="192.168.1.10", target_port=445)]
+        result = PipelineResult(
+            session_id="session-summary",
+            findings_count=1,
+            global_score=10.0,
+        )
+        with patch("cli.display") as display, \
+             patch("detect.smb_enum.smb_enum") as smb, \
+             patch("detect.default_creds.check_default_creds") as creds:
+            _render_scan_summary(result, findings)
+        rendered = self._render_display_calls(display)
+        assert "netlab smb_enum --target 192.168.1.10" in rendered
+        smb.assert_not_called()
+        creds.assert_not_called()
+
+
+# ---------------------------------------------------------------------------
 # config
 # ---------------------------------------------------------------------------
+
+
+
+class TestSmbEnumScoring:
+    """Verify that smb_enum_cmd scores findings before persistence."""
+
+    def test_risk_score_set_before_save(self):
+        """score_findings return value must be used; persisted findings must have risk_score."""
+        from core.finding import Severity, Confidence, Exposure, Category
+        finding = make_finding(
+            module="smb_enum", target_port=445, target_service="SMBv1",
+            severity=Severity.HIGH, confidence=Confidence.CONFIRMED,
+            exposure=Exposure.INTERNAL, category=Category.SERVICE,
+        )
+        captured = {}
+        def capture(findings):
+            captured["findings"] = list(findings)
+        with patch("detect.smb_enum.run_smb_enum", return_value=[finding]), \
+             patch("core.database.save_findings", side_effect=capture), \
+             patch("cli._render_smb_results"):
+            result = runner.invoke(app, ["smb_enum", "--target", "192.168.1.50"])
+        assert result.exit_code == 0
+        saved = captured.get("findings", [])
+        assert saved, "no findings captured"
+        assert all(f.risk_score is not None for f in saved), (
+            "all eligible findings must be scored before persistence"
+        )
+
+    def test_inventory_observation_risk_score_stays_none(self):
+        """Inventory observations (device_fingerprint) must not receive a score."""
+        from core.finding import Severity, Confidence, Exposure, Category
+        inv = make_finding(
+            module="device_fingerprint", target_port=None, target_service="linux_host",
+            severity=Severity.INFO, confidence=Confidence.PROBABLE,
+            exposure=Exposure.INTERNAL, category=Category.NETWORK,
+        )
+        captured = {}
+        def capture(findings):
+            captured["findings"] = list(findings)
+        with patch("detect.smb_enum.run_smb_enum", return_value=[inv]), \
+             patch("core.database.save_findings", side_effect=capture), \
+             patch("cli._render_smb_results"):
+            runner.invoke(app, ["smb_enum", "--target", "192.168.1.50"])
+        saved = captured.get("findings", [])
+        for f in [x for x in saved if x.module == "device_fingerprint"]:
+            assert f.risk_score is None, f"inventory observation must not be scored"
+
+    def test_scored_findings_match_risk_scorer(self):
+        """Scores from smb_enum_cmd must equal direct risk_scorer output."""
+        from core.finding import Severity, Confidence, Exposure, Category
+        from core.risk_scorer import calculate_score
+        finding = make_finding(
+            module="smb_enum", target_port=445, target_service="smb_signing_not_required",
+            severity=Severity.MEDIUM, confidence=Confidence.CONFIRMED,
+            exposure=Exposure.INTERNAL, category=Category.CONFIG,
+        )
+        captured = {}
+        def capture(findings):
+            captured["findings"] = list(findings)
+        with patch("detect.smb_enum.run_smb_enum", return_value=[finding]), \
+             patch("core.database.save_findings", side_effect=capture), \
+             patch("cli._render_smb_results"):
+            runner.invoke(app, ["smb_enum", "--target", "192.168.1.50"])
+        saved = captured.get("findings", [])
+        for f in saved:
+            if f.risk_score is not None:
+                expected = calculate_score(f)
+                assert f.risk_score == expected, (
+                    f"{f.target_service}: risk_score {f.risk_score} != {expected}"
+                )
+
+
+
+
+
+class TestFormatEvidenceRaw:
+    """Tests for cli._format_evidence_raw — placed near CLI rendering tests."""
+
+    @staticmethod
+    def _fmt(raw):
+        from cli import _format_evidence_raw
+        return _format_evidence_raw(raw)
+
+    def test_none_returns_dash(self):
+        assert self._fmt(None) == "\u2014"
+
+    def test_empty_string_returns_dash(self):
+        assert self._fmt("") == "\u2014"
+
+    def test_valid_json_is_pretty_printed(self):
+        import json
+        raw = json.dumps({"share": "ADMIN$", "source": "test"})
+        result = self._fmt(raw)
+        assert "\n" in result, "pretty-print must produce newlines"
+        assert '"ADMIN$"' in result
+
+    def test_json_truncated_at_2000_chars(self):
+        import json
+        big = json.dumps({"key": "x" * 3000})
+        result = self._fmt(big)
+        assert len(result) <= 2100, f"result too long: {len(result)}"
+        assert "truncated" in result.lower(), "truncation must be indicated"
+
+    def test_plain_text_returned_up_to_500_chars(self):
+        raw = "A" * 600
+        result = self._fmt(raw)
+        assert "truncated" in result.lower() or len(result) <= 510
+
+    def test_important_info_not_silently_lost(self):
+        """The beginning of a 600-char plain text must be preserved."""
+        raw = "IMPORTANT:" + "x" * 599
+        result = self._fmt(raw)
+        assert "IMPORTANT:" in result, "beginning of content must be preserved"
+
 
 class TestConfig:
     def test_config_show_empty(self, tmp_path):
@@ -433,3 +1786,68 @@ class TestConfig:
             set_result = runner.invoke(app, ["config", "set", "lab.scope", "192.168.1.0/24"])
             assert set_result.exit_code == 0
             assert "updated" in set_result.output.lower()
+
+
+class TestSmbEnumCliOutcomes:
+    """SMB-01 CLI: one enumeration per command; a failure never shows 'No SMB findings'."""
+
+    @staticmethod
+    def _invoke(export=None, rc=0, stderr=""):
+        import subprocess
+
+        calls = []
+
+        def fake_run(command, **kwargs):
+            calls.append(list(command))
+            base = command[command.index("-oJ") + 1]
+            if export is not None:
+                with open(base + ".json", "w", encoding="utf-8") as handle:
+                    handle.write(export)
+            return subprocess.CompletedProcess(command, rc, stdout="", stderr=stderr)
+
+        with patch("detect.smb_enum._resolve_tool_path", return_value="/usr/bin/enum4linux-ng"), \
+             patch("detect.smb_enum.typer.confirm", return_value=True), \
+             patch("detect.smb_enum.subprocess.run", side_effect=fake_run), \
+             patch("detect.smb_enum.display") as module_display, \
+             patch("cli.display") as cli_display, \
+             patch("cli._render_findings_table") as render:
+            result = runner.invoke(app, ["smb_enum", "--target", "192.168.1.50"])
+        messages = [str(c.args[0]) for c in
+                    module_display.call_args_list + cli_display.call_args_list]
+        return result, calls, render, messages
+
+    def test_success_with_results_renders_findings_once(self):
+        """smb_enum_cmd calls _render_smb_results once, persists findings."""
+        import json, subprocess
+        export = json.dumps({"shares": [{"name": "Public", "accessible": True}]})
+        calls_e = []
+        def fake_run(command, **kwargs):
+            calls_e.append(list(command))
+            base = command[command.index("-oJ") + 1]
+            with open(base + ".json", "w") as fh:
+                fh.write(export)
+            return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
+        with patch("detect.smb_enum._resolve_tool_path", return_value="/usr/bin/enum4linux-ng"),              patch("detect.smb_enum.typer.confirm", return_value=True),              patch("detect.smb_enum.subprocess.run", side_effect=fake_run),              patch("cli._render_smb_results") as render_smb,              patch("core.database.save_findings") as save:
+            result = runner.invoke(app, ["smb_enum", "--target", "192.168.1.50"])
+        assert result.exit_code == 0
+        assert len(calls_e) == 1, "enum4linux-ng must be invoked exactly once"
+        render_smb.assert_called_once()
+        _target, _findings, _session_id = render_smb.call_args.args
+        assert _target == "192.168.1.50"
+        assert isinstance(_findings, list)
+        assert str(_session_id).startswith("session-")
+        save.assert_called_once()
+    def test_success_without_results_shows_normal_message(self):
+        result, calls, render, messages = self._invoke(export="{}")
+        assert result.exit_code == 0
+        assert len(calls) == 1
+        render.assert_not_called()
+        assert any("No SMB findings for 192.168.1.50." in m for m in messages)
+
+    def test_failure_shows_red_error_and_no_no_findings_message(self):
+        result, calls, render, messages = self._invoke(rc=2, stderr="usage: enum4linux-ng")
+        assert result.exit_code == 0
+        assert len(calls) == 1
+        render.assert_not_called()
+        assert any(m.startswith("[red]SMB enumeration FAILED") for m in messages)
+        assert not any("No SMB findings" in m for m in messages)

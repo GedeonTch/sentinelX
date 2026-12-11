@@ -62,6 +62,18 @@ PROFILE_FLAGS = {
 
 
 # ---------------------------------------------------------------------------
+# Public scan outcomes
+# ---------------------------------------------------------------------------
+
+class UdpScanFailed(Exception):
+    """Raised when a UDP scan cannot produce a valid result."""
+
+
+class UdpScanCancelled(Exception):
+    """Raised when the user cancels a UDP scan."""
+
+
+# ---------------------------------------------------------------------------
 # Public entry point
 # ---------------------------------------------------------------------------
 
@@ -70,32 +82,41 @@ def udp_scan(
     session_id: str,
     profile: str = "normal",
     ports: str = DEFAULT_UDP_PORTS,
+    auto_confirm: bool = False,
 ) -> List[Finding]:
     """Scan UDP ports on a target and return one Finding per confirmed open port.
 
     Requires root/sudo on Linux for raw socket access.
-    Asks for (y/n) confirmation before sending any traffic.
+    Asks for (y/n) confirmation before sending any traffic,
+    unless auto_confirm=True (used by netlab scan --yes pipeline).
 
     Args:
-        target:     IP address or hostname to scan.
-        session_id: Current audit session ID.
-        profile:    Scan profile — normal, stealth, aggressive.
-        ports:      Port list/range (nmap format).
+        target:       IP address or hostname to scan.
+        session_id:   Current audit session ID.
+        profile:      Scan profile — normal, stealth, aggressive.
+        ports:        Port list/range (nmap format).
+        auto_confirm: If True, skip the (y/n) prompt. Default False.
 
     Returns:
-        List[Finding]: One Finding per confirmed open UDP port.
+        List[Finding]: One Finding per confirmed open UDP port. Empty only
+                       when the scan succeeds and no open ports are found.
+
+    Raises:
+        UdpScanFailed: If Nmap fails or returns invalid XML.
+        UdpScanCancelled: If the user cancels this host scan.
     """
     if profile not in PROFILE_FLAGS:
         display(f"[red]Unknown profile '{profile}'. Using 'normal'.[/red]")
         profile = "normal"
 
-    confirmed = typer.confirm(
-        f"[udp_scan] Scan UDP ports on {target} (profile: {profile})? "
-        f"[requires root, may be slow]"
-    )
-    if not confirmed:
-        display("[yellow]UDP scan cancelled.[/yellow]")
-        return []
+    if not auto_confirm:
+        confirmed = typer.confirm(
+            f"[udp_scan] Scan UDP ports on {target} (profile: {profile})? "
+            f"[requires root, may be slow]"
+        )
+        if not confirmed:
+            display("[yellow]UDP scan cancelled.[/yellow]")
+            raise UdpScanCancelled(f"User cancelled UDP scan for {target}")
 
     display(f"[cyan]Starting UDP scan on {target} (profile: {profile})...[/cyan]")
     display("[dim]UDP scanning is slow — only common ports are scanned by default.[/dim]")
@@ -110,7 +131,13 @@ def udp_scan(
 
     if not xml_output:
         display(f"[yellow]No response from nmap UDP scan on {target}.[/yellow]")
-        return []
+        raise UdpScanFailed(f"Nmap UDP scan returned no result for {target}")
+
+    try:
+        ET.fromstring(xml_output)
+    except ET.ParseError as exc:
+        display("[red]Failed to parse nmap UDP XML output.[/red]")
+        raise UdpScanFailed(f"Invalid nmap UDP XML output for {target}") from exc
 
     findings = _parse_udp_xml(xml_output, target, session_id)
 
@@ -146,9 +173,11 @@ def _run_nmap_udp(target: str, profile: str, ports: str) -> Optional[str]:
             text=True,
             timeout=600,  # UDP scans are slower
         )
-        if result.returncode not in (0, 1):
-            display(f"[yellow]nmap warning (exit {result.returncode}): "
-                    f"{result.stderr.strip()[:200]}[/yellow]")
+        if result.returncode != 0:
+            display(f"[red]nmap UDP scan failed (exit {result.returncode}): "
+                    f"{result.stderr.strip()[:200]}[/red]")
+            # Never turn a privilege/error exit into a successful empty scan.
+            return None
         return result.stdout if result.stdout.strip() else None
     except FileNotFoundError:
         display("[red]nmap not found. Run 'netlab doctor'.[/red]")

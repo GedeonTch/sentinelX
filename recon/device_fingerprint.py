@@ -41,36 +41,56 @@ from core.finding import (
     Exposure,
 )
 from core.logger import display
+from core.process_control import run_process
 from rich.progress import Progress, SpinnerColumn, TextColumn, BarColumn, TaskProgressColumn
+
+
+# ---------------------------------------------------------------------------
+# Discovery outcomes
+# ---------------------------------------------------------------------------
+
+class DiscoveryCancelled(Exception):
+    """Raised when the user refuses the discovery confirmation."""
+
+
+class DiscoveryFailed(Exception):
+    """Raised when the discovery tool cannot provide a valid result."""
 
 
 # ---------------------------------------------------------------------------
 # Public entry point
 # ---------------------------------------------------------------------------
 
-def fingerprint(target: str, session_id: str) -> List[Finding]:
+def fingerprint(target: str, session_id: str, auto_confirm: bool = False) -> List[Finding]:
     """Discover active hosts on a target and fingerprint their OS.
 
     Performs two nmap passes:
       1. Ping scan to find active hosts
       2. OS detection on each active host
 
-    Asks for (y/n) confirmation before sending any network traffic.
+    Asks for (y/n) confirmation before sending any network traffic,
+    unless auto_confirm=True (used by netlab scan --yes pipeline).
 
     Args:
-        target:     IP address or CIDR range (e.g. "192.168.1.0/24").
-        session_id: Current audit session ID — stamped on every Finding.
+        target:       IP address or CIDR range (e.g. "192.168.1.0/24").
+        session_id:   Current audit session ID — stamped on every Finding.
+        auto_confirm: If True, skip the (y/n) prompt. Default False.
 
     Returns:
-        List[Finding]: One Finding per active host. Empty list if no hosts found
-                       or if the user cancels.
+        List[Finding]: One Finding per active host. Empty list when discovery
+                       succeeds but no active hosts are found.
+
+    Raises:
+        DiscoveryCancelled: If the user refuses the discovery confirmation.
+        DiscoveryFailed: If the discovery tool returns no valid result.
     """
-    confirmed = typer.confirm(
-        f"[device_fingerprint] Start host discovery on {target}?"
-    )
-    if not confirmed:
-        display("[yellow]Host discovery cancelled.[/yellow]")
-        return []
+    if not auto_confirm:
+        confirmed = typer.confirm(
+            f"[device_fingerprint] Start host discovery on {target}?"
+        )
+        if not confirmed:
+            display("[yellow]Host discovery cancelled.[/yellow]")
+            raise DiscoveryCancelled("User cancelled host discovery")
 
     display(f"[cyan]Starting host discovery on {target}...[/cyan]")
 
@@ -83,9 +103,9 @@ def fingerprint(target: str, session_id: str) -> List[Finding]:
         progress.add_task(target, total=None)
         ping_xml = _run_nmap_ping(target)
 
-    if not ping_xml:
+    if ping_xml is None:
         display("[yellow]No response from nmap ping scan.[/yellow]")
-        return []
+        raise DiscoveryFailed("Nmap ping scan returned no result")
 
     active_ips = _parse_active_hosts(ping_xml)
     if not active_ips:
@@ -109,7 +129,21 @@ def fingerprint(target: str, session_id: str) -> List[Finding]:
         )
         for ip in active_ips:
             progress.update(task, description=f"Pass 2/2 — OS detection → {ip}")
-            os_xml = _run_nmap_os(ip)
+            try:
+                os_xml = _run_nmap_os(ip)
+            except DiscoveryFailed:
+                # Operational OS failure only: ping discovery remains valid.
+                os_xml = None
+            if os_xml is None:
+                display(
+                    f"[yellow]OS detection unavailable for {ip}; "
+                    "host retained without an OS fingerprint (no OS inferred).[/yellow]"
+                )
+            elif not _has_os_match(os_xml):
+                display(
+                    f"[yellow]OS detection returned no usable fingerprint for {ip}; "
+                    "no OS inferred.[/yellow]"
+                )
             host_findings = _parse_host(
                 ip=ip,
                 ping_xml=ping_xml,
@@ -127,19 +161,21 @@ def fingerprint(target: str, session_id: str) -> List[Finding]:
 # nmap subprocess calls
 # ---------------------------------------------------------------------------
 
-def _run_nmap_ping(target: str) -> Optional[str]:
+def _run_nmap_ping(target: str, should_stop=None) -> Optional[str]:
     """Run a ping scan on a target and return raw XML output.
 
     Command: nmap -sn -oX - <target>
 
     Args:
         target: IP or CIDR range.
+        should_stop: None runs nmap to completion; a callable returning True
+            interrupts nmap and raises ScanInterrupted (Sentinel monitor only).
 
     Returns:
         str: Raw XML string from nmap, or None on error.
     """
     cmd = ["nmap", "-sn", "-oX", "-", target]
-    return _run_nmap(cmd)
+    return _run_nmap(cmd, should_stop=should_stop)
 
 
 def _run_nmap_os(ip: str) -> Optional[str]:
@@ -160,38 +196,37 @@ def _run_nmap_os(ip: str) -> Optional[str]:
     return _run_nmap(cmd, timeout=60)
 
 
-def _run_nmap(cmd: List[str], timeout: int = 300) -> Optional[str]:
+def _run_nmap(cmd: List[str], timeout: int = 300, should_stop=None) -> Optional[str]:
     """Execute an nmap command and return its stdout as a string.
 
     Args:
         cmd:     Full command as a list of strings.
         timeout: Subprocess timeout in seconds (default 300).
+        should_stop: None runs the process to completion; a callable returning
+            True interrupts it and raises ScanInterrupted.
 
     Returns:
         str: stdout of the nmap process, or None if the process failed.
     """
     try:
-        result = subprocess.run(
-            cmd,
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-        )
+        result = run_process(cmd, timeout, should_stop)
         if result.returncode != 0:
             display(
-                f"[yellow]nmap warning (exit {result.returncode}): "
+                f"[yellow]nmap command failed (exit {result.returncode}): "
                 f"{result.stderr.strip()[:200]}[/yellow]"
             )
+            # A non-zero exit is an unavailable scan result, not an empty one.
+            return None
         return result.stdout if result.stdout.strip() else None
-    except FileNotFoundError:
+    except FileNotFoundError as exc:
         display("[red]nmap not found. Run 'netlab doctor' to check dependencies.[/red]")
-        return None
-    except subprocess.TimeoutExpired:
+        raise DiscoveryFailed("nmap executable unavailable") from exc
+    except subprocess.TimeoutExpired as exc:
         display(f"[yellow]nmap timed out after {timeout}s — skipping.[/yellow]")
-        return None
-    except Exception as exc:
+        raise DiscoveryFailed(f"nmap timed out after {timeout}s") from exc
+    except (OSError, UnicodeDecodeError) as exc:
         display(f"[red]nmap error: {exc}[/red]")
-        return None
+        raise DiscoveryFailed(f"nmap error: {exc}") from exc
 
 
 # ---------------------------------------------------------------------------
@@ -209,9 +244,9 @@ def _parse_active_hosts(xml_output: str) -> List[str]:
     """
     try:
         root = ET.fromstring(xml_output)
-    except ET.ParseError:
+    except ET.ParseError as exc:
         display("[red]Failed to parse nmap XML output.[/red]")
-        return []
+        raise DiscoveryFailed("Invalid nmap XML output") from exc
 
     active = []
     for host in root.findall("host"):
@@ -328,6 +363,25 @@ def _extract_mac_hostname(ip: str, xml_output: str) -> Tuple[str, str]:
         return mac, hostname
 
     return "", ""
+
+
+def _has_os_match(os_xml: str) -> bool:
+    """Return whether Nmap produced at least one usable OS match.
+
+    An XML document can be valid while OS detection was skipped, for example
+    when raw-packet privileges are unavailable.  Keeping this check separate
+    prevents that case from being confused with a successful fingerprint.
+    """
+    try:
+        root = ET.fromstring(os_xml)
+    except ET.ParseError:
+        return False
+    return any(
+        match.get("name", "")
+        for host in root.findall("host")
+        for os_elem in host.findall("os")
+        for match in os_elem.findall("osmatch")
+    )
 
 
 def _detect_os(os_xml: str) -> Tuple[str, Confidence]:

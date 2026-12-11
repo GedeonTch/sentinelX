@@ -7,39 +7,50 @@ Rules enforced here:
 - ZERO import sqlite3
 - ZERO print() — display via core/logger.py
 - All scan actions require explicit (y/n) confirmation before execution
-
-Commands (Section L of the steering document):
-    netlab doctor
-    netlab scan --target <ip/cidr> --profile <normal|stealth|aggressive>
-    netlab findings list --session <id>
-    netlab findings show <id>
-    netlab findings explain <id>
-    netlab findings rescan --session <id>
-    netlab sentinel start
-    netlab sentinel status
-    netlab sentinel stop
-    netlab report generate --session <id> --format <pdf|html|json>
-    netlab cleanup --session <id>
-    netlab cleanup --sessions --older-than <duration>
-    netlab config set <key> <value>
-    netlab config show
-    netlab --version
+  (or --yes/-y to confirm the entire pipeline at once)
 """
 
-from typing import List, Optional
+from __future__ import annotations
+
+import dataclasses
+import datetime
+import hashlib
+import ipaddress
+import json
+import uuid
+from copy import copy
+from dataclasses import dataclass, field
+from datetime import timezone
+from typing import TYPE_CHECKING, List, Optional
 
 import typer
-from rich.table import Table
-from rich.panel import Panel
+from typer.core import TyperCommand, TyperGroup
 from rich import box
+from rich.markup import escape
+from rich.panel import Panel
+from rich.rule import Rule
+from rich.table import Table
+from rich.text import Text
 
 from core.dependencies import (
     DependencyCheck,
     check_environment,
+    check_optional_tools,
     check_status,
     environment_ready,
 )
+from core.finding import Finding, Severity, format_finding_id
 from core.logger import display
+from core.user_paths import (
+    CredentialHomeError,
+    CredentialPrivilegeError,
+    require_unprivileged_credentials,
+)
+
+if TYPE_CHECKING:
+    from contextlib import AbstractContextManager
+    from core.credential_vault import CredentialVault
+    from detect.default_creds import CheckReport
 
 # ---------------------------------------------------------------------------
 # Version
@@ -48,26 +59,153 @@ from core.logger import display
 VERSION = "0.1.0-dev"
 
 # ---------------------------------------------------------------------------
+# Pipeline result — in-memory scan status (no new DB table needed)
+# ---------------------------------------------------------------------------
+
+@dataclass
+class StepResult:
+    name: str
+    status: str                         # "ok" | "partial" | "failed"
+    detail: str = ""
+    failed_hosts: List[str] = field(default_factory=list)
+
+    def icon(self) -> str:
+        return {
+            "ok": "✓",
+            "empty": "○",
+            "cancelled": "–",
+            "partial": "⚠",
+            "failed": "✗",
+        }.get(self.status, "?")
+
+    def color(self) -> str:
+        return {
+            "ok": "green",
+            "empty": "yellow",
+            "cancelled": "yellow",
+            "partial": "yellow",
+            "failed": "red",
+        }.get(self.status, "white")
+
+
+@dataclass
+class PipelineResult:
+    steps: List[StepResult] = field(default_factory=list)
+    session_id: str = ""
+    findings_count: int = 0
+    global_score: Optional[float] = None
+    current_findings: List[Finding] = field(default_factory=list)
+    session_findings: Optional[List[Finding]] = None
+
+    def add(self, name: str, status: str, detail: str = "", failed_hosts=None) -> StepResult:
+        sr = StepResult(name, status, detail, failed_hosts or [])
+        self.steps.append(sr)
+        return sr
+
+    @property
+    def overall_status(self) -> str:
+        critical_failed = any(
+            s.status == "failed"
+            for s in self.steps
+            if s.name in ("session", "discover")
+        )
+        if critical_failed:
+            return "FAILED"
+        if any(s.status in ("partial", "failed", "cancelled") for s in self.steps):
+            return "PARTIAL"
+        return "SUCCESS"
+
+    @property
+    def failure_count(self) -> int:
+        return sum(
+            1 for s in self.steps
+            if s.status in ("partial", "failed")
+        )
+
+
+# ---------------------------------------------------------------------------
 # App + sub-apps
 # ---------------------------------------------------------------------------
 
+def _sentinel_help_view(command, prefix):
+    """Return a rendering-only copy; never mutate the shared command or epilog."""
+    view = copy(command)
+    if view.epilog:
+        view.epilog = view.epilog.replace("netlab sentinel", prefix)
+    return view
+
+
+class SentinelHelpGroup(TyperGroup):
+    def format_help(self, ctx, formatter):
+        view = _sentinel_help_view(self, ctx.command_path)
+        TyperGroup.format_help(view, ctx, formatter)
+
+
+class SentinelHelpCommand(TyperCommand):
+    def format_help(self, ctx, formatter):
+        view = _sentinel_help_view(self, ctx.parent.command_path)
+        TyperCommand.format_help(view, ctx, formatter)
+
+
+SCAN_EXAMPLES = """Afficher l’aide et scanner une machine autorisée (confirmations interactives) :
+netlab scan --help
+netlab scan --target 192.168.1.10
+"""
+
+FINDINGS_EXAMPLES = """Remplacer SESSION_ID par l’identifiant affiché dans le bilan du scan :
+netlab findings list --session SESSION_ID
+"""
+
+START_EXAMPLES = """Surveiller un réseau autorisé dans le terminal courant, puis le garder ouvert :
+netlab sentinel start --target 192.168.1.0/24
+"""
+
+STATUS_EXAMPLES = """Dans un second terminal, remplacer NETWORK_ID par le Network ID affiché au démarrage.
+Ce n’est ni le CIDR surveillé, ni le SESSION_ID des Findings :
+netlab sentinel status --network NETWORK_ID
+"""
+
+STOP_EXAMPLES = """Dans un second terminal, demander l’arrêt du réseau désigné par son Network ID :
+netlab sentinel stop --network NETWORK_ID --timeout 30
+"""
+
+SENTINEL_EXAMPLES = (
+    "Exemples d’utilisation\n\n"
+    "Utilisez le point d’entrée indiqué dans ces exemples.\n"
+    "Utilisez uniquement un réseau autorisé et adaptez le CIDR à votre laboratoire.\n\n"
+    + START_EXAMPLES + "\n" + STATUS_EXAMPLES + "\n" + STOP_EXAMPLES
+)
+
+CLI_EXAMPLES = (
+    "Exemples d’utilisation\n\n"
+    "Interface officielle : netlab. Ces exemples ne vérifient pas son installation.\n"
+    "Scannez uniquement une cible autorisée ; adaptez ce réseau privé à votre laboratoire.\n\n"
+    + SCAN_EXAMPLES + "\n" + FINDINGS_EXAMPLES + "\n"
+    + START_EXAMPLES + "\n" + STATUS_EXAMPLES + "\n" + STOP_EXAMPLES
+)
+
 app = typer.Typer(
     name="netlab",
-    help="SentinelX NetLab V1 — educational network audit CLI",
+    help="SentinelX NetLab V1 — audit réseau pédagogique.",
+    epilog=CLI_EXAMPLES,
     no_args_is_help=True,
 )
 
-findings_app = typer.Typer(help="Manage and display findings from a session.")
-sentinel_app = typer.Typer(help="Baseline learning and network change detection.")
-report_app = typer.Typer(help="Generate reports from a session.")
-cleanup_app = typer.Typer(help="Clean up lab artifacts and old sessions.")
-config_app = typer.Typer(help="Read and write NetLab configuration.")
+findings_app = typer.Typer(help="Consulter les Findings d’une session explicite.")
+sentinel_app = typer.Typer(
+    cls=SentinelHelpGroup,
+    help="Apprendre une baseline et surveiller les changements du réseau.",
+    epilog=SENTINEL_EXAMPLES,
+)
+report_app   = typer.Typer(help="Generate reports from a session.")
+cleanup_app  = typer.Typer(help="Clean up lab artifacts and old sessions.")
+config_app   = typer.Typer(help="Read and write NetLab configuration.")
 
 app.add_typer(findings_app, name="findings")
 app.add_typer(sentinel_app, name="sentinel")
-app.add_typer(report_app, name="report")
-app.add_typer(cleanup_app, name="cleanup")
-app.add_typer(config_app, name="config")
+app.add_typer(report_app,   name="report")
+app.add_typer(cleanup_app,  name="cleanup")
+app.add_typer(config_app,   name="config")
 
 
 # ---------------------------------------------------------------------------
@@ -83,15 +221,12 @@ def version_callback(value: bool) -> None:
 @app.callback()
 def main(
     version: Optional[bool] = typer.Option(
-        None,
-        "--version",
-        "-v",
-        callback=version_callback,
-        is_eager=True,
+        None, "--version", "-v",
+        callback=version_callback, is_eager=True,
         help="Show version and exit.",
     ),
 ) -> None:
-    """SentinelX NetLab — educational network audit CLI."""
+    """SentinelX NetLab — audit réseau pédagogique. Voir les exemples ci-dessous."""
 
 
 # ---------------------------------------------------------------------------
@@ -103,23 +238,22 @@ def doctor() -> None:
     """Verify that Python, nmap, enum4linux, and ~/.netlab/ are ready for a scan."""
     checks = check_environment()
     _render_doctor_report(checks)
+    _render_optional_tools(check_optional_tools())
     if not environment_ready(checks):
         display(
             "[red]Environment is not ready.[/red] "
-            "Install missing tools and ensure Python >= 3.10 before running a scan."
+            "Install missing tools and ensure Python >= 3.11 before running a scan."
         )
         raise typer.Exit(code=1)
     display("[green]Environment is ready.[/green]")
 
 
 def _render_doctor_report(checks: List[DependencyCheck]) -> None:
-    """Render one row per DependencyCheck — no logic here."""
     table = Table(title="NetLab environment check", box=box.ROUNDED)
     table.add_column("Name", style="bold")
     table.add_column("Present")
     table.add_column("Version")
     table.add_column("Status")
-
     for check in checks:
         table.add_row(
             check.name,
@@ -130,68 +264,1140 @@ def _render_doctor_report(checks: List[DependencyCheck]) -> None:
     display(table)
 
 
+def _render_optional_tools(items) -> None:
+    """Optional tools never fail the check; a missing one shows its effect."""
+    table = Table(title="Outils optionnels (reconnaissance passive)", box=box.ROUNDED)
+    table.add_column("Name", style="bold")
+    table.add_column("Present")
+    table.add_column("Si absent")
+    for check, effect in items:
+        table.add_row(
+            check.name,
+            "yes" if check.present else "no",
+            "—" if check.present else escape(effect),
+        )
+    display(table)
+
+
 def _status_markup(status: str) -> str:
-    """Map a status token to Rich markup."""
     mapping = {
-        "ok": "[green]ok[/green]",
-        "python_too_old": "[red]python < 3.10[/red]",
-        "failed": "[red]failed[/red]",
-        "missing": "[red]missing[/red]",
+        "ok":            "[green]ok[/green]",
+        "python_too_old":"[red]python < 3.11[/red]",
+        "failed":        "[red]failed[/red]",
+        "missing":       "[red]missing[/red]",
     }
     return mapping.get(status, "[red]unknown[/red]")
 
 
 # ---------------------------------------------------------------------------
-# netlab scan
+# Standalone specialized commands (not called by netlab scan)
+# ---------------------------------------------------------------------------
+
+def _standalone_session_id() -> str:
+    """Ephemeral session id for standalone commands — findings are not persisted."""
+    return f"standalone-{uuid.uuid4().hex[:8]}"
+
+
+@app.command()
+def whois(
+    target: str = typer.Argument(..., help="Domaine ou IPv4 : enregistrements DNS, PTR et données d'enregistrement (RDAP + WHOIS)."),
+) -> None:
+    """Passive DNS and registration lookup. Findings are displayed, not saved."""
+    from recon.dns_enum import dns_report, target_kind
+
+    try:
+        target_kind(target)
+    except ValueError as exc:
+        raise typer.BadParameter(str(exc), param_hint="TARGET") from None
+    try:
+        report = dns_report(target, _standalone_session_id())
+    except KeyboardInterrupt:
+        display("[yellow]whois: interrompu.[/yellow]")
+        raise typer.Exit(code=130) from None
+    _render_domain_report(report)
+
+
+def _render_domain_report(report) -> None:
+    """Render a DomainReport. Domain/IP are always visible; no raw data is printed."""
+    from recon.dns_enum import DNS_OK, DNS_STATUS_LABELS
+    from recon.registration import (
+        SOURCE_RDAP,
+        contact_sections,
+        domain_rows,
+        expiry_notice,
+        nameserver_gap,
+    )
+
+    max_values = 6
+    display(f"[bold]Cible :[/bold] {escape(report.target)} ({report.kind})")
+
+    dns_table = Table(title="Enregistrements DNS", box=box.ROUNDED)
+    dns_table.add_column("Type", style="bold")
+    dns_table.add_column("Statut")
+    dns_table.add_column("Valeurs")
+    for outcome in report.outcomes:
+        status = DNS_STATUS_LABELS.get(outcome.status, outcome.status)
+        if outcome.status == DNS_OK:
+            status += " — autoritative (AA)" if outcome.authoritative else " — non autoritative"
+        values = [escape(v) for v in outcome.values[:max_values]]
+        if len(outcome.values) > max_values:
+            values.append(f"… +{len(outcome.values) - max_values} autres")
+        dns_table.add_row(outcome.record_type, escape(status), "\n".join(values) or "—")
+    display(dns_table)
+
+    if report.kind == "ip":
+        if report.ptr:
+            ptr_table = Table(title="PTR", box=box.ROUNDED)
+            ptr_table.add_column("Adresse")
+            ptr_table.add_column("Nom")
+            for ip, host in report.ptr:
+                ptr_table.add_row(escape(ip), escape(host))
+            display(ptr_table)
+    else:
+        if report.ptr:
+            ptr_table = Table(title="PTR des adresses A", box=box.ROUNDED)
+            ptr_table.add_column("Adresse")
+            ptr_table.add_column("Nom")
+            for ip, host in report.ptr:
+                ptr_table.add_row(escape(ip), escape(host))
+            display(ptr_table)
+        else:
+            display("PTR des adresses A : aucun nom obtenu (pas de réponse, timeout ou absence de donnée).")
+
+    if report.registration is None:
+        return
+
+    summary = report.registration
+    reg_table = Table(title=f"Enregistrement de {escape(summary.domain)}", box=box.ROUNDED)
+    reg_table.add_column("Champ", style="bold")
+    reg_table.add_column("Valeur")
+    reg_table.add_column("Source")
+    for label, value, source in domain_rows(summary):
+        reg_table.add_row(escape(label), escape(value), escape(source))
+    display(reg_table)
+
+    dns_ns = [
+        value
+        for outcome in report.outcomes
+        if outcome.record_type == "NS" and outcome.status == DNS_OK
+        for value in outcome.values
+    ]
+    gap = nameserver_gap(summary, dns_ns)
+    if gap:
+        display(f"[yellow]{escape(gap)}[/yellow]")
+    notice = expiry_notice(summary)
+    if notice:
+        display(f"[yellow]{escape(notice)}[/yellow]")
+
+    for title, rows in contact_sections(summary):
+        contact_table = Table(title=escape(title), box=box.ROUNDED)
+        contact_table.add_column("Champ", style="bold")
+        contact_table.add_column("Valeur")
+        contact_table.add_column("Source")
+        for label, value, source in rows:
+            contact_table.add_row(escape(label), escape(value), escape(source))
+        display(contact_table)
+
+    sources_line = " ; ".join(f"{src.name} : {src.label}" for src in summary.sources)
+    display(f"Sources : {escape(sources_line)}")
+    for divergence in summary.divergences:
+        display(f"[yellow]Divergence : {escape(divergence)}[/yellow]")
+    if summary.primary_source is None:
+        display("[yellow]Aucune source n'a répondu avec des données : l'absence de réponse ne prouve pas que le domaine n'existe pas.[/yellow]")
+    elif summary.primary_source != SOURCE_RDAP:
+        display("[yellow]Données issues de WHOIS seul (RDAP non exploitable) : à confirmer.[/yellow]")
+
+
+@app.command("passive-recon")
+def passive_recon_cmd(
+    network: str = typer.Option("", "--network", "-n", help="Filtre IPv4 : CIDR (192.168.1.0/24), adresse, ou préfixe (192.168.1). Vide = tout."),
+) -> None:
+    """Local passive reconnaissance: ARP cache, /etc/hosts, optional mDNS (asks first).
+
+    No active scan is performed. mDNS sends multicast queries on the local
+    network and runs only after explicit confirmation.
+    """
+    from recon.passive_recon import collect_passive, parse_network_filter
+
+    try:
+        parse_network_filter(network)
+    except ValueError as exc:
+        raise typer.BadParameter(str(exc), param_hint="--network") from None
+
+    mdns_allowed = _confirm_mdns()
+    try:
+        report = collect_passive(network, _standalone_session_id(), mdns_allowed=mdns_allowed)
+    except KeyboardInterrupt:
+        display("[yellow]passive-recon: interrompu.[/yellow]")
+        raise typer.Exit(code=130) from None
+    _render_passive_report(report)
+
+
+def _confirm_mdns() -> bool:
+    """Warn, then ask. Refusal is the default; no terminal means no mDNS."""
+    import sys
+    from recon.passive_recon import MDNS_WARNING
+
+    display(f"[yellow]{escape(MDNS_WARNING)}[/yellow]")
+    if not sys.stdin.isatty():
+        display("[yellow]Pas de terminal interactif : mDNS non lancé.[/yellow]")
+        return False
+    try:
+        return typer.confirm("Lancer avahi-browse maintenant ?", default=False)
+    except (KeyboardInterrupt, typer.Abort):
+        display("[yellow]passive-recon: interrompu.[/yellow]")
+        raise typer.Exit(code=130) from None
+
+
+def _render_passive_report(report) -> None:
+    from recon.passive_recon import SOURCE_MDNS, STATUS_OK
+
+    display(f"[bold]Filtre réseau :[/bold] {escape(report.network)}")
+    table = Table(title="Sources passives", box=box.ROUNDED)
+    table.add_column("Source", style="bold")
+    table.add_column("Statut")
+    table.add_column("Entrées", justify="right")
+    table.add_column("Détail")
+    for source in report.sources:
+        detail = source.detail
+        if source.name == SOURCE_MDNS and source.status == "skipped":
+            detail = "avahi-browse non lancé (refus ou confirmation absente)"
+        table.add_row(
+            escape(source.label),
+            escape(source.status_label),
+            str(source.count) if source.status == STATUS_OK else "—",
+            escape(detail or "—"),
+        )
+    display(table)
+
+    if report.ignored_ipv6:
+        display(f"IPv6 ignorées (non ciblées) : {report.ignored_ipv6}")
+    if report.findings:
+        findings_table = Table(title=f"Entrées locales ({len(report.findings)})", box=box.ROUNDED)
+        findings_table.add_column("Adresse", no_wrap=True)
+        findings_table.add_column("Source")
+        findings_table.add_column("Détail", overflow="fold")
+        for finding in report.findings:
+            findings_table.add_row(
+                escape(finding.target_ip or "—"),
+                escape(finding.target_service or "—"),
+                escape(f"{finding.service_version or '—'}\n{finding.evidence.raw}"),
+            )
+        display(findings_table)
+    elif any(s.status != STATUS_OK and s.status != "skipped" for s in report.sources):
+        display("[yellow]Aucune entrée exploitable : certaines sources n'ont pas pu être lues (voir statuts).[/yellow]")
+    else:
+        display("Aucune entrée locale pour ce filtre.")
+
+
+@app.command("smb_enum")
+def smb_enum_cmd(
+    target: str = typer.Option(..., "--target", "-t", help="IPv4 address of the Windows host."),
+) -> None:
+    """Enumerate SMB shares/domain via enum4linux. Findings are persisted and displayed."""
+    import datetime
+    from datetime import timezone
+    from detect.smb_enum import run_smb_enum
+    from core.database import close_session, init_db, save_findings, save_session
+    from core.finding import format_finding_id
+    from core.risk_scorer import score_findings
+
+    session_id = f"session-{uuid.uuid4().hex[:8]}"
+    try:
+        init_db(session_id)
+        save_session(
+            session_id,
+            target=target,
+            profile="normal",
+            start_time=datetime.datetime.now(timezone.utc).isoformat(),
+        )
+    except Exception as exc:
+        display(f"[red]Could not create session: {escape(str(exc))}[/red]")
+        return
+
+    findings = run_smb_enum(target, session_id)
+
+    if findings is None:
+        try:
+            close_session(session_id, status="failed")
+        except Exception:
+            pass
+        return
+
+    if findings:
+        # score_findings returns NEW objects (uses dataclasses.replace);
+        # the return value must be used for all subsequent operations.
+        findings = score_findings(findings)
+        try:
+            save_findings(findings)
+        except Exception as exc:
+            display(f"[yellow]Warning: could not persist findings: {escape(str(exc))}[/yellow]")
+    try:
+        close_session(session_id, status="completed")
+    except Exception:
+        pass
+
+    _render_smb_results(target, findings, session_id)
+
+
+def _render_smb_results(target: str, findings: list, session_id: str) -> None:
+    """Render SMB enumeration results: inventory, security findings, session info."""
+    from core.finding import format_finding_id
+
+    if not findings:
+        display(f"[yellow]No SMB findings for {target}.[/yellow]")
+        display(f"[bold green]Session :[/bold green] {session_id}")
+        return
+
+    # ── A. Inventory / configuration panel ──────────────────────────────
+    from detect.smb_enum import normalize_smb_output
+    # Extract inventory info directly from first finding's evidence
+    # (re-derive from findings metadata)
+    domain_names = [f.target_service for f in findings
+                    if f.module == "smb_enum" and f.category.value == "network"
+                    and f.target_service not in ("smb_access_refused", "smb_anonymous_share_access",
+                                                  "smb_users_enumerated")]
+    users_findings = [f for f in findings if f.target_service == "smb_users_enumerated"]
+    policy_findings = [f for f in findings if f.target_service == "smb_weak_password_policy"]
+
+    inv_lines: list = []
+    if domain_names:
+        inv_lines.append(f"  [bold]Workgroup/Domain :[/bold] {domain_names[0]}")
+    if users_findings:
+        import json as _json
+        try:
+            ev = _json.loads(users_findings[0].evidence.raw)
+            usernames = ev.get("users", [])
+            count = ev.get("count", len(usernames))
+            inv_lines.append(f"  [bold]Users found      :[/bold] {count}")
+            if usernames:
+                inv_lines.append(f"  [bold]Usernames        :[/bold] {', '.join(str(u) for u in usernames)}")
+        except Exception:
+            pass
+    if policy_findings:
+        import json as _json
+        try:
+            ev = _json.loads(policy_findings[0].evidence.raw)
+            pol_parts = []
+            if "min_password_length" in ev:
+                pol_parts.append(f"min_len={ev['min_password_length']}")
+            if "lockout_threshold" in ev:
+                pol_parts.append(f"lockout={ev['lockout_threshold']}")
+            if pol_parts:
+                inv_lines.append(f"  [bold]Password policy  :[/bold] {', '.join(pol_parts)}")
+        except Exception:
+            pass
+
+    share_findings = [f for f in findings
+                      if f.module == "smb_enum" and f.category.value in ("service", "credential")
+                      and f.target_service not in ("smb_anonymous_share_access",
+                                                     "smb_weak_password_policy",
+                                                     "smb_signing_not_required", "SMBv1")]
+    if share_findings:
+        import json as _json
+        inv_lines.append("  [bold]Shares           :[/bold]")
+        for sf in share_findings:
+            try:
+                ev = _json.loads(sf.evidence.raw)
+                accessible = ev.get("accessible")
+                acc_str = " [accessible]" if accessible is True else (" [denied]" if accessible is False else "")
+            except Exception:
+                acc_str = ""
+            inv_lines.append(f"    {sf.target_service}{acc_str}")
+
+    if inv_lines:
+        display(Panel(
+            "\n".join(inv_lines),
+            title=f"[bold]SMB Inventory — {target}[/bold]",
+            border_style="dim",
+        ))
+
+    # ── B. Security Findings ─────────────────────────────────────────────
+    security = [f for f in findings
+                if f.severity.value not in ("info",)
+                or f.target_service in ("SMBv1", "smb_signing_not_required",
+                                         "smb_anonymous_share_access", "smb_weak_password_policy",
+                                         "smb_share_writable")]
+    if security:
+        _render_findings_table(security)
+    elif findings:
+        display("[dim]No critical security issues detected.[/dim]")
+
+    # ── C. Session info ──────────────────────────────────────────────────
+    display(f"[bold green]Session :[/bold green] {session_id}")
+    if findings:
+        first = findings[0]
+        display(
+            f"[dim]netlab findings show {format_finding_id(first.id)} --session {session_id}[/dim]"
+        )
+
+
+def _require_unprivileged_credentials() -> None:
+    """Enforce DEC-05 before any credential-specific filesystem or network work."""
+    try:
+        require_unprivileged_credentials()
+    except CredentialPrivilegeError as exc:
+        _credential_error(str(exc))
+
+
+def _credential_error(message: str) -> None:
+    """Never let a diagnostic failure expose secret-bearing stack locals."""
+    try:
+        display(Text(message, style="red"))
+    except Exception:
+        pass
+    raise typer.Exit(code=1) from None
+
+
+def _open_credential_vault(writable: bool = False) -> AbstractContextManager[CredentialVault]:
+    """Interactive preparation only; keys never enter CLI arguments or config."""
+    require_unprivileged_credentials()
+    import sys
+    from core.credential_vault import VaultError, default_vault_path, open_vault, validate_vault_location
+    # Fail before requesting secrets if a required backend cannot be loaded.
+    try:
+        import cryptography  # noqa: F401
+        import portalocker  # noqa: F401
+        if sys.platform == "win32":
+            import win32security  # noqa: F401
+    except ImportError:
+        raise VaultError("Credential vault dependencies are unavailable") from None
+    if not sys.stdin.isatty() or not sys.stdout.isatty():
+        raise VaultError("An interactive private terminal is required")
+    try:
+        path = default_vault_path()
+    except CredentialHomeError as exc:
+        raise VaultError(str(exc)) from None
+    absent = validate_vault_location(path)
+    if absent:
+        if not writable:
+            raise VaultError("Vault absent; initialize through creds_check")
+        display("[yellow]No valid vault was found in this user's credential location. "
+                "An older vault may exist under /root/.netlab; this is only a possibility "
+                "and has not been inspected. SentinelX will not inspect, migrate, copy, or "
+                "delete it. A local encrypted vault will be created. Losing its passphrase "
+                "makes its contents unrecoverable. Back up only the encrypted vault.[/yellow]")
+        if not sys.stdin.isatty() or not sys.stdout.isatty():
+            raise VaultError("Interactive confirmation is required to initialize the credential vault")
+        if not typer.confirm("Create the encrypted credential vault?", default=False):
+            raise typer.Abort()
+    phrase = typer.prompt("Vault passphrase", hide_input=True, confirmation_prompt=absent)
+    return open_vault(path, phrase, create=absent, writable=writable)
+
+
+def _render_credential_summary(report: CheckReport) -> None:
+    """Only safe counters and fixed reason codes, never candidate values."""
+    display("Credential verification — no result proves that a service is safe.")
+    for item in report.services:
+        display(Text(f"{item.service}: {item.state}; candidates={item.candidates}; "
+                     f"tested={item.candidates_tested}; attempts={item.attempts}; confirmed={item.outcomes['SUCCESS']}; "
+                     f"stored={item.created + item.updated} (created={item.created}, updated={item.updated}); "
+                     f"save_failures={item.save_failures}; save_uncertain={item.save_uncertain}; reason={item.reason or '—'}"))
+        display(Text("Outcomes (attempts): " + str(dict(item.outcomes))))
+        display(Text("Protocol evidence (attempts): " + str(dict(item.details))))
+        display(Text("Not tested (candidates): " + str(dict(item.skipped))))
+        display(Text("Repetitions not performed (budget or deadline; observed timeouts are in Outcomes): " + str(dict(item.retry_stopped))))
+        if item.service == "ssh":
+            display(Text(f"SSH host keys accepted on first contact and saved: {item.host_keys_learned} "
+                         "(TOFU: not a proof of the server's identity)"))
+    if any(item.save_uncertain for item in report.services):
+        display("[yellow]Vault write outcome uncertain: testing stopped. "
+                "Inspect the vault before retrying; the last record may already exist.[/yellow]")
+    if report.interrupted:
+        display("[yellow]Verification interrupted; previously saved credentials remain in the vault.[/yellow]")
+    display("netlab creds list")
+    display("netlab creds show <id>")
+
+
+@app.command("creds_check")
+def creds_check_cmd(
+    target: str = typer.Option(..., "--target", "-t", help="Single authorized IPv4 address."),
+    dictionary: Optional[str] = typer.Option(None, "--dict", help="UTF-8 JSON Lines candidate file; replaces the built-in catalog."),
+    service: Optional[List[str]] = typer.Option(None, "--service", help="Repeatable: ftp, snmp, ssh (password only) or smb (--dict only; session authentication only). Default: ftp and snmp."),
+    profile: Optional[str] = typer.Option(None, "--profile", help="Applicable built-in product profile; incompatible with --dict."),
+) -> None:
+    """Check FTP and SNMP (default), SSH (--service ssh, password only) or SMB (--service smb with --dict). Accepted secrets go only to the encrypted vault."""
+    _require_unprivileged_credentials()
+    from pathlib import Path
+    from core.credential_vault import VaultError
+    from detect.credential_dictionary import DictionaryError, prepare_candidates
+    from detect.default_creds import CheckReport, check_default_creds
+    report = CheckReport()
+    try:
+        try:
+            address = str(ipaddress.IPv4Address(target))
+        except ValueError:
+            raise DictionaryError("A single IPv4 address is required") from None
+        candidates, selected = prepare_candidates(Path(dictionary) if dictionary is not None else None,
+                                                  service or (), profile)
+        with _open_credential_vault(writable=True) as vault:
+            display("Confirmed authentications will be saved in the encrypted vault only. "
+                    "No identities or secrets enter Findings or reports. "
+                    "Budgets: 3/service, 2/account, 10 total; lockout risk remains.")
+            if not service:
+                display("No --service given: FTP and SNMP are checked. SSH runs only with --service ssh.")
+            if "ssh" in selected:
+                display("SSH: password only; no command, terminal or session channel is opened. "
+                        "On first contact the server host key is accepted and saved in ~/.netlab/ssh_known_hosts "
+                        "(this does not verify the server's identity); a changed key blocks the check.")
+            if "smb" in selected:
+                display("SMB: session authentication only (SMB2/SMB3, NTLM, port 445). No share, file, command or "
+                        "enumeration. Candidates come only from --dict; the domain field is optional. "
+                        "Each attempt is bounded by 10 seconds.")
+            if profile:
+                display("The selected catalog profile must match this authorized product; "
+                        "its applicability is not automatically detected.")
+            findings = check_default_creds(address, _standalone_session_id(), candidates=candidates,
+                                          services=selected, recorder=vault, report=report)
+            if findings:
+                _render_findings_table(findings)
+    except typer.Abort:
+        raise
+    except (CredentialPrivilegeError, DictionaryError, VaultError) as exc:
+        _credential_error(str(exc))
+    except Exception:
+        _credential_error("Credential operation failed; no diagnostic containing authentication data is emitted")
+    finally:
+        if report.services:
+            try:
+                _render_credential_summary(report)
+            except Exception:
+                _credential_error("Credential summary could not be displayed")
+    if any(item.save_failures or item.save_uncertain or any(item.outcomes[k] for k in ("ERROR", "TIMEOUT", "INACCESSIBLE", "INCONCLUSIVE", "READ_UNPROVEN", "LOCKED", "ANONYMOUS_ACCESS"))
+           for item in report.services):
+        raise typer.Exit(code=1)
+
+
+creds_app = typer.Typer(help="Explicit consultation of the encrypted local vault.")
+app.add_typer(creds_app, name="creds")
+
+
+@creds_app.command("list")
+def creds_list() -> None:
+    """List safe metadata only; never identities, passwords or communities."""
+    _require_unprivileged_credentials()
+    from core.credential_vault import VaultError
+    try:
+        with _open_credential_vault() as vault:
+            for row in vault.list_metadata():
+                display(Text(json.dumps(row, ensure_ascii=True)))
+    except (CredentialPrivilegeError, VaultError) as exc:
+        _credential_error(str(exc))
+    except Exception:
+        _credential_error("Credential operation failed; no diagnostic containing authentication data is emitted")
+
+
+@creds_app.command("show")
+def creds_show(record_id: str = typer.Argument(..., help="Opaque vault record ID.")) -> None:
+    """Reveal exactly one record after explicit confirmation in a private terminal."""
+    _require_unprivileged_credentials()
+    from core.credential_vault import VaultError
+    try:
+        with _open_credential_vault() as vault:
+            record = vault.reveal(record_id)
+            if record is None:
+                raise VaultError("Credential record not found")
+            if not typer.confirm("Reveal this secret? Terminal scrollback and recordings may retain it"):
+                return
+            # JSON escapes control characters; Text disables Rich markup interpretation.
+            display(Text(json.dumps(record, ensure_ascii=True)))
+    except (CredentialPrivilegeError, VaultError) as exc:
+        _credential_error(str(exc))
+    except Exception:
+        _credential_error("Credential operation failed; no diagnostic containing authentication data is emitted")
+
+
+# ---------------------------------------------------------------------------
+# netlab scan — full pipeline
 # ---------------------------------------------------------------------------
 
 _VALID_PROFILES = ("normal", "stealth", "aggressive")
 
 
-@app.command()
+@app.command(epilog=SCAN_EXAMPLES)
 def scan(
-    target: str = typer.Option(..., "--target", "-t", help="IP address or CIDR range to scan."),
-    profile: str = typer.Option("normal", "--profile", "-p", help="Scan profile: normal, stealth, aggressive."),
-    session: Optional[str] = typer.Option(None, "--session", "-s", help="Session ID (auto-generated if omitted)."),
+    target:  str           = typer.Option(..., "--target",  "-t", help="Cible obligatoire : adresse IP ou réseau CIDR autorisé."),
+    profile: str           = typer.Option("normal", "--profile", "-p", help="Profil : normal (défaut), stealth ou aggressive."),
+    session: Optional[str] = typer.Option(None, "--session", "-s", help="SESSION_ID du scan ; généré automatiquement si omis, affiché dans le bilan."),
+    yes:     bool          = typer.Option(False, "--yes", "-y", help="Confirmer automatiquement les demandes du scan (sinon mode interactif)."),
 ) -> None:
-    """Discover assets and detect vulnerabilities on a target network."""
+    """Scanner une cible autorisée, donnée avec --target (pas en argument positionnel)."""
     if profile not in _VALID_PROFILES:
         display(f"[red]Invalid profile:[/red] '{profile}'. Choose from: {', '.join(_VALID_PROFILES)}")
         raise typer.Exit(code=1)
 
     display(Panel(
-        f"[bold]Target:[/bold] {target}\n"
-        f"[bold]Profile:[/bold] {profile}",
-        title="NetLab Scan",
-        border_style="cyan",
+        f"[bold]Target:[/bold]  {target}\n"
+        f"[bold]Profile:[/bold] {profile}\n"
+        f"[bold]Auto:[/bold]    {'yes (--yes)' if yes else 'interactive'}",
+        title="NetLab Scan", border_style="cyan",
     ))
 
-    confirmed = typer.confirm(f"Start scan on {target} with profile '{profile}'?")
-    if not confirmed:
-        display("[yellow]Scan cancelled.[/yellow]")
-        raise typer.Exit(code=0)
+    if not yes:
+        # Single consent for the whole scan. It also covers host discovery,
+        # which therefore never asks again (T25).
+        try:
+            confirmed = typer.confirm(f"Start full scan on {target} with profile '{profile}'?")
+        except (KeyboardInterrupt, typer.Abort):
+            display("[yellow]Scan interrompu avant tout trafic : aucune session créée.[/yellow]")
+            raise typer.Exit(code=130) from None
+        if not confirmed:
+            display("[yellow]Scan cancelled.[/yellow]")
+            raise typer.Exit(code=0)
 
-    # Modules not yet implemented — stubs will be replaced as tickets are completed
+    result = PipelineResult()
     try:
-        import uuid
-        import datetime
-        from datetime import timezone
-        from core.database import init_db, save_session
+        findings = _run_pipeline(target, profile, session, yes, result)
+    except (KeyboardInterrupt, typer.Abort):
+        try:
+            _render_scan_summary(result, result.current_findings)
+        except Exception:
+            # Display errors must not replace the original interruption.
+            pass
+        # Ctrl+C is 130 on the scan path, including interrupted prompts (T25).
+        raise typer.Exit(code=130) from None
+    except Exception:
+        try:
+            if result.overall_status == "FAILED":
+                _render_scan_summary(result, result.current_findings)
+            else:
+                # An exception can precede registration of its step result.
+                # Do not infer SUCCESS from the previously completed steps.
+                display(
+                    "[red]Erreur inattendue du pipeline.[/red] "
+                    f"Session : {escape(result.session_id or 'non créée')}"
+                )
+        except Exception:
+            # Preserve the original exception and traceback even if rendering
+            # or the output stream fails while reporting the failure.
+            pass
+        raise
+    _render_scan_summary(result, findings)
 
+    if result.overall_status == "FAILED":
+        raise typer.Exit(code=1)
+
+
+def _host_sort_key(value: str):
+    """Numeric IP order (192.0.2.9 before 192.0.2.10); non-IP values last."""
+    try:
+        address = ipaddress.ip_address(value)
+    except ValueError:
+        return (9, 0, str(value))
+    return (address.version, int(address), "")
+
+
+def _confirm_batch_scan(module: str, ips: List[str], ports: str, profile: str) -> bool:
+    """One consent for every active host of one scanner module (T25).
+
+    Aborts raised by Ctrl+C propagate to the pipeline, which records the
+    interrupted operations and stops.
+    """
+    display(
+        f"[bold]{module}[/bold] — {len(ips)} hôte(s) concerné(s) : "
+        f"{escape(', '.join(ips))}"
+    )
+    return typer.confirm(
+        f"[{module}] Lancer le scan sur ces hôtes (ports : {ports} ; profil : {profile}) ?"
+    )
+
+
+def _run_pipeline(
+    target: str,
+    profile: str,
+    session: Optional[str],
+    auto_confirm: bool,
+    result: PipelineResult,
+) -> List[Finding]:
+    """Execute the full scan pipeline and return produced findings."""
+    from core.database import (
+        SCAN_OUTCOME_CANCELLED, SCAN_OUTCOME_COMPLETED, SCAN_OUTCOME_FAILED,
+        close_session, init_db, save_findings, save_scan_outcome, save_session,
+        update_finding_risk_score, get_findings,
+    )
+
+    # Track successful persistence operations by internal Finding identity.
+    # Several pipeline stages save the same session, so counting only the final
+    # scored collection would omit Findings saved by earlier stages.
+    persisted_by_id = {}
+
+    def persist_findings(items: List[Finding]) -> None:
+        save_findings(items)
+        for item in items:
+            persisted_by_id[item.id] = item
+
+    # ── Step 1 — Session ──────────────────────────────────────────────────
+    try:
         session_id = session or f"session-{uuid.uuid4().hex[:8]}"
         init_db(session_id)
         save_session(
-            session_id,
-            target=target,
-            profile=profile,
+            session_id, target=target, profile=profile,
             start_time=datetime.datetime.now(timezone.utc).isoformat(),
         )
-        display(f"[green]Session created:[/green] {session_id}")
-        display("[yellow]Scan modules not yet implemented (tickets #006–#013).[/yellow]")
-        display(f"[dim]Run:[/dim] netlab findings list --session {session_id}")
+        result.session_id = session_id
+        result.add("session", "ok", f"Session {session_id}")
     except Exception as exc:
-        display(f"[red]Scan failed:[/red] {exc}")
-        raise typer.Exit(code=1)
+        result.add("session", "failed", str(exc))
+        return []  # cannot continue without a session
+
+    def record_outcome(ip: str, module: str, outcome: str, open_ports: int = 0) -> None:
+        """Persist how one scan module ended for one machine (T20)."""
+        save_scan_outcome(session_id, ip, module, outcome, open_ports=open_ports)
+
+    session_close_status = "completed"
+    discover_status = None
+    active_step = "discover"
+    try:
+        # ── Step 2 — DISCOVER ─────────────────────────────────────────────────
+        active_ips: List[str] = []
+        try:
+            from recon.device_fingerprint import (
+                DiscoveryCancelled,
+                DiscoveryFailed,
+                fingerprint,
+            )
+            # The global consent (or --yes) already covers discovery: no second prompt.
+            host_findings = fingerprint(target, session_id, auto_confirm=True)
+            if host_findings:
+                discover_status = "OK"
+                persist_findings(host_findings)
+                active_ips = sorted(
+                    {f.target_ip for f in host_findings if f.target_ip},
+                    key=_host_sort_key,
+                )
+                result.add("discover", "ok", f"{len(active_ips)} host(s) found")
+            else:
+                discover_status = "EMPTY"
+                result.add("discover", "empty", "EMPTY: discovery succeeded with 0 hosts")
+                return []
+        except DiscoveryCancelled as exc:
+            discover_status = "CANCELLED"
+            result.add("discover", "cancelled", f"CANCELLED: {exc}")
+            return []
+        except DiscoveryFailed as exc:
+            discover_status = "FAILED"
+            result.add("discover", "failed", f"FAILED: {exc}")
+            session_close_status = "failed"
+            return []
+        except (KeyboardInterrupt, typer.Abort):
+            raise
+        except Exception as exc:
+            discover_status = "FAILED"
+            result.add("discover", "failed", f"FAILED: {exc}")
+            session_close_status = "failed"
+            raise
+
+        # ── Step 3 — TCP scan ─────────────────────────────────────────────────
+        tcp_ok, tcp_fail, tcp_cancelled = 0, 0, 0
+        tcp_failed_hosts = []
+        active_step = "tcp_scan"
+        all_tcp_findings = []
+        if active_ips:
+            from detect.tcp_scan import (
+                DEFAULT_PORTS as TCP_PORTS,
+                TcpScanCancelled,
+                TcpScanFailed,
+                tcp_scan,
+            )
+            try:
+                tcp_accepted = auto_confirm or _confirm_batch_scan(
+                    "tcp_scan", active_ips, TCP_PORTS, profile,
+                )
+            except (KeyboardInterrupt, typer.Abort):
+                # Interrupted at the prompt: no TCP host was scanned, and the
+                # scan stops before UDP, which is therefore not executed either.
+                for ip in active_ips:
+                    record_outcome(ip, "tcp_scan", SCAN_OUTCOME_CANCELLED)
+                    record_outcome(ip, "udp_scan", SCAN_OUTCOME_CANCELLED)
+                raise
+            if not tcp_accepted:
+                tcp_cancelled = len(active_ips)
+                for ip in active_ips:
+                    record_outcome(ip, "tcp_scan", SCAN_OUTCOME_CANCELLED)
+            tcp_targets = active_ips if tcp_accepted else []
+            for ip in tcp_targets:
+                try:
+                    # The batch consent above covers every host: no per-host prompt.
+                    findings = tcp_scan(ip, session_id, profile=profile, auto_confirm=True)
+                except TcpScanFailed:
+                    tcp_fail += 1
+                    tcp_failed_hosts.append(ip)
+                    record_outcome(ip, "tcp_scan", SCAN_OUTCOME_FAILED)
+                except TcpScanCancelled:
+                    tcp_cancelled += 1
+                    record_outcome(ip, "tcp_scan", SCAN_OUTCOME_CANCELLED)
+                except (KeyboardInterrupt, typer.Abort):
+                    # Interrupted on this host: record it, then stop the pipeline.
+                    record_outcome(ip, "tcp_scan", SCAN_OUTCOME_CANCELLED)
+                    raise
+                except Exception:
+                    # Unexpected error: record it, then propagate (no masking).
+                    record_outcome(ip, "tcp_scan", SCAN_OUTCOME_FAILED)
+                    raise
+                else:
+                    # Persist this host's open ports now, so the stored open_ports
+                    # count always matches the stored findings (T20).
+                    if findings:
+                        persist_findings(findings)
+                    all_tcp_findings.extend(findings)
+                    tcp_ok += 1
+                    record_outcome(ip, "tcp_scan", SCAN_OUTCOME_COMPLETED,
+                                   open_ports=len(findings))
+            tcp_detail = (
+                f"{tcp_ok}/{len(active_ips)} hosts scanned"
+                + (f" — {tcp_fail} failed" if tcp_fail else "")
+                + (f" — {tcp_cancelled} cancelled" if tcp_cancelled else "")
+            )
+            if tcp_ok == len(active_ips):
+                tcp_status = "ok"
+            elif tcp_ok == 0 and tcp_fail == 0:
+                tcp_status = "cancelled"
+            elif tcp_ok == 0 and tcp_fail > 0:
+                tcp_status = "failed"
+            else:
+                tcp_status = "partial"
+            result.add("tcp_scan", tcp_status, tcp_detail, failed_hosts=tcp_failed_hosts)
+
+        # ── Step 4 — UDP scan ─────────────────────────────────────────────────
+        udp_ok, udp_fail, udp_cancelled = 0, 0, 0
+        udp_failed_hosts = []
+        active_step = "udp_scan"
+        all_udp_findings = []
+        if active_ips:
+            from detect.udp_scan import (
+                DEFAULT_UDP_PORTS as UDP_PORTS,
+                UdpScanCancelled,
+                UdpScanFailed,
+                udp_scan,
+            )
+            # Separate consent: a refused TCP batch does not decide for UDP.
+            try:
+                udp_accepted = auto_confirm or _confirm_batch_scan(
+                    "udp_scan", active_ips, UDP_PORTS, profile,
+                )
+            except (KeyboardInterrupt, typer.Abort):
+                # Interrupted at the prompt: no UDP probe was sent.
+                for ip in active_ips:
+                    record_outcome(ip, "udp_scan", SCAN_OUTCOME_CANCELLED)
+                raise
+            if not udp_accepted:
+                udp_cancelled = len(active_ips)
+                for ip in active_ips:
+                    record_outcome(ip, "udp_scan", SCAN_OUTCOME_CANCELLED)
+            udp_targets = active_ips if udp_accepted else []
+            for ip in udp_targets:
+                try:
+                    # The batch consent above covers every host: no per-host prompt.
+                    findings = udp_scan(ip, session_id, profile=profile, auto_confirm=True)
+                except UdpScanFailed:
+                    udp_fail += 1
+                    udp_failed_hosts.append(ip)
+                    record_outcome(ip, "udp_scan", SCAN_OUTCOME_FAILED)
+                except UdpScanCancelled:
+                    udp_cancelled += 1
+                    record_outcome(ip, "udp_scan", SCAN_OUTCOME_CANCELLED)
+                except (KeyboardInterrupt, typer.Abort):
+                    # Interrupted on this host: record it, then stop the pipeline.
+                    record_outcome(ip, "udp_scan", SCAN_OUTCOME_CANCELLED)
+                    raise
+                except Exception:
+                    # Unexpected error: record it, then propagate (no masking).
+                    record_outcome(ip, "udp_scan", SCAN_OUTCOME_FAILED)
+                    raise
+                else:
+                    if findings:  # same rule as TCP (T20)
+                        persist_findings(findings)
+                    all_udp_findings.extend(findings)
+                    udp_ok += 1
+                    record_outcome(ip, "udp_scan", SCAN_OUTCOME_COMPLETED,
+                                   open_ports=len(findings))
+            udp_detail = (
+                f"{udp_ok}/{len(active_ips)} hosts scanned"
+                + (f" — {udp_fail} failed" if udp_fail else "")
+                + (f" — {udp_cancelled} cancelled" if udp_cancelled else "")
+            )
+            if udp_ok == len(active_ips):
+                udp_status = "ok"
+            elif udp_ok == 0 and udp_fail == 0:
+                udp_status = "cancelled"
+            elif udp_ok == 0 and udp_fail > 0:
+                udp_status = "failed"
+            else:
+                udp_status = "partial"
+            result.add("udp_scan", udp_status, udp_detail, failed_hosts=udp_failed_hosts)
+
+        # ── Step 5 — CVE enrichment ───────────────────────────────────────────
+        active_step = "cve_enrichment"
+        all_port_findings = all_tcp_findings + all_udp_findings
+        enriched = all_port_findings
+        if all_port_findings:
+            try:
+                from detect.service_detection import enrich_findings
+                # Build OS context from device_fingerprint findings so that
+                # CVE entries requiring version confirmation (e.g. EternalBlue)
+                # can be qualified against the detected OS instead of relying
+                # solely on the (often ambiguous) nmap banner.
+                _asset_context = {
+                    f.target_ip: f.service_version
+                    for f in host_findings
+                    if f.module == "device_fingerprint" and f.service_version
+                }
+                enriched = enrich_findings(all_port_findings, asset_context=_asset_context or None)
+                result.add("cve_enrichment", "ok", f"{len(enriched)} finding(s) processed")
+            except (KeyboardInterrupt, typer.Abort):
+                raise
+            except Exception as exc:
+                result.add("cve_enrichment", "failed", str(exc))
+
+        # ── Step 6 — Misconfiguration detection ───────────────────────────────
+        active_step = "misconfig_detection"
+        misconfig_findings = []
+        if active_ips and enriched:
+            mc_ok, mc_fail, mc_failed_hosts = 0, 0, []
+            from detect.misconfig_detection import detect_misconfigs
+            for ip in active_ips:
+                try:
+                    ip_findings = [f for f in enriched if f.target_ip == ip]
+                    mc = detect_misconfigs(ip_findings, session_id)
+                    misconfig_findings.extend(mc)
+                    mc_ok += 1
+                except (KeyboardInterrupt, typer.Abort):
+                    raise
+                except Exception as exc:
+                    mc_fail += 1
+                    mc_failed_hosts.append(ip)
+            if mc_fail == 0:
+                result.add("misconfig_detection", "ok",
+                           f"{len(misconfig_findings)} misconfiguration(s) found")
+            else:
+                result.add("misconfig_detection", "failed" if mc_ok == 0 else "partial",
+                           f"{mc_ok}/{len(active_ips)} réussis",
+                           failed_hosts=mc_failed_hosts)
+
+        # ── Step 8 — Explanation enrichment ───────────────────────────────────
+        # Explanation failures are non-critical for the Findings themselves, but
+        # remain observable so the session can be marked partial.
+        active_step = "explanation"
+        all_findings = enriched + misconfig_findings
+        explained = []
+        explanation_failures = 0
+        try:
+            from knowledge.knowledge_base import get_explanation_for_finding
+        except (KeyboardInterrupt, typer.Abort):
+            raise
+        except Exception:
+            get_explanation_for_finding = None
+            if all_findings:
+                explanation_failures = 1
+
+        for f in all_findings:
+            if get_explanation_for_finding is not None and f.explanation is None:
+                try:
+                    exp = get_explanation_for_finding(
+                        f.module, f.target_service, cve_refs=f.cve_refs
+                    )
+                    if exp:
+                        f = dataclasses.replace(f, explanation=exp)
+                except (KeyboardInterrupt, typer.Abort):
+                    raise
+                except Exception:
+                    explanation_failures += 1
+            explained.append(f)
+
+        if explanation_failures:
+            result.add(
+                "explanation",
+                "partial",
+                f"{len(explained)} finding(s) processed — "
+                f"{explanation_failures} explanation failure(s)",
+            )
+        else:
+            result.add("explanation", "ok", f"{len(explained)} finding(s) processed")
+
+        # ── Step 9 — Risk scoring ─────────────────────────────────────────────
+        active_step = "risk_scoring"
+        scored = explained
+        try:
+            from core.risk_scorer import score_findings, get_global_score
+            scored = score_findings(explained)
+            result.global_score = get_global_score(scored)
+            result.add("risk_scoring", "ok",
+                       f"worst current threat: {result.global_score:.1f}" if result.global_score else "no qualifying findings")
+        except (KeyboardInterrupt, typer.Abort):
+            raise
+        except Exception as exc:
+            result.add("risk_scoring", "failed", str(exc))
+
+        active_step = "persist"
+        # ── Step 9 — Persist final findings ───────────────────────────────────
+        try:
+            persist_findings(scored)
+            for f in scored:
+                if f.risk_score is not None:
+                    update_finding_risk_score(session_id, f.id, f.risk_score)
+            result.findings_count = len(persisted_by_id)
+            result.add("persist", "ok", f"{result.findings_count} résultat(s) enregistré(s) pendant le scan actuel")
+        except (KeyboardInterrupt, typer.Abort):
+            raise
+        except Exception as exc:
+            result.findings_count = len(persisted_by_id)
+            result.add("persist", "failed", str(exc))
+
+        return list(persisted_by_id.values())
+
+    except (KeyboardInterrupt, typer.Abort):
+        session_close_status = "partial"
+        if active_step == "discover":
+            discover_status = "CANCELLED"
+        detail = "Interrupted by user"
+        failed_hosts = []
+        if active_step == "tcp_scan":
+            detail += f" — {tcp_ok}/{len(active_ips)} hosts scanned — {tcp_fail} failed"
+            failed_hosts = tcp_failed_hosts
+        elif active_step == "udp_scan":
+            detail += f" — {udp_ok}/{len(active_ips)} hosts scanned — {udp_fail} failed"
+            failed_hosts = udp_failed_hosts
+        result.add(active_step, "cancelled", detail, failed_hosts=failed_hosts)
+        raise
+    except Exception:
+        session_close_status = "failed"
+        raise
+
+    finally:
+        result.current_findings = list(persisted_by_id.values())
+        result.findings_count = len(persisted_by_id)
+        if session_close_status not in ("failed", "partial"):
+            session_close_status = {
+                "SUCCESS": "completed",
+                "PARTIAL": "partial",
+                "FAILED": "failed",
+            }[result.overall_status]
+        try:
+            close_session(
+                session_id,
+                status=session_close_status,
+                discover_status=discover_status,
+            )
+        except Exception as exc:
+            display(
+                "[yellow]Warning: session could not be closed cleanly: "
+                f"{exc}[/yellow]"
+            )
+
+        try:
+            result.session_findings = get_findings(session_id)
+        except Exception:
+            # A failed read is unknown, never a fabricated zero count.
+            result.session_findings = None
+            display("[yellow]Warning: session totals unavailable.[/yellow]")
+
+
+def _render_scan_summary(
+    result: PipelineResult,
+    findings: List[Finding],
+) -> None:
+    """Display pipeline steps, findings by severity, and final status."""
+    from core.finding import Severity
+    severity_counts = {severity.value: 0 for severity in Severity}
+    for finding in findings:
+        if _is_inventory_observation(finding):
+            continue
+        severity = getattr(finding, "severity", None)
+        severity_value = getattr(severity, "value", severity)
+        if severity_value in severity_counts:
+            severity_counts[severity_value] += 1
+
+    display("")
+    for step in result.steps:
+        color = step.color()
+        display(f"[{color}]{step.icon()} {step.name} [{step.status.upper()}][/{color}]"
+                + (f"  [dim]{step.detail}[/dim]" if step.detail else ""))
+        for host in step.failed_hosts:
+            display(f"  [dim]└─ {host}[/dim]")
+
+    severity_table = Table(title="Security Findings — scan actuel", box=box.ROUNDED)
+    severity_table.add_column("Severity", style="bold")
+    severity_table.add_column("Count", justify="right")
+    for severity in Severity:
+        severity_table.add_row(severity.name, str(severity_counts[severity.value]))
+    display(severity_table)
+
+    display("\n" + "─" * 40)
+    status = result.overall_status
+    status_color = {"SUCCESS": "green", "PARTIAL": "yellow", "FAILED": "red"}.get(status, "white")
+    display(f"[bold {status_color}]RÉSULTAT : {status}[/bold {status_color}]")
+    display("─" * 40)
+    display(f"[dim]Session:[/dim] {result.session_id}")
+    inventory = sum(_is_inventory_observation(f) for f in findings)
+    display(f"Findings de sécurité enregistrés pendant le scan actuel : {len(findings) - inventory}")
+    display(f"Observations d’inventaire enregistrées pendant le scan actuel : {inventory}")
+    stored = result.session_findings
+    if stored is None:
+        display("Findings de sécurité présents dans la session : indisponible")
+        display("Observations d’inventaire présentes dans la session : indisponible")
+        display("Total des résultats présents dans la session : indisponible")
+    else:
+        stored_inventory = sum(_is_inventory_observation(f) for f in stored)
+        stored_security = len(stored) - stored_inventory
+        display(f"Findings de sécurité présents dans la session : {stored_security}")
+        display(f"Observations d’inventaire présentes dans la session : {stored_inventory}")
+        display(f"Total des résultats présents dans la session : {len(stored)} "
+                f"(sécurité : {stored_security}, inventaire : {stored_inventory})")
+    if result.global_score is not None:
+        display(f"[dim]Worst Current Threat:[/dim] {result.global_score:.1f}/100")
+    display(f"\n[dim]› netlab findings list --session {result.session_id}[/dim]")
+    display(f"[dim]› netlab report generate --session {result.session_id} --format html[/dim]")
+
+    if result.failure_count:
+        label = ("étape en échec ou partiellement exécutée" if result.failure_count == 1
+                 else "étapes en échec ou partiellement exécutées")
+        display(f"\n[yellow]⚠ {result.failure_count} {label}.[/yellow]")
+
+    _render_contextual_suggestions(findings, result)
+
+
+def _render_contextual_suggestions(
+    findings: List[Finding],
+    result: PipelineResult,
+) -> None:
+    """Suggest standalone follow-up commands based on open ports (never auto-run)."""
+    executed_steps = {step.name for step in result.steps}
+    finding_modules = {f.module for f in findings}
+
+    skip_smb = "smb_enum" in executed_steps or "smb_enum" in finding_modules
+    skip_creds = (
+        "creds_check" in executed_steps
+        or "default_creds" in executed_steps
+        or "default_creds" in finding_modules
+    )
+
+    suggestions: List[str] = []
+    seen: set[str] = set()
+
+    for finding in findings:
+        ip = finding.target_ip
+        port = finding.target_port
+        if not ip or port is None:
+            continue
+
+        if port == 445 and not skip_smb:
+            cmd = f"netlab smb_enum --target {ip}"
+            if cmd not in seen:
+                seen.add(cmd)
+                suggestions.append(f"Port 445 open on {ip} → {cmd}")
+        elif port in (21, 161) and not skip_creds:
+            cmd = f"netlab creds_check --target {ip}"
+            if cmd not in seen:
+                seen.add(cmd)
+                suggestions.append(f"Port {port} open on {ip} → {cmd}")
+
+    if not suggestions:
+        return
+
+    body = "Suggested follow-up (optional — you decide):\n" + "\n".join(
+        f"  • {line}" for line in suggestions
+    )
+    display(Panel(body, title="Contextual suggestions", border_style="cyan"))
 
 
 # ---------------------------------------------------------------------------
@@ -201,38 +1407,59 @@ def scan(
 @findings_app.callback(invoke_without_command=True)
 def findings_main(ctx: typer.Context) -> None:
     if ctx.invoked_subcommand is None:
-        display("[yellow]Usage: netlab findings [list|show|explain|rescan][/yellow]")
+        display(Text("Usage: netlab findings "
+                     f"[{'|'.join(ctx.command.list_commands(ctx))}] — --help pour les options",
+                     style="yellow"))
 
 
-@findings_app.command("list")
+@findings_app.command("list", epilog=FINDINGS_EXAMPLES)
 def findings_list(
-    session: str = typer.Option(..., "--session", "-s", help="Session ID."),
+    session: str = typer.Option(..., "--session", "-s", help="SESSION_ID obligatoire : reprendre celui affiché dans le bilan du scan."),
 ) -> None:
-    """List all findings for a session, ordered by severity."""
+    """Lister les Findings par machine pour une session explicite.
+
+    Sépare les Findings de sécurité (plus sévères en premier) des observations
+    d’inventaire. SESSION_ID n’est ni un CIDR ni le NETWORK_ID de Sentinel.
+    """
     try:
         from core.database import get_findings
         findings = get_findings(session)
         if not findings:
             display(f"[yellow]No findings for session {session}.[/yellow]")
             return
-        _render_findings_table(findings)
+        _render_grouped_findings(findings)
     except Exception as exc:
         display(f"[red]Error:[/red] {exc}")
         raise typer.Exit(code=1)
 
 
+def _resolve_cli_finding(session_id: str, identifier: str):
+    """Resolve a Finding ID without silently accepting a short-ID collision."""
+    from core.database import resolve_finding_id
+    from core.finding import format_finding_id
+
+    matches = resolve_finding_id(session_id, identifier)
+    if not matches:
+        raise ValueError(f"Finding '{identifier}' not found in session {session_id}.")
+    if len(matches) > 1:
+        candidates = ", ".join(
+            f"{format_finding_id(item.id)} (internal: {item.id})" for item in matches
+        )
+        raise ValueError(
+            f"Ambiguous Finding ID '{identifier}': {len(matches)} Findings match. "
+            f"Use the full internal ID. Matches: {candidates}"
+        )
+    return matches[0]
+
+
 @findings_app.command("show")
 def findings_show(
     finding_id: str = typer.Argument(..., help="Finding ID."),
-    session: str = typer.Option(..., "--session", "-s", help="Session ID."),
+    session:    str = typer.Option(..., "--session", "-s", help="Session ID."),
 ) -> None:
     """Show full details of a single finding."""
     try:
-        from core.database import get_finding_by_id
-        finding = get_finding_by_id(session, finding_id)
-        if finding is None:
-            display(f"[red]Finding {finding_id} not found in session {session}.[/red]")
-            raise typer.Exit(code=1)
+        finding = _resolve_cli_finding(session, finding_id)
         _render_finding_detail(finding)
     except typer.Exit:
         raise
@@ -244,19 +1471,28 @@ def findings_show(
 @findings_app.command("explain")
 def findings_explain(
     finding_id: str = typer.Argument(..., help="Finding ID."),
-    session: str = typer.Option(..., "--session", "-s", help="Session ID."),
+    session:    str = typer.Option(..., "--session", "-s", help="Session ID."),
 ) -> None:
     """Display the 3-angle explanation for a finding (what / attack / defense)."""
     try:
-        from core.database import get_finding_by_id
-        finding = get_finding_by_id(session, finding_id)
-        if finding is None:
-            display(f"[red]Finding {finding_id} not found in session {session}.[/red]")
-            raise typer.Exit(code=1)
+        finding = _resolve_cli_finding(session, finding_id)
+        if finding.explanation is None:
+            # Attempt a live KB lookup (covers findings stored before the KB
+            # was enriched, and findings whose explanation was not set at scan
+            # time). Pass cve_refs so CVE-specific rules take priority.
+            try:
+                from knowledge.knowledge_base import get_explanation_for_finding
+                exp = get_explanation_for_finding(
+                    finding.module, finding.target_service, cve_refs=finding.cve_refs
+                )
+                if exp:
+                    finding = dataclasses.replace(finding, explanation=exp)
+            except Exception:
+                pass
         if finding.explanation is None:
             display(
-                f"[yellow]No explanation available for this finding.[/yellow]\n"
-                f"The detection rule has no matching entry in the knowledge base yet."
+                "[yellow]No explanation available for this finding.[/yellow]\n"
+                "The detection rule has no matching entry in the knowledge base yet."
             )
             return
         _render_explanation(finding)
@@ -270,13 +1506,280 @@ def findings_explain(
 @findings_app.command("rescan")
 def findings_rescan(
     session: str = typer.Option(..., "--session", "-s", help="Session ID."),
+    finding: Optional[str] = typer.Option(None, "--finding", help="Only verify one Finding."),
 ) -> None:
-    """Rescan the session targets and update finding statuses."""
-    confirmed = typer.confirm(f"Rescan all targets from session {session}?")
-    if not confirmed:
-        display("[yellow]Rescan cancelled.[/yellow]")
+    """Verify Findings in the original session without creating a new session."""
+    if not typer.confirm(f"Verify Findings for session {session}?", default=False):
+        display("[yellow]VERIFY cancelled.[/yellow]")
         raise typer.Exit(code=0)
-    display("[yellow]Rescan not yet implemented (ticket #009+).[/yellow]")
+
+    try:
+        outcome = _run_verify(session, finding)
+    except Exception as exc:
+        display(f"[red]VERIFY failed:[/red] {exc}")
+        raise typer.Exit(code=1)
+
+    _render_verify_summary(outcome)
+    if outcome["status"] == "FAILED":
+        raise typer.Exit(code=1)
+
+
+def _finding_fingerprint(finding: Finding, session: dict) -> str:
+    """Return a stable identity for a Finding inside its audit context."""
+    payload = {
+        "context": {
+            "session_id": session["id"],
+            "target": session["target"],
+        },
+        "finding": {
+            "module": finding.module,
+            "category": finding.category.value,
+            "target_ip": finding.target_ip,
+            "target_port": finding.target_port,
+            "target_service": finding.target_service,
+        },
+    }
+    canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def _verify_control(finding: Finding, session: dict) -> dict:
+    """Run the smallest real control capable of verifying one Finding."""
+    from detect.tcp_scan import (
+        TcpScanCancelled,
+        TcpScanFailed,
+        tcp_scan_port_state,
+    )
+    from detect.udp_scan import UdpScanCancelled, UdpScanFailed, udp_scan
+
+    module = finding.module
+    profile = session["profile"]
+    target_ip = finding.target_ip
+    session_id = session["id"]
+
+    def run_tcp_control(ports: str) -> dict:
+        """Run one TCP control and preserve the target port state."""
+        result = tcp_scan_port_state(
+            target_ip, session_id, profile=profile,
+            ports=ports, auto_confirm=True,
+        )
+        state = result.states.get(finding.target_port, "unknown")
+        if state == "filtered":
+            return {
+                "state": "PARTIAL",
+                "findings": [],
+                "detail": f"TCP port {finding.target_port} is filtered",
+            }
+        if state not in {"open", "closed"}:
+            return {
+                "state": "PARTIAL",
+                "findings": [],
+                "detail": f"TCP port {finding.target_port} state is unknown",
+            }
+        return {"state": "SUCCESS", "findings": result.findings, "detail": "TCP control completed"}
+
+    try:
+        if module == "tcp_scan":
+            if finding.target_port is None:
+                return {"state": "PARTIAL", "findings": [], "detail": "TCP Finding has no port"}
+            return run_tcp_control(str(finding.target_port))
+
+        if module == "udp_scan":
+            if finding.target_port is None:
+                return {"state": "PARTIAL", "findings": [], "detail": "UDP Finding has no port"}
+            current = udp_scan(
+                target_ip, session_id, profile=profile,
+                ports=str(finding.target_port), auto_confirm=True,
+            )
+            return {"state": "SUCCESS", "findings": current, "detail": "UDP control completed"}
+
+        if not module.startswith("misconfig_detection."):
+            return {"state": "PARTIAL", "findings": [], "detail": f"Unsupported module: {module}"}
+
+        rule = module.split(".", 1)[1]
+        if rule == "snmp_exposed":
+            current = udp_scan(
+                target_ip, session_id, profile=profile,
+                ports="161", auto_confirm=True,
+            )
+        elif rule == "http_no_https":
+            tcp_result = run_tcp_control("80,443")
+            if tcp_result["state"] != "SUCCESS":
+                return tcp_result
+            current = tcp_result["findings"]
+        elif rule in {
+            "telnet_exposed",
+            "ftp_plaintext",
+            "smb_signing_missing",
+            "ssh_weak_version",
+            "rdp_exposed",
+        }:
+            if finding.target_port is None:
+                return {"state": "PARTIAL", "findings": [], "detail": "Misconfiguration has no port"}
+            tcp_result = run_tcp_control(str(finding.target_port))
+            if tcp_result["state"] != "SUCCESS":
+                return tcp_result
+            current = tcp_result["findings"]
+        else:
+            return {
+                "state": "PARTIAL",
+                "findings": [],
+                "detail": f"Unsupported misconfiguration rule: {rule}",
+            }
+
+        if rule == "smb_signing_missing" and any(
+            item.target_port == 445 for item in current
+        ):
+            return {
+                "state": "PARTIAL",
+                "findings": [],
+                "detail": "SMB signing cannot be verified while TCP 445 remains open",
+            }
+
+        from detect.misconfig_detection import detect_misconfigs
+        current_misconfigs = detect_misconfigs(current, session_id)
+        current_misconfigs = [
+            item for item in current_misconfigs if item.module == module
+        ]
+        return {
+            "state": "SUCCESS",
+            "findings": current_misconfigs,
+            "detail": f"{rule} control completed",
+        }
+    except (TcpScanCancelled, TcpScanFailed, UdpScanCancelled, UdpScanFailed) as exc:
+        return {"state": "FAILED", "findings": [], "detail": str(exc)}
+    except Exception as exc:
+        return {"state": "FAILED", "findings": [], "detail": str(exc)}
+
+
+def _run_verify(session_id: str, finding_id: Optional[str] = None) -> dict:
+    """Verify eligible Findings in the existing session and persist the diff."""
+    from core.database import (
+        get_findings, get_session,
+        save_findings, update_finding_status,
+    )
+    from core.finding import FindingStatus
+    from core.risk_scorer import score_findings
+
+    session = get_session(session_id)
+    if session is None:
+        raise ValueError(f"Session '{session_id}' not found")
+
+    if finding_id is not None:
+        selected = _resolve_cli_finding(session_id, finding_id)
+        findings = [selected]
+    else:
+        findings = get_findings(session_id)
+
+    inventory_observations = [
+        item for item in findings if item.module == "device_fingerprint"
+    ]
+    eligible = [
+        item for item in findings
+        if item.module != "device_fingerprint"
+        and item.status in (FindingStatus.OPEN, FindingStatus.VERIFIED)
+    ]
+    excluded = [
+        item for item in findings
+        if item not in eligible and item not in inventory_observations
+    ]
+    outcomes = []
+    current_by_fingerprint = {}
+    old_by_fingerprint = {
+        _finding_fingerprint(item, session): item for item in eligible
+    }
+
+    for item in eligible:
+        outcome = _verify_control(item, session)
+        outcome["original"] = item
+        outcomes.append(outcome)
+        if outcome["state"] != "SUCCESS":
+            continue
+        for current in outcome["findings"]:
+            current_by_fingerprint[_finding_fingerprint(current, session)] = current
+
+    failed = sum(item["state"] == "FAILED" for item in outcomes)
+    partial = sum(item["state"] == "PARTIAL" for item in outcomes)
+    verified = []
+    still_present = []
+    inconclusive = list(excluded)
+
+    for outcome in outcomes:
+        original = outcome["original"]
+        if outcome["state"] != "SUCCESS":
+            inconclusive.append(original)
+            continue
+        fingerprint = _finding_fingerprint(original, session)
+        if fingerprint in current_by_fingerprint:
+            still_present.append(original)
+        else:
+            update_finding_status(session_id, original.id, FindingStatus.VERIFIED)
+            verified.append(original)
+
+    current_to_persist = []
+    original_by_current_id = {}
+    for fingerprint, current in current_by_fingerprint.items():
+        original = old_by_fingerprint.get(fingerprint)
+        if original is not None:
+            # The scanner result is the current observation, while the Finding
+            # retains its identity and historical metadata across VERIFY.
+            current = dataclasses.replace(
+                current,
+                id=original.id,
+                session_id=original.session_id,
+                created_at=original.created_at,
+                severity=original.severity,
+                confidence=original.confidence,
+                exposure=original.exposure,
+                cvss_score=original.cvss_score,
+                cve_refs=list(original.cve_refs),
+                evidence=original.evidence,
+                explanation=original.explanation,
+                remediation_cmd=original.remediation_cmd,
+                status=FindingStatus.OPEN,
+            )
+            original_by_current_id[current.id] = original
+        current_to_persist.append(current)
+
+    # VERIFY produces current Findings just like the scan pipeline does: all
+    # persisted OPEN observations must pass through the single risk scorer.
+    scored_current = score_findings(current_to_persist)
+    persisted_new = []
+    for current in scored_current:
+        if current.id not in original_by_current_id:
+            persisted_new.append(current)
+        save_findings([current])
+
+    if not outcomes:
+        # Inventory-only sessions have no VERIFY control to fail. Other
+        # sessions with no eligible control remain inconclusive as before.
+        status = "SUCCESS" if inventory_observations and not excluded else "PARTIAL"
+    elif failed == len(outcomes):
+        status = "FAILED"
+    elif failed or partial or excluded:
+        status = "PARTIAL"
+    else:
+        status = "SUCCESS"
+
+    return {
+        "status": status,
+        "still_present": still_present,
+        "verified": verified,
+        "new": persisted_new,
+        "inconclusive": inconclusive,
+        "excluded": excluded,
+        "skipped": inventory_observations,
+    }
+
+
+def _render_verify_summary(outcome: dict) -> None:
+    """Display the VERIFY result without changing session lifecycle fields."""
+    display(f"[bold]VERIFY: {outcome['status']}[/bold]")
+    display(f"Findings toujours présentes: {len(outcome['still_present'])}")
+    display(f"Findings VERIFIED: {len(outcome['verified'])}")
+    display(f"Nouvelles Findings: {len(outcome['new'])}")
+    display(f"Findings non concluantes: {len(outcome['inconclusive'])}")
+    display(f"Observations hors VERIFY: {len(outcome.get('skipped', []))}")
 
 
 # ---------------------------------------------------------------------------
@@ -286,54 +1789,292 @@ def findings_rescan(
 @sentinel_app.callback(invoke_without_command=True)
 def sentinel_main(ctx: typer.Context) -> None:
     if ctx.invoked_subcommand is None:
-        display("[yellow]Usage: netlab sentinel [start|status|stop][/yellow]")
+        commands = "|".join(ctx.command.list_commands(ctx))
+        display(Text(
+            f"Usage: {ctx.command_path} [{commands}] — --help pour les options",
+            style="yellow",
+        ))
 
 
-@sentinel_app.command("start")
-def sentinel_start() -> None:
-    """Learn the network baseline and start monitoring for changes."""
-    confirmed = typer.confirm("Start Sentinel monitoring? This will scan the network to establish a baseline.")
-    if not confirmed:
-        display("[yellow]Sentinel start cancelled.[/yellow]")
-        raise typer.Exit(code=0)
-    display("[yellow]Sentinel not yet implemented (ticket #016).[/yellow]")
+sentinel_findings_app = typer.Typer(help="Consultation explicite des Findings Sentinel.")
+sentinel_app.add_typer(sentinel_findings_app, name="findings")
 
 
-@sentinel_app.command("status")
-def sentinel_status() -> None:
-    """Show current Sentinel monitoring status and recent alerts."""
-    display("[yellow]Sentinel not yet implemented (ticket #016).[/yellow]")
+@sentinel_findings_app.command("list")
+def sentinel_findings_list(
+    session: str = typer.Option(..., "--session", "-s",
+        help="Session Sentinel (session_id des Findings a lister)."),
+) -> None:
+    """Lister les Findings Sentinel en trois groupes : EMISES / MASQUEES / INDETERMINE.
+
+    Liaison Finding/evenement explicite via finding_id dans events.details.
+    Anciens evenements sans finding_id -> INDETERMINE (aucune association supposee).
+    """
+    from core.database import (
+        sentinel_read_findings, sentinel_network_snapshot,
+        sentinel_find_network_for_session,
+    )
+    from core.finding import format_finding_id
+    from core.logger import get_console
+    from rich.table import Table
+    from rich import box as rich_box
+
+    try:
+        sentinel_fs = sorted(sentinel_read_findings(session),
+                             key=lambda f: f.created_at or "")
+    except ValueError as exc:
+        display(f"[red]Impossible de lire la session {escape(session)!r} : "
+                f"{escape(str(exc))}[/red]")
+        raise typer.Exit(code=1) from None
+    except Exception as exc:
+        display(f"[red]Impossible de lire la session {escape(session)!r} : "
+                f"{type(exc).__name__}[/red]")
+        raise typer.Exit(code=1) from None
+
+    if not sentinel_fs:
+        display(f"[yellow]Aucun Finding Sentinel dans la session {escape(session)}.[/yellow]")
+        return
+
+    notif_by_finding: dict = {}
+    network_id = sentinel_find_network_for_session(session)
+    if network_id:
+        try:
+            evts = sorted(sentinel_network_snapshot(network_id)["events"],
+                          key=lambda ev: ev.get("timestamp") or "")
+            for ev in evts:
+                details = ev.get("details", {})
+                if not isinstance(details, dict):
+                    continue
+                fid = details.get("finding_id")
+                if not fid:
+                    continue
+                notif = details.get("notification", {})
+                state = notif.get("state", "unknown") if isinstance(notif, dict) else "unknown"
+                if state in ("confirmed", "masked"):
+                    # Chronological iteration: the latest state wins.
+                    notif_by_finding[fid] = state
+        except Exception:
+            pass
+
+    confirmed_fs, masked_fs, unknown_fs = [], [], []
+    for f in sentinel_fs:
+        s = notif_by_finding.get(f.id)
+        if s == "confirmed":
+            confirmed_fs.append(f)
+        elif s == "masked":
+            masked_fs.append(f)
+        else:
+            unknown_fs.append(f)
+
+    def _render_group(title, findings, style):
+        # Narrow terminals: one vertical entry per Finding so the short ID and
+        # the complete UUID each stay on their own line (never truncated).
+        if get_console().width < 100:
+            display(f"[bold {style}]{title}[/bold {style}]")
+            for f in findings:
+                display(Text(f"  {format_finding_id(f.id)}", style="dim"))
+                display(Text(f"  {f.id}", style="dim"))
+                display(Text(
+                    f"  {f.target_ip or '?'}  "
+                    f"{f.module.removeprefix('sentinel.')}  {f.severity.value}"
+                ))
+            return
+
+        t = Table(title=title, box=rich_box.SIMPLE_HEAD, show_lines=False, border_style=style)
+        t.add_column("ID court", style="dim", no_wrap=True)
+        t.add_column("UUID complet", style="dim", no_wrap=True, min_width=36)
+        t.add_column("Hote")
+        t.add_column("Type")
+        t.add_column("Severite")
+        for f in findings:
+            t.add_row(format_finding_id(f.id), f.id, f.target_ip or "?",
+                      f.module.removeprefix("sentinel."), f.severity.value)
+        display(t)
+
+    if confirmed_fs:
+        _render_group("NOTIFICATIONS EMISES", confirmed_fs, "green")
+    if masked_fs:
+        _render_group("NOTIFICATIONS MASQUEES (quota)", masked_fs, "yellow")
+    if unknown_fs:
+        _render_group("STATUT INDETERMINE", unknown_fs, "dim")
+
+    display(
+        f"[dim]{len(sentinel_fs)} Finding(s) : "
+        f"{len(confirmed_fs)} emis, {len(masked_fs)} masques, "
+        f"{len(unknown_fs)} indetermines[/dim]"
+    )
+    if not network_id:
+        display("[dim](Network_id non resolu : etats de notification non disponibles)[/dim]")
+    display(f"[dim]netlab sentinel findings show <UUID> --session {escape(session)}[/dim]")
 
 
-@sentinel_app.command("stop")
-def sentinel_stop() -> None:
-    """Stop Sentinel monitoring."""
-    display("[yellow]Sentinel not yet implemented (ticket #016).[/yellow]")
+@sentinel_findings_app.command("show")
+def sentinel_findings_show(
+    finding_id: str = typer.Argument(..., help="UUID complet du Finding Sentinel."),
+    session: str = typer.Option(..., "--session", "-s", help="Session Sentinel réelle."),
+) -> None:
+    """Read a Sentinel Finding in its explicit session, never scan Findings."""
+    from core.database import sentinel_read_finding
+    from sentinel.monitor_view import safe_text
+    try:
+        finding = sentinel_read_finding(session, finding_id)
+    except ValueError as exc:
+        display(Text(str(exc), style="red"))
+        raise typer.Exit(code=1) from None
+    except Exception as exc:
+        display(Text(f"Consultation Sentinel impossible ({type(exc).__name__})", style="red"))
+        raise typer.Exit(code=1) from None
+    for label, value in [
+        ("Session Sentinel", finding.session_id), ("UUID", finding.id),
+        ("Module", finding.module), ("Cible", finding.target_ip),
+        ("Port", finding.target_port), ("Service", finding.target_service),
+        ("Sévérité", finding.severity.value), ("Statut", finding.status.value),
+        ("Créé", finding.created_at), ("Preuve", finding.evidence.raw),
+    ]:
+        display(Text(f"{label} : {safe_text(value)}"))
+
+
+@sentinel_app.command("start", cls=SentinelHelpCommand, epilog=START_EXAMPLES)
+def sentinel_start(
+    target: str = typer.Option(
+        ..., "--target", "-t",
+        help="CIDR obligatoire du réseau autorisé à surveiller ; ce n’est pas le NETWORK_ID.",
+    ),
+    session: Optional[str] = typer.Option(
+        None, "--session", "-s",
+        help="SESSION_ID de surveillance ; généré si omis, distinct du NETWORK_ID.",
+    ),
+    relearn: bool = typer.Option(
+        False, "--relearn", help="Forcer le réapprentissage de la baseline."
+    ),
+) -> None:
+    """Apprendre la baseline si nécessaire, puis surveiller dans le processus courant.
+
+    Garder ce terminal ouvert. Dans un second terminal, utiliser status ou stop
+    avec --network et le Network ID affiché au démarrage, pas le CIDR.
+    """
+    from sentinel.sentinel_manager import start, LifecycleError
+    try:
+        start(target_network=target, session_id=session, force_relearn=relearn)
+    except KeyboardInterrupt:
+        display("[yellow]Sentinel start: démarrage interrompu, aucun succès confirmé.[/yellow]")
+        raise typer.Exit(code=130) from None
+    except LifecycleError as exc:
+        display(f"[red]Sentinel start: {exc}[/red]")
+        raise typer.Exit(code=1) from None
+    except Exception as exc:
+        # Finalization belongs to the manager; never render arbitrary exception
+        # messages/traceback locals at the CLI boundary (may contain secrets).
+        display(f"[red]Sentinel start: échec inattendu ({type(exc).__name__}). Surveillance interrompue.[/red]")
+        raise typer.Exit(code=1) from None
+
+
+@sentinel_app.command("status", cls=SentinelHelpCommand, epilog=STATUS_EXAMPLES)
+def sentinel_status(
+    network: Optional[str] = typer.Option(
+        None, "--network", "-n", help="NETWORK_ID Sentinel affiché au démarrage ; pas le CIDR ni le SESSION_ID."
+    ),
+) -> None:
+    """Consulter l’état depuis un second terminal, sans démarrer de surveillance.
+
+    Sans --network, un seul réseau Sentinel doit être connu. Sinon préciser
+    le Network ID affiché au démarrage (pas le CIDR ni la session).
+    """
+    from sentinel.sentinel_manager import display_status
+    try:
+        display_status(network)
+    except ValueError as exc:
+        display(f"[yellow]Sentinel status unavailable: {exc}[/yellow]")
+
+
+@sentinel_app.command("stop", cls=SentinelHelpCommand, epilog=STOP_EXAMPLES)
+def sentinel_stop(
+    session: Optional[str] = typer.Option(None, "--session", "-s", help="Compatibilité : session propriétaire ou identifiant réseau, résolution non ambiguë requise."),
+    network: Optional[str] = typer.Option(None, "--network", "-n", help="NETWORK_ID Sentinel affiché au démarrage ; pas le CIDR ni le SESSION_ID."),
+    timeout: float = typer.Option(30.0, "--timeout", min=0.01, help="Attente de confirmation en secondes : défaut 30, minimum 0.01. N’annule pas les contrôles déjà engagés."),
+) -> None:
+    """Demander l’arrêt depuis un second terminal et attendre sa confirmation.
+
+    Fournir exactement un sélecteur : --network OU --session, jamais les deux.
+    Préférer --network avec le Network ID affiché au démarrage, pas le CIDR.
+    Confirme la finalisation, la libération du verrou et la fin du processus.
+    """
+    from sentinel.sentinel_manager import stop, LifecycleError
+    if (session is None) == (network is None):
+        raise typer.BadParameter("Specify exactly one of --network or --session")
+    try:
+        if session is not None and timeout == 30.0:
+            stop(session)  # Preserve the legacy call shape as well as CLI syntax.
+        else:
+            stop(session, network_id=network, timeout=timeout)
+    except (LifecycleError, ValueError) as exc:
+        display(f"[red]Sentinel stop: {exc}[/red]")
+        raise typer.Exit(code=1) from None
+    except Exception as exc:
+        display(f"[red]Sentinel stop: vérification impossible ({type(exc).__name__}), arrêt non confirmé.[/red]")
+        raise typer.Exit(code=1) from None
+
+
+@sentinel_app.command("report")
+def sentinel_report(
+    network: str = typer.Option(..., "--network", "-n", help="Known Sentinel network ID."),
+    output_format: str = typer.Option("html", "--output-format", "-o", help="Output format (html only); unique file in current directory."),
+) -> None:
+    """Export a local read-only network snapshot; never starts monitoring."""
+    if output_format.lower() != "html":
+        raise typer.BadParameter("Sentinel report supports html only", param_hint="--output-format")
+    from reports.sentinel_report import generate_sentinel_report
+    try:
+        path = generate_sentinel_report(network)
+    except ValueError as exc:
+        display(f"[red]Sentinel report: {exc}[/red]")
+        raise typer.Exit(code=1) from None
+    except Exception as exc:
+        display(f"[red]Sentinel report impossible ({type(exc).__name__}).[/red]")
+        raise typer.Exit(code=1) from None
+    from rich.text import Text
+    display(Text(f"Rapport Sentinel : {path}"))
 
 
 # ---------------------------------------------------------------------------
 # netlab report
 # ---------------------------------------------------------------------------
 
-_VALID_FORMATS = ("pdf", "html", "json")
+_VALID_FORMATS = ("html", "json")
 
 
 @report_app.callback(invoke_without_command=True)
 def report_main(ctx: typer.Context) -> None:
     if ctx.invoked_subcommand is None:
-        display("[yellow]Usage: netlab report generate --session <id> --format <pdf|html|json>[/yellow]")
+        display("[yellow]Usage: netlab report generate --session <id> --format <html|json>[/yellow]")
 
 
 @report_app.command("generate")
 def report_generate(
-    session: str = typer.Option(..., "--session", "-s", help="Session ID."),
-    format: str = typer.Option("json", "--format", "-f", help="Output format: pdf, html, json."),
+    session: str           = typer.Option(..., "--session", "-s", help="Session ID."),
+    format:  str           = typer.Option("json", "--format", "-f", help="Output format: html, json."),
+    output:  Optional[str] = typer.Option(None, "--output", "-o", help="Output file path."),
 ) -> None:
-    """Generate a report for a session."""
-    if format not in _VALID_FORMATS:
+    """Generate a report for a session (HTML or JSON)."""
+    if format.lower() == "pdf":
+        display("[red]PDF is not supported in V1.[/red] Use --format html and print from browser.")
+        raise typer.Exit(code=1)
+    if format.lower() not in _VALID_FORMATS:
         display(f"[red]Invalid format:[/red] '{format}'. Choose from: {', '.join(_VALID_FORMATS)}")
         raise typer.Exit(code=1)
-    display("[yellow]Report generation not yet implemented (ticket #017).[/yellow]")
+
+    if output is None:
+        from pathlib import Path
+        out_dir = Path.home() / ".netlab" / "reports"
+        out_dir.mkdir(parents=True, exist_ok=True)
+        output = str(out_dir / f"{session}.{format.lower()}")
+
+    from reports.generator import generate_report
+    ok = generate_report(session_id=session, format=format, output_path=output)
+    if ok:
+        display(f"[green]Report saved:[/green] {output}")
+    else:
+        raise typer.Exit(code=1)
 
 
 # ---------------------------------------------------------------------------
@@ -342,38 +2083,32 @@ def report_generate(
 
 @cleanup_app.callback(invoke_without_command=True)
 def cleanup_main(
-    ctx: typer.Context,
-    session: Optional[str] = typer.Option(None, "--session", "-s", help="Session ID to clean up."),
-    sessions: bool = typer.Option(False, "--sessions", help="Clean up multiple sessions."),
-    older_than: Optional[str] = typer.Option(None, "--older-than", help="Remove sessions older than duration (e.g. 30d)."),
+    ctx:        typer.Context,
+    session:    Optional[str] = typer.Option(None, "--session", "-s"),
+    sessions:   bool          = typer.Option(False, "--sessions"),
+    older_than: Optional[str] = typer.Option(None, "--older-than"),
 ) -> None:
-    """Clean up lab artifacts. Use --session <id> or --sessions --older-than <duration>."""
+    """Clean up lab artifacts."""
     if ctx.invoked_subcommand is not None:
         return
-
     if session:
-        confirmed = typer.confirm(
-            f"Remove all artifacts for session {session}? Type 'yes' to confirm.",
-            default=False,
-        )
-        if not confirmed:
-            display("[yellow]Cleanup cancelled.[/yellow]")
-            raise typer.Exit(code=0)
-        display("[yellow]Cleanup not yet implemented (ticket #018–#019).[/yellow]")
+        from cleanup.restore import RestoreStatus, restore_session
+        try:
+            status = restore_session(session)
+        except ValueError as exc:
+            display(f"[red]{exc}[/red]")
+            raise typer.Exit(code=1)
+        if status == RestoreStatus.PARTIAL:
+            raise typer.Exit(code=1)
         return
-
     if sessions and older_than:
-        confirmed = typer.confirm(
-            f"Remove all sessions older than {older_than}? Type 'yes' to confirm.",
-            default=False,
-        )
+        confirmed = typer.confirm(f"Remove all sessions older than {older_than}?", default=False)
         if not confirmed:
             display("[yellow]Cleanup cancelled.[/yellow]")
             raise typer.Exit(code=0)
-        display("[yellow]Cleanup not yet implemented (ticket #018–#019).[/yellow]")
+        display("[yellow]Cleanup not yet implemented (tickets #018–#019).[/yellow]")
         return
-
-    display("[yellow]Usage: netlab cleanup --session <id>  OR  netlab cleanup --sessions --older-than <duration>[/yellow]")
+    display("[yellow]Usage: netlab cleanup --session <id>  OR  --sessions --older-than <duration>[/yellow]")
 
 
 # ---------------------------------------------------------------------------
@@ -388,8 +2123,8 @@ def config_main(ctx: typer.Context) -> None:
 
 @config_app.command("set")
 def config_set(
-    key: str = typer.Argument(..., help="Config key (e.g. lab.scope)."),
-    value: str = typer.Argument(..., help="Config value (e.g. 192.168.1.0/24)."),
+    key:   str = typer.Argument(..., help="Config key (e.g. lab.scope)."),
+    value: str = typer.Argument(..., help="Config value."),
 ) -> None:
     """Set a configuration value."""
     _write_config(key, value)
@@ -401,7 +2136,7 @@ def config_show() -> None:
     """Display current NetLab configuration."""
     config = _read_config()
     if not config:
-        display("[yellow]No configuration found. Run 'netlab config set <key> <value>' to begin.[/yellow]")
+        display("[yellow]No configuration found.[/yellow]")
         return
     table = Table(title="NetLab Configuration", box=box.ROUNDED)
     table.add_column("Key", style="bold")
@@ -416,28 +2151,23 @@ def config_show() -> None:
 # ---------------------------------------------------------------------------
 
 def _render_findings_table(findings: list) -> None:
-    """Render a summary table of findings."""
+    from core.finding import format_finding_id
+
     table = Table(title=f"Findings ({len(findings)} total)", box=box.ROUNDED)
     table.add_column("ID", style="dim", max_width=12)
     table.add_column("Severity")
+    table.add_column("Confidence")
     table.add_column("Module")
     table.add_column("Target")
     table.add_column("Service")
     table.add_column("Status")
     table.add_column("Score")
-
     for f in findings:
-        severity_color = {
-            "critical": "red",
-            "high": "orange3",
-            "medium": "yellow",
-            "low": "cyan",
-            "info": "dim",
-        }.get(f.severity.value, "white")
-
+        color = _SEVERITY_COLORS.get(f.severity.value, "white")
         table.add_row(
-            f.id[:8],
-            f"[{severity_color}]{f.severity.value}[/{severity_color}]",
+            format_finding_id(f.id),
+            f"[{color}]{f.severity.value}[/{color}]",
+            f.confidence.name,
             f.module,
             f"{f.target_ip}:{f.target_port}" if f.target_port else f.target_ip,
             f.target_service or "—",
@@ -447,31 +2177,175 @@ def _render_findings_table(findings: list) -> None:
     display(table)
 
 
+# ---------------------------------------------------------------------------
+# findings list — grouped by machine
+# ---------------------------------------------------------------------------
+
+# Severity colours, shared by the flat findings table and the per-machine view.
+_SEVERITY_COLORS = {
+    "critical": "red",
+    "high": "orange3",
+    "medium": "yellow",
+    "low": "cyan",
+    "info": "dim",
+}
+
+# Sort rank for Security Findings: lower rank is more severe and is shown first.
+_SEVERITY_RANK = {
+    Severity.CRITICAL: 0,
+    Severity.HIGH: 1,
+    Severity.MEDIUM: 2,
+    Severity.LOW: 3,
+    Severity.INFO: 4,
+}
+
+# device_fingerprint Findings describe what exists on the network. They are
+# inventory observations, never security problems (same rule as reports/).
+_INVENTORY_MODULE = "device_fingerprint"
+
+
+def _is_inventory_observation(finding: Finding) -> bool:
+    """Return True when a Finding is an inventory observation, not a security issue."""
+    return finding.module == _INVENTORY_MODULE
+
+
+def _target_sort_key(target: str) -> tuple:
+    """Sort IP addresses numerically (IPv4 before IPv6); other targets go last."""
+    try:
+        address = ipaddress.ip_address(target)
+    except ValueError:
+        return (1, 0, 0, target)
+    return (0, address.version, int(address), target)
+
+
+def _render_grouped_findings(findings: List[Finding]) -> None:
+    """Render findings one machine at a time.
+
+    Each machine gets a Rich rule showing its IP, then two blocks: Security
+    Findings and Inventory Observations. An empty block is still printed so
+    the reader can see that it was checked.
+    """
+    by_target: dict[str, List[Finding]] = {}
+    for finding in findings:
+        by_target.setdefault(finding.target_ip or "", []).append(finding)
+
+    for target in sorted(by_target, key=_target_sort_key):
+        machine = by_target[target]
+        security = [f for f in machine if not _is_inventory_observation(f)]
+        inventory = [f for f in machine if _is_inventory_observation(f)]
+        # Python's sort is stable: equal severities keep the database order
+        # (created_at), which get_findings() already provides.
+        security.sort(key=lambda f: _SEVERITY_RANK.get(f.severity, len(_SEVERITY_RANK)))
+
+        display(Rule(Text(target or "unknown target", style="bold cyan")))
+        _render_security_block(security)
+        _render_inventory_block(inventory)
+        display("")
+
+
+def _render_security_block(findings: List[Finding]) -> None:
+    """Render the Security Findings block for one machine."""
+    display(f"[bold]Security Findings ({len(findings)})[/bold]")
+    if not findings:
+        # Zero findings never means clean: say what this block does not prove.
+        display(
+            "[dim]  No Security Finding recorded for this machine. "
+            "This does not prove that it is clean.[/dim]"
+        )
+        return
+
+    table = Table(box=box.ROUNDED)
+    table.add_column("ID", style="dim", max_width=12)
+    table.add_column("Severity")
+    table.add_column("Confidence")
+    table.add_column("Module")
+    table.add_column("Port")
+    table.add_column("Service")
+    table.add_column("Status")
+    table.add_column("Score")
+    for f in findings:
+        color = _SEVERITY_COLORS.get(f.severity.value, "white")
+        table.add_row(
+            format_finding_id(f.id),
+            f"[{color}]{f.severity.value}[/{color}]",
+            f.confidence.name,
+            escape(f.module),
+            str(f.target_port) if f.target_port is not None else "—",
+            escape(f.target_service or "—"),
+            f.status.value,
+            f"{f.risk_score:.1f}" if f.risk_score is not None else "—",
+        )
+    display(table)
+
+
+def _render_inventory_block(findings: List[Finding]) -> None:
+    """Render the Inventory Observations block for one machine.
+
+    Rows carry no severity, score or status on purpose: an observation is
+    not a problem, so it must not look like one.
+    """
+    display(f"[bold]Inventory Observations ({len(findings)})[/bold]")
+    if not findings:
+        display("[dim]  No inventory observation recorded for this machine.[/dim]")
+        return
+
+    table = Table(box=box.ROUNDED)
+    table.add_column("ID", style="dim", max_width=12)
+    table.add_column("Observation")
+    table.add_column("Detail")
+    table.add_column("Confidence")
+    for f in findings:
+        table.add_row(
+            format_finding_id(f.id),
+            escape(f.target_service or "—"),
+            escape(f.service_version or "—"),
+            f.confidence.name,
+        )
+    display(table)
+
+
+def _format_evidence_raw(raw: Optional[str]) -> str:
+    """Format evidence.raw for display: pretty-print JSON, truncate plain text."""
+    if not raw:
+        return "—"
+    try:
+        import json as _json
+        parsed = _json.loads(raw)
+        pretty = _json.dumps(parsed, indent=2, ensure_ascii=False)
+        if len(pretty) > 2000:
+            pretty = pretty[:2000] + "\n  ... (truncated)"
+        return "\n" + pretty
+    except Exception:
+        if len(raw) > 500:
+            return raw[:500] + " ... (truncated)"
+        return raw
+
+
 def _render_finding_detail(finding: object) -> None:
-    """Render full detail panel for a single finding."""
-    from core.finding import Finding
+    from core.finding import Finding, format_finding_id
     f: Finding = finding  # type: ignore
     lines = [
-        f"[bold]ID:[/bold]       {f.id}",
-        f"[bold]Module:[/bold]   {f.module}",
-        f"[bold]Target:[/bold]   {f.target_ip}" + (f":{f.target_port}" if f.target_port else ""),
-        f"[bold]Service:[/bold]  {f.target_service or '—'} {f.service_version or ''}".strip(),
-        f"[bold]Severity:[/bold] {f.severity.value}",
+        f"[bold]ID:[/bold]         {format_finding_id(f.id)}",
+        f"[bold]Module:[/bold]     {f.module}",
+        f"[bold]Target:[/bold]     {f.target_ip}" + (f":{f.target_port}" if f.target_port else ""),
+        f"[bold]Service:[/bold]    {f.target_service or '—'} {f.service_version or ''}".strip(),
+        f"[bold]Severity:[/bold]   {f.severity.value}",
         f"[bold]Confidence:[/bold] {f.confidence.name} ({float(f.confidence):.2f})",
-        f"[bold]Exposure:[/bold] {f.exposure.value}",
-        f"[bold]Score:[/bold]    {f'{f.risk_score:.1f}' if f.risk_score is not None else 'not scored yet'}",
-        f"[bold]Status:[/bold]   {f.status.value}",
-        f"[bold]CVEs:[/bold]     {', '.join(f.cve_refs) if f.cve_refs else '—'}",
+        f"[bold]Exposure:[/bold]   {f.exposure.value}",
+        f"[bold]Score:[/bold]      {f'{f.risk_score:.1f}' if f.risk_score is not None else 'not scored yet'}",
+        f"[bold]Status:[/bold]     {f.status.value}",
+        f"[bold]CVEs:[/bold]       {', '.join(f.cve_refs) if f.cve_refs else '—'}",
         "",
         f"[bold]Evidence:[/bold]",
         f"  command : {f.evidence.command or '—'}",
-        f"  raw     : {f.evidence.raw or '—'}",
+        "  raw     : " + _format_evidence_raw(f.evidence.raw),
+        "",
+        f"[dim]Severity: problem confirmed at this level | Confidence: how direct the proof is | Score: calculated by risk_scorer[/dim]",
     ]
     display(Panel("\n".join(lines), title="Finding Detail", border_style="cyan"))
 
 
 def _render_explanation(finding: object) -> None:
-    """Render the 3-angle explanation panel."""
     from core.finding import Finding
     f: Finding = finding  # type: ignore
     exp = f.explanation
@@ -484,11 +2358,10 @@ def _render_explanation(finding: object) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Config helpers — read/write config.yaml, no business logic
+# Config helpers
 # ---------------------------------------------------------------------------
 
 def _read_config() -> dict:
-    """Read the user config section from config.yaml. Returns empty dict on error."""
     from pathlib import Path
     config_path = Path(__file__).parent / "config.yaml"
     if not config_path.exists():
@@ -503,7 +2376,6 @@ def _read_config() -> dict:
 
 
 def _write_config(key: str, value: str) -> None:
-    """Write a key under the [lab] section of config.yaml."""
     from pathlib import Path
     import yaml
     config_path = Path(__file__).parent / "config.yaml"
@@ -512,11 +2384,9 @@ def _write_config(key: str, value: str) -> None:
             data = yaml.safe_load(f) or {}
     except Exception:
         data = {}
-
     if "lab" not in data:
         data["lab"] = {}
     data["lab"][key] = value
-
     with open(config_path, "w") as f:
         yaml.dump(data, f, default_flow_style=False, allow_unicode=True)
 
@@ -526,4 +2396,4 @@ def _write_config(key: str, value: str) -> None:
 # ---------------------------------------------------------------------------
 
 if __name__ == "__main__":
-    app()
+    app(prog_name="netlab")
