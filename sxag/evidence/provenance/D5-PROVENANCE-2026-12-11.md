@@ -1,6 +1,6 @@
 # SXAG — provenance D5 et migration sélective vers GitHub
 
-**Date : 2026-12-11. Statut : `CANDIDATE ANCHOR — PENDING INDEPENDENT REVIEW / OWNER DECISION`.**
+**Date : 2026-12-11. Statut : `CANDIDATE ANCHOR — SUPPLEMENTARY INDEPENDENT REVIEW PASS WITH RESERVATIONS; OWNER DECISION PENDING`.**
 
 Ce document traite uniquement la provenance D5. Il ne modifie ni le contrat C8,
 ni le manifeste, ni le descripteur approuvé, ni le Core.
@@ -90,22 +90,71 @@ Le `core_release_id` reste identique parce que la formule ne dépend que de la
 version et du digest du manifeste, pas du commit. Le descripteur candidat n'est
 pas le descripteur canonique et ne doit pas être substitué sans décision.
 
-## 6. Décision propriétaire nécessaire
+## 6. Revue indépendante complémentaire et décision propriétaire
 
-Une nouvelle preuve indépendante doit recalculer, depuis `C'` :
+### 6.1 Revue DeepSeek du 2026-12-11
 
-1. les 15 `sha256` des blobs ;
-2. le `manifest_digest` sur les octets canoniques ;
-3. le `core_subtree` et sa correspondance avec `4ba2933…` ;
-4. la reconstruction du `core_release_id`.
+Le rapport `Revue indépendante — Ancre D5 C′`, remis le 2026-12-11 à
+14:45:33Z, utilise **DeepSeek V4.1 Flash Free** (provider `opencode`,
+modèle `deepseek-v4.1-flash-free`). Il déclare une revue strictement
+read-only depuis un clone neuf de la branche publique
+`sxag/migration-2026-12-11`, au HEAD
+`a6933e15bbd2b07c48e029e3348275e6bf3f7f99`.
 
-Après cette preuve, le propriétaire peut :
+Verdict transmis : **`PASS WITH RESERVATIONS`**.
 
-- **accepter l'ancre candidate** et promouvoir le descripteur candidat ;
-- **conserver l'ancre `C`** et documenter que sa vérification distante exige un
-  accès au dépôt local ou la publication des 25 commits, ce qui reste hors de
-  cette migration ;
-- **refuser les deux** et laisser la release `NOT PUBLISHED`.
+Constats principaux rapportés :
 
-Aucune de ces décisions n'est prise ici. Aucun tag, aucune GitHub Release et
-aucun push vers `main` n'est effectué.
+- `C′` est un commit accessible depuis le HEAD public, enfant direct de
+  `818d7b4fa4e04cd5a35352ff5f481d758dc8472e`.
+- `root_tree` = `1bb73feecfa93fe97c7bfe82c25f4f1ebf58a8f9` ;
+  `core_subtree` = `4ba293388054fed633418e787cc7ef233f34ee8e`.
+- Les quinze sources Core sont des blobs `100644` distincts et leurs
+  SHA-256 correspondent au manifeste : **15/15**.
+- Le manifeste canonique est byte-identique à HEAD ; son digest reste
+  `155b30c1ea70454bdfbee046308119f021b30e365f808d2896bec60fd2696d26`.
+- Le `core_release_id` se reconstruit correctement.
+- Le descripteur candidat conserve son état `NOT PUBLISHED`. Aucun tag ni
+  GitHub Release n'a été créé par cette revue.
+
+### 6.2 Réserves conservées, sans correction automatique
+
+1. **Référence `manifest.file`.** Le chemin `sxag/manifest/core-manifest.v1.json`
+   existe à HEAD ; à `C′`, le manifeste byte-identique existe sous le nom
+   `core-manifest.v1.candidate.json`. C8 §2.4.8 ancre les quinze blobs Core
+   dans le commit et place le manifeste hors du préfixe `sxag/core/` ; C8
+   §2.4.4 vérifie les octets du manifeste et son digest, sans énoncer que le
+   chemin de convenance `manifest.file` doit nécessairement être résolu dans
+   le même commit que les composants. Le rapport qualifie donc ce point de
+   réserve de clarté, pas d'échec démontré du calcul. Le descripteur n'est pas
+   modifié dans cette mise à jour.
+2. **Provenance historique.** Les champs `provenance.reviewer` et
+   `provenance.date` se rapportent aux preuves antérieures sur `C`, pas à
+   une validation de `C′`. Le champ `integrity.digest_recomputed_by` garde
+   explicitement cette limite.
+3. **Chemin local.** `repository.root = /home/anonymous/sentinelX` n'est pas
+   portable et n'a pas été utilisé comme preuve par le reviewer.
+4. **Ancre historique.** Le commit approuvé `C = 7247806…` reste byte-identique
+   dans son descripteur, mais n'est pas résoluble depuis la branche de migration.
+5. **Protections.** La branche de migration n'est pas protégée ; aucun tag ni
+   GitHub Release n'existe. Ces faits n'annulent pas le recalcul indépendant
+   de `C′`.
+
+### 6.3 Portée de la revue et décision restante
+
+Ce rapport constitue une **preuve indépendante complémentaire** sur `C′`.
+Il ne prononce aucune acceptation propriétaire et ne change pas la désignation
+Copilot du rôle reviewer D14. Aucun remplacement du reviewer D14 n'est décidé
+par cette note.
+
+Le propriétaire conserve trois options :
+
+- **accepter `C′`** et promouvoir le descripteur candidat après décision explicite ;
+- **conserver l'ancre `C`** comme référence historique et laisser le candidat non publié ;
+- **refuser la promotion** et laisser la release `NOT PUBLISHED`.
+
+**État courant : revue indépendante complémentaire `PASS WITH RESERVATIONS` ;
+promotion de `C′` et publication : `PENDING OWNER DECISION`.**
+
+Aucun descripteur n'est modifié ; aucun tag, aucune GitHub Release et aucun
+push vers `main` ne sont effectués par cette mise à jour documentaire.

@@ -1,10 +1,12 @@
 # SXAG — Lot 2 : marqueur WIP de la branche de migration
 
-**Statut : `PENDING INDEPENDENT REVIEW / OWNER ACCEPTANCE`.**
+**Statut actuel : `SUPERSEDED — HISTORICAL WIP SNAPSHOT` (décision propriétaire du 2026-12-11).**
 
-Ce fichier marque explicitement les livrables du Lot 2 présents sur la branche
-`sxag/migration-2026-12-11` comme **travail en cours**. Il ne prononce aucune
-acceptation, aucune publication et aucune autorisation de fusion.
+Ce fichier conserve l'état des livrables du Lot 2 sur la branche
+`sxag/migration-2026-12-11` **avant l'acceptation propriétaire**. Il est
+conservé pour l'historique et ne décrit plus l'état courant. L'acceptation
+postérieure est enregistrée dans
+`sxag/evidence/lot-2/LOT-2-OWNER-ACCEPTANCE-2026-12-11.md`.
 
 ## 1. Périmètre WIP
 
@@ -29,20 +31,21 @@ acceptation, aucune publication et aucune autorisation de fusion.
 4. Réserve restante : ambiguïté contractuelle entre la forme nominale à cinq
    membres de C8 §4.1 et l'omission AC5/IC-I3 pour `None`. Une clarification du
    contrat ou de l'interface reste nécessaire.
-5. Aucune acceptation propriétaire du Lot 2 n'a été prononcée.
+5. À la date de rédaction de ce marqueur WIP, aucune acceptation propriétaire du Lot 2 n'avait encore été prononcée ; cette situation a été supersédée le 2026-12-11.
 
-Le rapport `LOT-2-REPORT-2026-12-11.md` est conservé à son hash exactement revu
-`faa1af46…decf`. Son statut interne `CORRECTION REQUIRED — PENDING INDEPENDENT
-REVIEW` est l'état historique de la première revue ; le présent marqueur WIP
-fait foi pour la branche.
+Le rapport `LOT-2-REPORT-2026-12-11.md` et les rapports Copilot sont conservés
+comme preuves historiques. Leurs statuts internes décrivent l'état au moment
+de leur rédaction. Le présent marqueur décrit l'état WIP antérieur ; il est
+supersédé par la décision propriétaire du 2026-12-11.
 
 ## 3. Limites
 
 - Windows : `NOT TESTED` (INV-10).
 - La vue à quatre membres pour `None` est couverte par AC5/IC-I3, mais C8 §4.1
   nomme cinq membres. La contradiction n'est pas résolue par le code.
-- Le lot reste en WIP ; il ne doit pas être présenté comme accepté ni fusionné
-  dans une ligne de release sans décision propriétaire.
+- Le statut WIP décrit uniquement l'état antérieur à la décision du 2026-12-11.
+- État courant : `ACCEPTED WITH RESERVATIONS`, selon le document d'acceptation
+  propriétaire cité ci-dessus. Aucune release, fusion, tag ou activation n'en découle.
 
 ## 4. Interdictions maintenues
 

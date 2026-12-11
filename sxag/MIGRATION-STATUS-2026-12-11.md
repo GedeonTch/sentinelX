@@ -3,7 +3,7 @@
 **Branche :** `sxag/migration-2026-12-11`
 **Base distante vérifiée :** `origin/a4-arena = 818d7b4fa4e04cd5a35352ff5f481d758dc8472e`
 **Date :** 2026-12-11
-**Objet :** migration sélective des travaux SXAG acceptés et du Lot 2 en WIP.
+**Objet :** migration sélective des travaux SXAG acceptés ; Lot 2 accepté avec réserves (mise à jour du 2026-12-11).
 **Interdits maintenus :** aucun `git add -A`, aucun `git push --force`, aucun
 push vers `main`, aucun tag, aucune GitHub Release.
 
@@ -16,28 +16,29 @@ push vers `main`, aucun tag, aucune GitHub Release.
 | Plan R8 | `OWNER APPROVED` ; SHA-256 `93c59d1a…7d05` |
 | Manifeste, descripteur, outil et tests du Lot 1 | Acceptés ; manifeste `155b30c1…6d26`, descripteur `98c9e0b6…c792` |
 | Preuves Lots 0 et 1 | Acceptées ; revue Copilot `PASS` |
+| Lot 2 — Normalization | `ACCEPTED WITH RESERVATIONS` par décision propriétaire du 2026-12-11 ; voir `sxag/evidence/lot-2/LOT-2-OWNER-ACCEPTANCE-2026-12-11.md` |
 
 Le descripteur approuvé garde son ancre historique
 `7247806046692b281eee58b774d68d6b38f89d0b`. Voir
 `sxag/evidence/provenance/D5-PROVENANCE-2026-12-11.md`.
 
-## 2. Contenu WIP
+## 2. Lot 2 — état courant et historique WIP
 
-Le Lot 2 est présent uniquement comme travail en cours :
+**État courant : `ACCEPTED WITH RESERVATIONS`**, par décision propriétaire du
+2026-12-11. L'interprétation AC5/IC-I3 acceptée est consignée dans
+`sxag/evidence/lot-2/LOT-2-OWNER-ACCEPTANCE-2026-12-11.md`.
 
-**`PENDING INDEPENDENT REVIEW / OWNER ACCEPTANCE`**
-
-La revue initiale a rendu `FAIL` sur AC5 ; le correctif ciblé a reçu
-`PASS WITH RESERVATIONS`. La réserve restante est l'ambiguïté entre la forme à
-cinq membres de C8 §4.1 et l'omission AC5/IC-I3 pour `None`. Windows reste
-`NOT TESTED`. Voir `sxag/evidence/lot-2/WIP-STATUS-2026-12-11.md`.
+Le marqueur WIP est conservé comme trace de l'état antérieur à cette décision ;
+il est supersédé et ne décrit plus l'état courant. La réserve de forme entre
+les cinq membres de C8 §4.1 et l'omission de `core_release_id` lorsque la
+version est `None` est acceptée explicitement. Windows reste `NOT TESTED`.
 
 ## 3. Provenance D5
 
 | Ancre | Commit | `root_tree` | `core_subtree` | État |
 |---|---|---|---|---|
 | Approuvée `C` | `7247806…d0b` | `041484d7…d69a` | `4ba29338…e8e` | Conservée, non publiée |
-| Candidate `C'` | `2eb1401…292` | `1bb73fe…8f9` | `4ba29338…e8e` | `PENDING INDEPENDENT REVIEW / OWNER DECISION` |
+| Candidate `C'` | `2eb1401…292` | `1bb73fe…8f9` | `4ba29338…e8e` | `PASS WITH RESERVATIONS` (revue indépendante complémentaire DeepSeek) ; décision de promotion propriétaire en attente |
 
 Le descripteur approuvé est inchangé. Un descripteur candidat est fourni sous
 `sxag/manifest/releases/candidates/`. Aucune substitution, aucun tag et aucune
@@ -82,3 +83,10 @@ La branche de migration est poussée comme branche dédiée, sans toucher
 
 Le présent fichier et la preuve de provenance sont ajoutés dans le commit de
 statut de migration.
+
+
+## 7. Mise à jour des statuts après les revues du 2026-12-11
+
+- Le Lot 2 est désormais `ACCEPTED WITH RESERVATIONS` par décision propriétaire ; le marqueur WIP précédent est historique.
+- La revue DeepSeek V4.1 Flash Free de `C′`, effectuée depuis un clone public neuf, rend `PASS WITH RESERVATIONS`. Elle constitue une preuve indépendante complémentaire ; elle ne modifie pas la désignation Copilot du rôle reviewer D14 et ne vaut pas décision propriétaire de promotion.
+- Le descripteur candidat, le descripteur historique approuvé et le statut `NOT PUBLISHED` restent inchangés. Aucun tag ni aucune GitHub Release ne sont créés.

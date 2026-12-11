@@ -92,7 +92,7 @@ Un ecart, un fichier absent du tree, un mode autre que `100644` ou une empreinte
 | Version | `0.1.0` |
 | `core_release_id` | `core:0.1.0:155b30c1ea70454bdfbee046308119f021b30e365f808d2896bec60fd2696d26` |
 | Lot 1 | `ACCEPTED` ; revue Copilot `PASS` |
-| Lot 2 | `PENDING INDEPENDENT REVIEW / OWNER ACCEPTANCE` — branche WIP uniquement |
+| Lot 2 | `ACCEPTED WITH RESERVATIONS` par décision propriétaire du 2026-12-11 ; voir `sxag/evidence/lot-2/LOT-2-OWNER-ACCEPTANCE-2026-12-11.md` |
 | Publication | `NOT PUBLISHED` ; aucun tag, aucune GitHub Release |
 | Descripteur approuve | inchangé, ancre `C = 7247806046692b281eee58b774d68d6b38f89d0b` |
 
