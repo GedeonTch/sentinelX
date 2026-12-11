@@ -6,7 +6,7 @@
 **Contrat applicable :** `ECC-IMPLEMENTATION-CONTRACT-C8.md`, SHA-256 **`a7f9e07f2943f61497de7c4b7bcf9a6e617993fb096e8ac1459c8c32e0e36639`** (révision A1 du 2026-12-10), statut `OWNER APPROVED — A1 APPLIED`, méthode D5 : `D5-G`. Amendement appliqué : `ECC-IMPLEMENTATION-CONTRACT-C8-AMENDMENT-A1.md`, SHA-256 **`849013941a9963d536ca124944ad07b993e026ab54e9d897f60a016d1885cf34`**. Révisions précédentes, conservées comme référence historique : C8 M-1 `d51286c41f83e4c9720ef27e05aef07cc77e1c6fdd78d391867507712870ad02`, C8 initial `6bbdb1ac7b4bb3addea945faf523ec77eb22385b3102d1baacb4151be296c30c`
 **Plan :** R8 `implementation-plan.md`, SHA-256 **`93c59d1aa441901163078c24059f6e19ca1cdf6f9ef9059b2b35bc7a44ac7d05`** (révision M-1 du 2026-12-10), statut `OWNER APPROVED`. Révision précédente : `a6f08ece5c4dfd1913b0cb9c99fd88efd5f72c93146410f8192a8426c58e0f6d`
 **Nature :** dossier de décision et de suivi du Lot 0. Aucun code NetLab n'est modifié. Les 15 composants du Core sont suivis par Git sous `sxag/core/`, au commit `7247806046692b281eee58b774d68d6b38f89d0b`. Aucun push, aucun tag.
-**Statut de ce dossier : `D5-G COMPLETE — LOT 0 AWAITING OWNER ACCEPTANCE`** — les huit arbitrages A1-1 à A1-8 sont enregistrés au §0, A1 est appliqué, les 15 composants sont figés par le commit `C`, et la vérification indépendante Copilot a rendu `PASS`. Les sept critères de C8 §7.1 sont satisfaits, avec deux réserves nommées (§12). Le Lot 0 n'est pas accepté : l'acceptation est un acte du propriétaire.
+**Statut de ce dossier : `D5-G COMPLETE — LOT 0 ACCEPTED WITH RESERVATIONS` (mise à jour 2026-12-11).** Les huit arbitrages A1-1 à A1-8 sont enregistrés au §0, A1 est appliqué, les 15 composants sont figés par le commit `C`, et la vérification indépendante Copilot a rendu `PASS`. Les sept critères de C8 §7.1 sont satisfaits, avec deux réserves nommées (§12). À la date initiale du dossier (2026-12-10), le Lot 0 n'était pas encore accepté : l'acceptation est un acte du propriétaire, prononcé depuis.
 
 > **Mise à jour post-acceptation (2026-12-11).** Le propriétaire a accepté le Lot 0 avec les deux réserves déclarées (D2 et rapport Copilot original non archivé), choisi la version `0.1.0`, formé le `core_release_id` et autorisé le Lot 1. Le Lot 1 a ensuite été accepté après la revue Copilot `PASS`. Les formulations « AWAITING OWNER ACCEPTANCE », « NON PRONONCÉ » et « aucune acceptation du Lot 0 » qui subsistent dans le corps du dossier décrivent l'état historique du 2026-12-10 ; elles ne sont plus l'état courant. Aucun push, tag ou release n'est créé par cette mise à jour.
 
@@ -531,11 +531,11 @@ Ce dossier ne prend aucune décision à la place du propriétaire. Il consigne l
 | 1 | D2 validée | `SATISFAITE AVEC RÉSERVE` |
 | 2 | D14 tranchée | `SATISFAITE` (périmètre et dates à écrire) |
 | 3 | D5 figée avec `sha256` | **`SATISFAITE`** — commit `C` `7247806`, digest et 15 empreintes recalculés, Copilot `PASS` |
-| 4 | Lot 0 accepté | **`NON PRONONCÉ`** — critères techniques satisfaits (§12) ; décision propriétaire attendue |
-| 5 | Autorisation datée du Lot 1, avec périmètre de fichiers | **NON DEMANDÉE** |
-| 6 | Reviewer indépendant opérationnel dans ce dépôt | `NOT TESTED` |
+| 4 | Lot 0 accepté | **`SATISFAITE le 2026-12-11`** — `ACCEPTED WITH RESERVATIONS` |
+| 5 | Autorisation datée du Lot 1, avec périmètre de fichiers | **`SATISFAITE le 2026-12-11`** — Lot 1 autorisé puis accepté |
+| 6 | Reviewer indépendant opérationnel dans ce dépôt | **`SATISFAITE`** — revue Copilot `PASS` |
 
-**Conclusion : cinq préconditions sur six sont remplies, dont trois avec réserve nommée ; deux décisions propriétaire restent attendues (acceptation du Lot 0, autorisation du Lot 1), et la `version` reste à choisir.** Le Lot 1 ne commence pas.
+**Conclusion au 2026-12-10 : cinq préconditions sur six étaient remplies, dont trois avec réserve nommée ; l'acceptation du Lot 0, l'autorisation du Lot 1 et le choix de la `version` restaient attendus.** **État au 2026-12-11 :** ces trois actes ont été prononcés ; le Lot 1 est accepté et le Lot 2 est en WIP.
 
 ### 11.4 Amendement A1 — appliqué
 

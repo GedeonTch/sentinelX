@@ -1,6 +1,8 @@
 # SXAG — Lot 0 : rapport definitif D5-G et cloture (2026-12-10)
 
-**Statut : `LOT 0 FINALIZATION REPORT`.** D5-G est execute sur un commit reel, le calcul independant a reussi, et les sept criteres d'acceptation de C8 §7.1 sont satisfaits, avec deux reserves nommees. Le Lot 0 n'est pas accepte : l'acceptation est un acte du proprietaire.
+**Statut : `LOT 0 FINALIZATION REPORT`.** D5-G est execute sur un commit reel, le calcul independant a reussi, et les sept criteres d'acceptation de C8 §7.1 sont satisfaits, avec deux reserves nommees. A la date initiale du rapport (2026-12-10), le Lot 0 n'etait pas encore accepte : l'acceptation est un acte du proprietaire.
+
+> **Mise a jour 2026-12-11.** Le proprietaire a accepte le Lot 0 avec les deux reserves declarees, choisi la version `0.1.0` et autorise le Lot 1. Le verdict technique et les mesures de ce rapport restent inchanges ; seul le statut d'acceptation est mis a jour.
 
 ## 1. References figees
 
