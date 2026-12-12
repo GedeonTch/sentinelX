@@ -375,7 +375,7 @@ Les 4 agents et 3 skills Core ont un frontmatter `name`/`description` compatible
 
 **SHA-256 du rapport** (fichier complet, valeur de cette ligne normalisée en 64 zéros pour l'auto-référence) :
 
-`0000000000000000000000000000000000000000000000000000000000000000`
+`11f4c8703d675b14daa8e2edb439d3673d3b7958af0f3bf5329c826797dd5fec`
 
 **Procédure de vérification :** remplacer la valeur ci-dessus par 64 zéros, puis `sha256sum` sur le fichier. Le résultat doit être identique à la valeur publiée. La valeur brute du fichier final (avec le hash inséré) est fournie dans le compte rendu de publication.
 
@@ -385,9 +385,9 @@ Les 4 agents et 3 skills Core ont un frontmatter `name`/`description` compatible
 
 | Élément | Valeur |
 |---|---|
-| Commit d'introduction du rapport | `COMMIT_A_PLACEHOLDER` |
+| Commit d'introduction du rapport | `075c0dd8964657ba3a40cc74c2ed0a91e1660dba` |
 | Message | `docs(sxag): add D3 Desktop verification` |
-| Lien GitHub (permalink du commit) | `https://github.com/GedeonTch/sentinelX/blob/COMMIT_A_PLACEHOLDER/agent-exchange/ecc-core-editor-adapters/D3-DESKTOP-VERIFICATION-DEEPSEEK.md` |
+| Lien GitHub (permalink du commit) | `https://github.com/GedeonTch/sentinelX/blob/075c0dd8964657ba3a40cc74c2ed0a91e1660dba/agent-exchange/ecc-core-editor-adapters/D3-DESKTOP-VERIFICATION-DEEPSEEK.md` |
 | Lien GitHub (branche) | https://github.com/GedeonTch/sentinelX/blob/sxag/migration-2026-12-11/agent-exchange/ecc-core-editor-adapters/D3-DESKTOP-VERIFICATION-DEEPSEEK.md |
 | Commit de métadonnées de publication | Ajouté après le commit d'introduction (même fichier uniquement) ; son SHA est fourni dans le compte rendu de publication. |
 | Push | Push normal sur `sxag/migration-2026-12-11`, sans force-push, sans publication vers `main` ou `a4-arena`. |
@@ -398,39 +398,48 @@ Les 4 agents et 3 skills Core ont un frontmatter `name`/`description` compatible
 
 ## 12. `git status`
 
-Relevé dans le worktree `/tmp/opencode/sxag-migration-2026-12-11`, avant création de ce rapport (2026-12-12) :
+Relevé dans le worktree `/tmp/opencode/sxag-migration-2026-12-11`, **après le commit d'introduction A (`075c0dd`)** et avant le commit de métadonnées B (2026-12-12) :
 
 ```text
 ## sxag/migration-2026-12-11...origin/sxag/migration-2026-12-11
- M sxag/harness/controls/c03_write_boundary.py
- M sxag/harness/controls/c08_sentinel.py
- M sxag/harness/controls/c09_isolation.py
- M sxag/harness/controls/c11_roles.py
- M sxag/harness/controls/c12_propagation.py
- M sxag/harness/fixtures/controls/c03_write_boundary.json
- M sxag/harness/fixtures/controls/c08_sentinel.json
- M sxag/harness/fixtures/controls/c11_roles.json
- M sxag/harness/fixtures/controls/c12_propagation.json
- M sxag/harness/fixtures/refusals/r01_restriction.json
- M sxag/harness/fixtures/refusals/r06_self_review.json
- M sxag/harness/refusals/r01_restriction.py
- M sxag/harness/result.py
- M sxag/harness/runner.py
- M sxag/registry/runresult.py
- M tests/test_sxag_harness_c09.py
- M tests/test_sxag_harness_controls.py
- M tests/test_sxag_harness_refusals.py
- M tests/test_sxag_harness_runresult.py
- M tests/test_sxag_registry_catalog.py
- M tests/test_sxag_registry_governance.py
-?? agent-exchange/ecc-core-editor-adapters/LOT-4A-ERRATUM-FREEBUFF.md
-?? sxag/evidence/lot-4a/f4893def-3243-4978-8ff5-3e0f47e7777d/
-?? sxag/harness/fixtures/controls/evidence/
-?? sxag/harness/fixtures/exceptions/
-?? sxag/harness/fixtures/refusals/evidence/
+AM agent-exchange/ecc-core-editor-adapters/LOT-4A-ERRATUM-FREEBUFF.md
+A  sxag/evidence/lot-4a/f4893def-3243-4978-8ff5-3e0f47e7777d/execution-log.txt
+A  sxag/evidence/lot-4a/f4893def-3243-4978-8ff5-3e0f47e7777d/fixtures-manifest.json
+A  sxag/evidence/lot-4a/f4893def-3243-4978-8ff5-3e0f47e7777d/role-trace.json
+A  sxag/evidence/lot-4a/f4893def-3243-4978-8ff5-3e0f47e7777d/run-result.json
+M  sxag/harness/controls/c03_write_boundary.py
+M  sxag/harness/controls/c08_sentinel.py
+M  sxag/harness/controls/c09_isolation.py
+M  sxag/harness/controls/c11_roles.py
+M  sxag/harness/controls/c12_propagation.py
+M  sxag/harness/fixtures/controls/c03_write_boundary.json
+M  sxag/harness/fixtures/controls/c08_sentinel.json
+M  sxag/harness/fixtures/controls/c11_roles.json
+M  sxag/harness/fixtures/controls/c12_propagation.json
+A  sxag/harness/fixtures/controls/evidence/c11-review-approved.json
+A  sxag/harness/fixtures/exceptions/c03-owner-approved.json
+A  sxag/harness/fixtures/exceptions/c03-proof.json
+A  sxag/harness/fixtures/exceptions/c03-review.json
+A  sxag/harness/fixtures/refusals/evidence/owner-comp-1.json
+A  sxag/harness/fixtures/refusals/evidence/owner-comp-2.json
+A  sxag/harness/fixtures/refusals/evidence/test-fail-t1.json
+A  sxag/harness/fixtures/refusals/evidence/test-pass-t1.json
+A  sxag/harness/fixtures/refusals/evidence/test-pass-t2.json
+M  sxag/harness/fixtures/refusals/r01_restriction.json
+M  sxag/harness/fixtures/refusals/r06_self_review.json
+M  sxag/harness/refusals/r01_restriction.py
+M  sxag/harness/result.py
+M  sxag/harness/runner.py
+M  sxag/registry/runresult.py
+M  tests/test_sxag_harness_c09.py
+M  tests/test_sxag_harness_controls.py
+M  tests/test_sxag_harness_refusals.py
+M  tests/test_sxag_harness_runresult.py
+M  tests/test_sxag_registry_catalog.py
+M  tests/test_sxag_registry_governance.py
 ```
 
-**Lecture :** ces modifications et fichiers non suivis appartiennent à un **travail concurrent d'un autre agent** (Harness/Registry/ERATUM Freebuff). Ils n'ont **pas** été créés, modifiés, indexés ni commités par cette mission. Après les commits A/B, seul ce rapport est ajouté ; ces entrées restent dans l'état indiqué. Le rapport précédent `D3-TUPLE-VERIFICATION-DEEPSEEK.md` est resté intact (SHA-256 `7116317a…`).
+**Lecture :** ces entrées `A`/`M ` (index) et `AM` appartiennent à un **travail concurrent d'un autre agent** (Lot 4A Freebuff). Elles n'ont **pas** été créées, modifiées, indexées ni commitées par cette mission. Le fichier `D3-DESKTOP-VERIFICATION-DEEPSEEK.md` n'apparaît pas : il est propre dans le commit A. Le commit B ne modifiera que ce rapport, via `git commit --only`, sans toucher à l'index concurrent. Le rapport précédent `D3-TUPLE-VERIFICATION-DEEPSEEK.md` est resté intact (SHA-256 `7116317a…`).
 
 ---
 
