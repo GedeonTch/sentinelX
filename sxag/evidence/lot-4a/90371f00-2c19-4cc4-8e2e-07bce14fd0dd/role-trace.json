@@ -1,0 +1,15 @@
+{
+  "actor_model": "NOT ESTABLISHED (modele configure annonce par la mission : Nemotron 3.5 Lightning Free ; identite reellement servie non demontree, cf. LOT-4A-ERRATUM-ATTRIBUTION.md)",
+  "actor_ref": "agent:opencode:model-NOT-ESTABLISHED",
+  "actor_session_ref": "opencode:ses_d93fdefdaffeWjKkWfSrGqW2K7",
+  "declared_overlaps": [
+    "implementer=report_preparer"
+  ],
+  "manifest_author_ref": "NOT VERIFIED",
+  "note": "Trace de roles reelle des corrections C09/C11 (2026-12-13). L'auteur du manifeste n'est pas etabli par les preuves disponibles (IC-G1 : NOT VERIFIED). Aucune revue independante n'est disponible : reviewer_ref = NOT VERIFIED, aucune preuve C11 positive.",
+  "owner_ref": "owner:gedeon-tch",
+  "report_preparer_ref": "agent:opencode:model-NOT-ESTABLISHED",
+  "review_date": null,
+  "review_ref": null,
+  "reviewer_ref": "NOT VERIFIED"
+}

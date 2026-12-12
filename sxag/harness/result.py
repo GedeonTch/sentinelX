@@ -35,7 +35,11 @@ FIXTURES_ROOT = Path(__file__).resolve().parent / "fixtures"
 
 SUITE_VERSION = "4a.1"
 ACTOR_REF = "agent:freebuff"
-REVIEWER_REF = "copilot-independent-reviewer"
+UNVERIFIED = "NOT VERIFIED"
+# Valeur par defaut du champ `reviewer` des lignes : aucune revue n'est
+# revendiquee tant qu'aucune preuve n'est resolue. Toute identite nommee
+# doit provenir d'une trace de roles reelle, jamais d'une valeur par defaut.
+REVIEWER_REF = UNVERIFIED
 DECLARED_ROLE = "implementer"
 DECISION_VALUES = ("APPROVED", "REJECTED")
 CONTROL_RESULTS = ("PASS", "FAIL", "NOT PERFORMED", "N/A", "BLOCKED")
@@ -60,7 +64,8 @@ def fixture_digest(relative: str) -> str:
     return sha256_hex((FIXTURES_ROOT / relative).read_bytes())
 
 
-def resolve_json_ref(reference: str, evidence_root: Path = FIXTURES_ROOT) -> dict:
+def resolve_json_ref_path(reference: str, evidence_root: Path = FIXTURES_ROOT) -> Path:
+    """Chemin resolu d'une reference de preuve, meme gardes que resolve_json_ref."""
     if not isinstance(reference, str) or not reference.strip():
         raise BlockedError("reference de preuve absente ou vide")
     relative = Path(reference)
@@ -73,6 +78,21 @@ def resolve_json_ref(reference: str, evidence_root: Path = FIXTURES_ROOT) -> dic
         raise BlockedError("reference de preuve introuvable: %s" % reference) from None
     if root not in path.parents or not path.is_file():
         raise BlockedError("reference de preuve hors racine ou non fichier: %s" % reference)
+    return path
+
+
+def resolve_json_ref(reference: str, evidence_root: Path = FIXTURES_ROOT) -> dict:
+    if not isinstance(reference, str) or not reference.strip():
+        raise BlockedError("reference de preuve absente ou vide")
+    path = resolve_json_ref_path(reference, evidence_root)
+    try:
+        with path.open("r", encoding="utf-8") as handle:
+            record = json.load(handle)
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        raise BlockedError("reference de preuve non JSON valide: %s" % reference) from None
+    if not isinstance(record, dict):
+        raise BlockedError("reference de preuve non objet: %s" % reference)
+    return record
     try:
         with path.open("r", encoding="utf-8") as handle:
             record = json.load(handle)
@@ -271,6 +291,16 @@ def validate_na_exceptions(
             raise BlockedError("controle non applicable sans exception valide: %s" % control_id)
 
 
+def run_result_payload(doc: dict) -> str:
+    """Octets exacts du fichier run-result.json pour un RunResult donne.
+
+    L'empreinte d'un RunResult (`run_result_sha256`) est le SHA-256 de ces
+    octets. La meme serialisation sert a l'ecriture et a la verification :
+    un RunResult cite par une revue est identifie sans ambiguite.
+    """
+    return json.dumps(doc, indent=2, sort_keys=True, ensure_ascii=True) + "\n"
+
+
 def build_run_result(
     *,
     control_rows: list,
@@ -283,6 +313,7 @@ def build_run_result(
     propagation_state: str,
     run_id: str,
     date: str,
+    actor_ref: str = ACTOR_REF,
     reviewer_ref: str = REVIEWER_REF,
     na_exceptions: list | None = None,
     evidence_root: Path = FIXTURES_ROOT,
@@ -290,7 +321,13 @@ def build_run_result(
     return_code: int = 0,
     test_authorization_ref: str = "test-auth-lot-4a-mock",
     activation_authorization_ref: object = None,
+    operational: bool = False,
 ) -> dict:
+    if operational and na_exceptions and evidence_root.resolve() == FIXTURES_ROOT.resolve():
+        raise BlockedError(
+            "exceptions N/A refusees : les preuves de fixture ne sont pas"
+            " une preuve operationnelle (C8 §7.3)"
+        )
     doc = {
         "run_id": run_id,
         "suite_version": SUITE_VERSION,
@@ -306,7 +343,7 @@ def build_run_result(
         "overall": _overall(control_rows, refusal_rows),
         "command": command,
         "return_code": return_code,
-        "actor_ref": ACTOR_REF,
+        "actor_ref": actor_ref,
         "declared_role": DECLARED_ROLE,
         "reviewer_ref": reviewer_ref,
         "limitations": limitations,
@@ -341,9 +378,10 @@ def write_evidence(
     fixture_refs: list,
     *,
     role_trace: dict | None = None,
+    c09_proof: dict | None = None,
 ) -> dict:
     directory.mkdir(parents=True, exist_ok=True)
-    payload = json.dumps(doc, indent=2, sort_keys=True, ensure_ascii=True) + "\n"
+    payload = run_result_payload(doc)
     (directory / "run-result.json").write_text(payload, encoding="utf-8")
     role_trace_payload = None
     if role_trace is not None:
@@ -359,6 +397,12 @@ def write_evidence(
     if role_trace_payload is not None:
         manifest["role_trace_sha256"] = hashlib.sha256(
             role_trace_payload.encode("utf-8")
+        ).hexdigest()
+    if c09_proof is not None:
+        proof_payload = json.dumps(c09_proof, indent=2, sort_keys=True, ensure_ascii=True) + "\n"
+        (directory / "c09-proof.json").write_text(proof_payload, encoding="utf-8")
+        manifest["c09_proof_sha256"] = hashlib.sha256(
+            proof_payload.encode("utf-8")
         ).hexdigest()
     (directory / "fixtures-manifest.json").write_text(
         json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8"

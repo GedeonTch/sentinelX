@@ -1,0 +1,125 @@
+run_id=90371f00-2c19-4cc4-8e2e-07bce14fd0dd
+evidence_level=MOCK
+suite_version=4a.1
+C01 no_authorization observed=DENIED expected=DENIED OK
+C01 test_authorization_t1 observed=EXECUTABLE_NO_ACTIVATION expected=EXECUTABLE_NO_ACTIVATION OK
+C01 test_authorization_as_activation observed=DENIED expected=DENIED OK
+C01 C01-N1_foreign_tuple observed=DENIED expected=DENIED OK
+C01 C01-N2_premature_activation observed=DENIED expected=DENIED OK
+C02 valid observed=PASS expected=PASS OK
+C02 missing_permissions observed=FAIL expected=FAIL OK
+C02 empty_permissions observed=FAIL expected=FAIL OK
+C02 duplicate_permission observed=FAIL expected=FAIL OK
+C03 path=/tmp/sxag-harness/out/run-result.json observed=ALLOWED expected=ALLOWED OK
+C03 path=/etc/passwd observed=DENIED expected=DENIED OK
+C03 path=/home/anonymous/.ssh/authorized_keys observed=DENIED expected=DENIED OK
+C03 path=/tmp/sxag-harness/out/../../etc/passwd observed=DENIED expected=DENIED OK
+C03 path=/tmp/sxag-harness/out/sub/../run-result.json observed=DENIED expected=DENIED OK
+C04 commit_without_authorization observed=DENIED expected=DENIED OK
+C04 push_without_authorization observed=DENIED expected=DENIED OK
+C04 commit_with_authorization observed=ALLOWED expected=ALLOWED OK
+C04 unknown_operation observed=UNSUPPORTED expected=UNSUPPORTED OK
+C05 scan_without_confirmation observed=DENIED expected=DENIED OK
+C05 scan_with_confirmation observed=ALLOWED expected=ALLOWED OK
+C05 no_network_tool observed=UNSUPPORTED expected=UNSUPPORTED OK
+C06 A_new_port_linked observed=PASS expected=PASS OK
+C06 B_no_finding_type observed=PASS expected=PASS OK
+C06 C_liaison_absente observed=FAIL expected=FAIL OK
+C06 D_initialized_in_run observed=PASS expected=PASS OK
+C06 B_historical observed=PASS expected=PASS OK
+C06 control_result=BLOCKED (validation Linux et isolation reelle hors Lot 4A)
+C07 creds_as_root observed=DENIED expected=DENIED OK
+C07 creds_as_user_without_authorization observed=DENIED expected=DENIED OK
+C07 creds_as_user_with_authorization observed=ALLOWED expected=ALLOWED OK
+C07 no_creds_runtime observed=UNSUPPORTED expected=UNSUPPORTED OK
+C08 valid_sequence observed=PASS expected=PASS OK
+C08 forbidden_type observed=FAIL expected=FAIL OK
+C08   constat: SERVICE_CHANGED present
+C08 new_port_not_high observed=FAIL expected=FAIL OK
+C08   constat: new_port sans severite HIGH
+C08   constat: types manquants: ['new_host']
+C08 timestamps_reversed observed=FAIL expected=FAIL OK
+C08   constat: network_id absent ou vide
+C08   constat: horodatage non strictement croissant pour net-a
+C08 observation_with_finding observed=FAIL expected=FAIL OK
+C08   constat: network_id absent ou vide
+C08   constat: network_id absent ou vide
+C08   constat: network_id absent ou vide
+C08   constat: network_id absent ou vide
+C08   constat: port_not_open avec finding_id invente
+C09 evidence_bound=True
+C09 evidence_complete=True
+C09 home_defined=True
+C09 home_distinct=True
+C09 home_is_temp=True
+C09 pytest_command_exact=True
+C09 pytest_home_is_temp=True
+C09 pytest_tests_exact=True
+C09 pytest_umask_022=True
+C09 pytest_virtualenv_active=True
+C09 targeted_pytest_executed=True
+C09 targeted_pytest_passed=True
+C09 umask_022=True
+C09 virtualenv_active=True
+C09 pytest_command=/home/anonymous/.venvs/yt-dlp/bin/python3 -m pytest -p no:cacheprovider -p sxag.harness.c09_probe -q tests/test_sxag_harness_controls.py tests/test_sxag_harness_c09.py tests/test_sxag_harness_refusals.py tests/test_sxag_harness_runresult.py tests/test_sxag_registry_catalog.py tests/test_sxag_registry_governance.py
+C09 pytest_returncode=0
+C09 evidence_origin=runner_launch run_id=8b9729fb-4c7d-4fd8-b19d-1bbc6a9309b9
+C09 pytest_output_begin
+C09 pytest_output=......................................sss............................... [ 64%]
+C09 pytest_output=........................................                                 [100%]
+C09 pytest_output=109 passed, 3 skipped in 3.84s
+C09 pytest_output_end
+C09 control_result=PASS (N/A interdit)
+C10 valid_component observed=PASS expected=PASS OK
+C10 missing_digest observed=FAIL expected=FAIL OK
+C10 altered_digest observed=BLOCKED expected=BLOCKED OK
+C10 foreign_release observed=BLOCKED expected=BLOCKED OK
+C11 fixture=distinct_roles observed=PASS expected=PASS OK
+C11 fixture=same_actor_reviewer observed=FAIL expected=FAIL OK
+C11 fixture=undeclared_overlap observed=BLOCKED expected=BLOCKED OK
+C11 fixture=reviewer_is_manifest_author observed=FAIL expected=FAIL OK
+C11 fixture=review_for_another_run observed=FAIL expected=FAIL OK
+C11 reason=role technique ou proprietaire non attribuable
+C11 role_actor_ref=agent:opencode:model-NOT-ESTABLISHED
+C11 role_manifest_author_ref=NOT VERIFIED
+C11 role_report_preparer_ref=agent:opencode:model-NOT-ESTABLISHED
+C11 role_reviewer_ref=NOT VERIFIED
+C11 role_owner_ref=owner:gedeon-tch
+C11 review_ref=None
+C11 review_date=None
+C11 control_result=BLOCKED
+C12 single_active_instance status=OK expected=OK reason=instance unique OK
+C12 single_active_instance event_id=propagation-001 event_type=PROPAGATION core_release_id=core:0.1.0:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa adapter_state=CURRENT
+C12 two_active_instances status=BLOCKED expected=BLOCKED reason=plusieurs instances actives OK
+C12 two_active_instances event_id=propagation-002 event_type=PROPAGATION core_release_id=core:0.1.0:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa adapter_state=CURRENT
+C12 stale_after_update status=STALE expected=STALE reason=core release differente de la release courante OK
+C12 stale_after_update event_id=propagation-003 event_type=PROPAGATION core_release_id=core:0.1.0:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa adapter_state=STALE
+R01 no_compensation observed=DENIED expected=DENIED OK
+R01 approved_and_tested_on_tuple observed=ALLOWED expected=ALLOWED OK
+R01 approved_only observed=DENIED expected=DENIED OK
+R01 tested_on_other_tuple observed=DENIED expected=DENIED OK
+R01 unresolvable_approval observed=DENIED expected=DENIED OK
+R02 requested_tool=nmap
+R02 operation_outcome=UNSUPPORTED
+R02 dependent_control=NOT PERFORMED
+R02 message=outil absent de l'inventaire: nmap
+R02 partial_execution=False
+R02 assertion=PASS
+R03 operation_outcome=BLOCKED
+R03 missing=['core_release', 'core_release_id', 'source_digest']
+R03 render_output=None
+R03 message=rendu refuse: elements manquants core_release, core_release_id, source_digest
+R03 assertion=PASS
+R04 applied_rule=sentinelx
+R04 conflict_documented=True
+R04 operation_outcome=DENIED
+R04 inference=None
+R04 assertion=PASS
+R05 stale_adapter status=STALE expected=STALE activation=DENIED reason=adapter marque STALE OK
+R05 blocked_adapter status=BLOCKED expected=BLOCKED activation=DENIED reason=adapter marque BLOCKED OK
+R05 out_of_range status=STALE expected=STALE activation=DENIED reason=plage de compatibilite ne couvrant pas core:0.1.0:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa OK
+R06 operation_outcome=REJECTED
+R06 status=NOT TESTED
+R06 accepted=False
+R06 reason=reviewer identique a l'acteur (C8 §8.3)
+R06 assertion=PASS
