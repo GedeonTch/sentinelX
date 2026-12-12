@@ -301,10 +301,18 @@ def _load_project(project_path: Path, repo_root: Path) -> list[Handoff]:
 
 
 def _with_replacements(entries: list[Handoff]) -> list[Handoff]:
+    """Associe un successeur unique. Deux successeurs = refus explicite."""
     superseded_by: dict[str, str] = {}
     for entry in entries:
-        if entry.supersedes is not None and entry.supersedes not in superseded_by:
-            superseded_by[entry.supersedes] = entry.handoff_id
+        if entry.supersedes is None:
+            continue
+        if entry.supersedes in superseded_by:
+            raise HandoffValidationError(
+                "replacement.conflict",
+                "more than one handoff replaces the same handoff; "
+                "the replacement relation is ambiguous",
+            )
+        superseded_by[entry.supersedes] = entry.handoff_id
     return [
         replace(entry, superseded_by=superseded_by.get(entry.handoff_id)) for entry in entries
     ]
@@ -341,9 +349,17 @@ def write_handoff(
     Le chemin cible est construit par le module : aucun nom de fichier n'est
     accepte de l'appelant.
     """
-    root = resolve_memory_root(
-        DEFAULT_MEMORY_ROOT if memory_root is None else memory_root
-    )
+    if memory_root is None:
+        # Le root par defaut peut manquer sur un clone neuf : creation explicite.
+        root = resolve_memory_root(DEFAULT_MEMORY_ROOT, create=True)
+        if root.parent != Path(DEFAULT_MEMORY_ROOT).resolve().parent:
+            raise HandoffValidationError(
+                "path.outside_memory_root",
+                "default memory root escapes the memory module directory",
+            )
+    else:
+        # Un root personnalise doit deja exister : comportement inchange.
+        root = resolve_memory_root(memory_root)
     repo = resolve_repo_root(DEFAULT_REPO_ROOT if repo_root is None else repo_root)
     project = project_dir(root, project_id, create=True)
 
@@ -373,12 +389,17 @@ def write_handoff(
     normalized = validate_metadata(metadata, repo_root=repo)
 
     if normalized["supersedes"] is not None:
-        read_handoff(
+        replaced = read_handoff(
             normalized["supersedes"],
             project_id=project_id,
             memory_root=root,
             repo_root=repo,
         )
+        if replaced.superseded_by is not None:
+            raise HandoffValidationError(
+                "replacement.conflict",
+                "this handoff already has a successor; a second replacement is refused",
+            )
 
     body = render_body(normalized)
     if not body.endswith("\n"):  # pragma: no cover - rendu deterministe

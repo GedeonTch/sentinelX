@@ -456,8 +456,34 @@ def verify_content_hash(metadata: dict[str, Any], body: bytes) -> None:
 # ------------------------------------------------------------------- chemins
 
 
-def resolve_memory_root(memory_root: Path | str) -> Path:
+def resolve_memory_root(memory_root: Path | str, *, create: bool = False) -> Path:
+    """Resout le memory root. `create=True` cree uniquement la feuille.
+
+    La creation n'est demandee que pour le root par defaut. Le parent doit
+    exister : aucun chemin parent n'est cree silencieusement. Un root symlink
+    est refuse, et les verifications de repertoire restent identiques.
+    """
     root = Path(memory_root)
+    if create:
+        if os.path.islink(root):
+            raise HandoffValidationError(
+                "path.symlink_refused", "memory root must not be a symbolic link"
+            )
+        try:
+            root.mkdir(mode=0o755, exist_ok=True)
+        except FileExistsError:
+            raise HandoffValidationError(
+                "path.invalid_root", "memory root exists and is not a directory"
+            ) from None
+        except OSError as exc:
+            raise HandoffValidationError(
+                "path.invalid_root",
+                "memory root cannot be created (%s)" % (exc.strerror or "os error"),
+            ) from None
+        if os.path.islink(root):
+            raise HandoffValidationError(
+                "path.symlink_refused", "memory root must not be a symbolic link"
+            )
     try:
         resolved = root.resolve(strict=True)
     except FileNotFoundError:

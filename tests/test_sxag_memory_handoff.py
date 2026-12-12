@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import ast
 import json
+import subprocess
+import sys
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -22,6 +24,7 @@ import sys  # noqa: E402
 if str(REPO) not in sys.path:
     sys.path.insert(0, str(REPO))
 
+from sxag.memory import handoff as handoff_module  # noqa: E402
 from sxag.memory import (  # noqa: E402
     BEGIN_MARKER,
     END_MARKER,
@@ -35,6 +38,7 @@ from sxag.memory import (  # noqa: E402
     list_handoffs,
     parse_document,
     read_handoff,
+    render_document,
     scan_secrets,
     validate_metadata,
     verify_content_hash,
@@ -639,3 +643,197 @@ def test_non_handoff_file_names_are_ignored(repo: Path, mem: Path) -> None:
     (handoff.path.parent / "README.md").write_text("# notes\n", encoding="utf-8")
     entries = list_handoffs(project_id="sentinelx", memory_root=mem, repo_root=repo)
     assert [entry.handoff_id for entry in entries] == [handoff.handoff_id]
+
+
+# ------------------------------------------------- C1 creation du memory root
+
+
+def _default_root(tmp_path: Path) -> Path:
+    parent = tmp_path / "pkg" / "sxag" / "memory"
+    parent.mkdir(parents=True)
+    return parent / "handoffs"
+
+
+def test_c1_default_root_is_created_on_first_write(
+    repo: Path, tmp_path: Path, monkeypatch
+) -> None:
+    default = _default_root(tmp_path)
+    monkeypatch.setattr(handoff_module, "DEFAULT_MEMORY_ROOT", default)
+    assert not default.exists()
+
+    handoff = write_handoff(**_fields(), repo_root=repo)
+
+    assert default.is_dir()
+    assert handoff.path == default / "sentinelx" / ("%s.md" % handoff.handoff_id)
+    assert read_handoff(handoff.handoff_id, project_id="sentinelx", repo_root=repo).handoff_id == (
+        handoff.handoff_id
+    )
+    entries = list_handoffs(project_id="sentinelx", repo_root=repo)
+    assert [entry.handoff_id for entry in entries] == [handoff.handoff_id]
+
+
+def test_c1_default_root_absent_read_is_not_found(
+    repo: Path, tmp_path: Path, monkeypatch
+) -> None:
+    default = _default_root(tmp_path)
+    monkeypatch.setattr(handoff_module, "DEFAULT_MEMORY_ROOT", default)
+
+    with pytest.raises(HandoffNotFoundError):
+        read_handoff(str(uuid.uuid4()), project_id="sentinelx", repo_root=repo)
+    with pytest.raises(HandoffNotFoundError):
+        list_handoffs(project_id="sentinelx", repo_root=repo)
+    assert not default.exists()
+
+
+def test_c1_default_root_symlink_is_refused(
+    repo: Path, tmp_path: Path, monkeypatch
+) -> None:
+    default = _default_root(tmp_path)
+    outside = tmp_path / "outside-root"
+    outside.mkdir()
+    default.symlink_to(outside, target_is_directory=True)
+    monkeypatch.setattr(handoff_module, "DEFAULT_MEMORY_ROOT", default)
+
+    with pytest.raises(HandoffValidationError) as excinfo:
+        write_handoff(**_fields(), repo_root=repo)
+    assert excinfo.value.code == "path.symlink_refused"
+    assert not list(outside.iterdir())
+
+
+def test_c1_default_root_file_is_refused(repo: Path, tmp_path: Path, monkeypatch) -> None:
+    default = _default_root(tmp_path)
+    default.write_text("not a directory\n", encoding="utf-8")
+    monkeypatch.setattr(handoff_module, "DEFAULT_MEMORY_ROOT", default)
+
+    with pytest.raises(HandoffValidationError) as excinfo:
+        write_handoff(**_fields(), repo_root=repo)
+    assert excinfo.value.code == "path.invalid_root"
+    assert default.is_file()
+
+
+def test_c1_custom_root_is_never_created(repo: Path, tmp_path: Path) -> None:
+    missing = tmp_path / "custom-memory"
+    with pytest.raises(HandoffNotFoundError):
+        write_handoff(**_fields(), memory_root=missing, repo_root=repo)
+    assert not missing.exists()
+
+
+def test_c1_default_root_constant_layout() -> None:
+    assert handoff_module.DEFAULT_MEMORY_ROOT.name == "handoffs"
+    assert handoff_module.DEFAULT_MEMORY_ROOT.parent == Path(
+        handoff_module.__file__
+    ).resolve().parent
+
+
+# ------------------------------------------------ C2 ambiguite de remplacement
+
+
+def test_c2_second_replacement_is_refused(repo: Path, mem: Path) -> None:
+    original = _write(repo, mem)
+    first = _write(repo, mem, supersedes=original.handoff_id)
+    original_bytes = original.path.read_bytes()
+
+    with pytest.raises(HandoffValidationError) as excinfo:
+        _write(repo, mem, supersedes=original.handoff_id, status_summary="Second successor.")
+    assert excinfo.value.code == "replacement.conflict"
+    assert original.path.read_bytes() == original_bytes
+    assert sorted(path.name for path in (mem / "sentinelx").glob("*.md")) == sorted(
+        ["%s.md" % original.handoff_id, "%s.md" % first.handoff_id]
+    )
+    assert _read(original, repo, mem).superseded_by == first.handoff_id
+
+
+def test_c2_two_successor_documents_are_refused_on_read(repo: Path, mem: Path) -> None:
+    original = _write(repo, mem)
+    first = _write(repo, mem, supersedes=original.handoff_id)
+    metadata, body = parse_document(first.path.read_bytes())
+    forged = dict(metadata)
+    forged["handoff_id"] = str(uuid.uuid4())
+    forged["content_sha256"] = "0" * 64
+    forged["content_sha256"] = compute_content_hash(forged, body.encode("utf-8"))
+    forged_path = mem / "sentinelx" / ("%s.md" % forged["handoff_id"])
+    forged_path.write_text(render_document(forged, body), encoding="utf-8")
+
+    with pytest.raises(HandoffValidationError) as excinfo:
+        list_handoffs(project_id="sentinelx", memory_root=mem, repo_root=repo)
+    assert excinfo.value.code == "replacement.conflict"
+    with pytest.raises(HandoffValidationError):
+        read_handoff(original.handoff_id, project_id="sentinelx", memory_root=mem, repo_root=repo)
+
+
+# ---------------------------------------------- C3 concurrence inter-processus
+
+
+_CHILD = r"""
+import sys
+
+sys.path.insert(0, sys.argv[1])
+from sxag.memory import HandoffExistsError, write_handoff
+
+repo, mem, identifier, index = sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5]
+try:
+    write_handoff(
+        project_id="sentinelx",
+        sender="proc-%s" % index,
+        recipient="agent-b",
+        session_id="session-%s" % index,
+        task_ref="SM-MVP-01",
+        base_commit="8083778",
+        status_summary="Created by process %s." % index,
+        evidence_refs=("sxag/evidence/proof.md",),
+        created_at_utc="2026-12-12T10:00:00Z",
+        handoff_id=identifier or None,
+        memory_root=mem,
+        repo_root=repo,
+    )
+except HandoffExistsError:
+    print("exists")
+else:
+    print("written")
+"""
+
+
+def _spawn(repo: Path, mem: Path, identifier: str, index: int) -> subprocess.Popen:
+    return subprocess.Popen(
+        [sys.executable, "-c", _CHILD, str(REPO), str(repo), str(mem), identifier, str(index)],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+
+
+def _outcomes(processes) -> list[str]:
+    results = []
+    for process in processes:
+        out, err = process.communicate(timeout=120)
+        assert process.returncode == 0, err
+        results.append(out.strip())
+    return results
+
+
+def test_c3_processes_with_distinct_ids_do_not_collide(repo: Path, mem: Path) -> None:
+    mem.mkdir(exist_ok=True)
+    processes = [_spawn(repo, mem, "", index) for index in range(8)]
+    outcomes = _outcomes(processes)
+
+    assert outcomes == ["written"] * 8
+    files = sorted((mem / "sentinelx").glob("*.md"))
+    assert len(files) == 8
+    entries = list_handoffs(project_id="sentinelx", memory_root=mem, repo_root=repo)
+    assert len(entries) == 8
+    assert len({entry.handoff_id for entry in entries}) == 8
+
+
+def test_c3_processes_with_same_id_have_one_winner(repo: Path, mem: Path) -> None:
+    mem.mkdir(exist_ok=True)
+    identifier = str(uuid.uuid4())
+    processes = [_spawn(repo, mem, identifier, index) for index in range(6)]
+    outcomes = _outcomes(processes)
+
+    assert outcomes.count("written") == 1
+    assert outcomes.count("exists") == 5
+    contents = sorted(path.name for path in (mem / "sentinelx").iterdir())
+    assert contents == ["%s.md" % identifier]
+    assert read_handoff(
+        identifier, project_id="sentinelx", memory_root=mem, repo_root=repo
+    ).handoff_id == identifier

@@ -85,12 +85,19 @@ racine du depot. Les deux chemins sont des parametres explicites pour les tests.
 
 - Ecriture en creation exclusive (`O_CREAT | O_EXCL | O_NOFOLLOW`), `flush`,
   `fsync` du fichier et du repertoire.
+- Le memory root par defaut `sxag/memory/handoffs` est cree a la premiere
+  ecriture s'il manque. Un root personnalise doit deja exister : il n'est
+  jamais cree.
 - Un handoff existant n'est jamais reecrit. Un remplacement est un **nouveau**
   document dont le champ `supersedes` reference l'ancien ; `list_handoffs` et
   `read_handoff` exposent `superseded_by`.
 - Aucun verrou global : deux agents peuvent creer deux handoffs differents en
   meme temps. Un meme identifiant en course donne un seul succes
   (`HandoffExistsError` pour les autres).
+- Un handoff ne peut avoir qu'un seul successeur. Une seconde tentative de
+  remplacement est refusee (`replacement.conflict`), et deux documents qui
+  declarent le meme `supersedes` rendent la lecture et la liste explicites
+  impossibles a trancher : elles sont refusees.
 
 ### Chemins et symlinks
 
