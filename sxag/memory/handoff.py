@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import json
 import os
+import time
 import uuid
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
@@ -62,6 +63,11 @@ HEADER_NOTE = (
 
 DEFAULT_MEMORY_ROOT = Path(__file__).resolve().parent / "handoffs"
 DEFAULT_REPO_ROOT = Path(__file__).resolve().parents[2]
+
+# Verrou de remplacement : attente bornee, jamais de suppression automatique
+# d'un verrou existant dont l'appartenance n'est pas etablie.
+LOCK_WAIT_SECONDS = 5.0
+LOCK_POLL_SECONDS = 0.02
 
 _O_NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
 _O_CLOEXEC = getattr(os, "O_CLOEXEC", 0)
@@ -322,6 +328,84 @@ def _utc_now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def _replacement_lock_path(project_path: Path, handoff_id: str) -> Path:
+    """Chemin du verrou de remplacement, construit par le module."""
+    validate_handoff_id(handoff_id)
+    candidate = project_path / (".%s.replace.lock" % handoff_id)
+    if candidate.resolve(strict=False).parent != project_path:
+        raise HandoffValidationError(
+            "path.outside_memory_root", "replacement lock escapes the project directory"
+        )
+    return candidate
+
+
+def _acquire_replacement_lock(
+    project_path: Path, handoff_id: str, *, wait_seconds: float | None = None
+) -> tuple[int, Path]:
+    """Acquiert un verrou exclusif par handoff remplace.
+
+    Un verrou existant n'est jamais supprime automatiquement : apres une
+    attente bornee, le refus est explicite et la recuperation est manuelle.
+    """
+    path = _replacement_lock_path(project_path, handoff_id)
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | _O_NOFOLLOW | _O_CLOEXEC
+    if wait_seconds is None:
+        wait_seconds = LOCK_WAIT_SECONDS
+    deadline = time.monotonic() + wait_seconds
+    while True:
+        try:
+            fd = os.open(str(path), flags, 0o600)
+            break
+        except FileExistsError:
+            if time.monotonic() >= deadline:
+                raise HandoffValidationError(
+                    "replacement.locked",
+                    "replacement lock %r already exists; another replacement may be "
+                    "running, or the lock is stale. Verify that no process owns it, "
+                    "then remove that file manually" % path.name,
+                ) from None
+            time.sleep(LOCK_POLL_SECONDS)
+        except OSError as exc:
+            raise HandoffValidationError(
+                "io.open_failed",
+                "replacement lock cannot be created (%s)" % (exc.strerror or "os error"),
+            ) from None
+    try:
+        os.write(fd, ("pid=%d\ncreated_at_utc=%s\n" % (os.getpid(), _utc_now())).encode("ascii"))
+        os.fsync(fd)
+    except OSError as exc:
+        try:
+            os.close(fd)
+        finally:
+            try:
+                os.unlink(str(path))
+            except OSError:
+                pass
+        raise HandoffValidationError(
+            "io.write_failed",
+            "replacement lock cannot be written (%s)" % (exc.strerror or "os error"),
+        ) from None
+    return fd, path
+
+
+def _release_replacement_lock(fd: int, path: Path) -> None:
+    """Libere le verrou que ce processus a cree."""
+    try:
+        os.close(fd)
+    except OSError:
+        pass
+    try:
+        os.unlink(str(path))
+    except FileNotFoundError:
+        return
+    except OSError as exc:
+        raise HandoffValidationError(
+            "io.lock_release_failed",
+            "the handoff was created but lock %r cannot be removed (%s); "
+            "remove it manually after verification" % (path.name, exc.strerror or "os error"),
+        ) from None
+
+
 def write_handoff(
     *,
     project_id: str,
@@ -388,27 +472,34 @@ def write_handoff(
     }
     normalized = validate_metadata(metadata, repo_root=repo)
 
-    if normalized["supersedes"] is not None:
-        replaced = read_handoff(
-            normalized["supersedes"],
-            project_id=project_id,
-            memory_root=root,
-            repo_root=repo,
-        )
-        if replaced.superseded_by is not None:
-            raise HandoffValidationError(
-                "replacement.conflict",
-                "this handoff already has a successor; a second replacement is refused",
-            )
-
     body = render_body(normalized)
     if not body.endswith("\n"):  # pragma: no cover - rendu deterministe
         body += "\n"
     normalized["content_sha256"] = compute_content_hash(normalized, body.encode("utf-8"))
     normalized = validate_metadata(normalized, repo_root=repo)
 
-    target = handoff_path(project, normalized["handoff_id"])
-    _write_exclusive(target, render_document(normalized, body).encode("utf-8"))
+    lock_fd: int | None = None
+    lock_path: Path | None = None
+    try:
+        if normalized["supersedes"] is not None:
+            # Le verrou est acquis AVANT la verification de la relation.
+            lock_fd, lock_path = _acquire_replacement_lock(project, normalized["supersedes"])
+            replaced = read_handoff(
+                normalized["supersedes"],
+                project_id=project_id,
+                memory_root=root,
+                repo_root=repo,
+            )
+            if replaced.superseded_by is not None:
+                raise HandoffValidationError(
+                    "replacement.conflict",
+                    "this handoff already has a successor; a second replacement is refused",
+                )
+        target = handoff_path(project, normalized["handoff_id"])
+        _write_exclusive(target, render_document(normalized, body).encode("utf-8"))
+    finally:
+        if lock_fd is not None and lock_path is not None:
+            _release_replacement_lock(lock_fd, lock_path)
     return _to_handoff(normalized, body, target)
 
 

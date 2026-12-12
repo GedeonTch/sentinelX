@@ -837,3 +837,106 @@ def test_c3_processes_with_same_id_have_one_winner(repo: Path, mem: Path) -> Non
     assert read_handoff(
         identifier, project_id="sentinelx", memory_root=mem, repo_root=repo
     ).handoff_id == identifier
+
+
+# --------------------------------------- C2 verrou exclusif de remplacement
+
+
+_REPLACE_CHILD = r"""
+import sys
+
+sys.path.insert(0, sys.argv[1])
+from sxag.memory import HandoffValidationError, write_handoff
+
+repo, mem, supersedes, index = sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5]
+try:
+    write_handoff(
+        project_id="sentinelx",
+        sender="proc-%s" % index,
+        recipient="agent-b",
+        session_id="session-%s" % index,
+        task_ref="SM-MVP-01",
+        base_commit="8083778",
+        status_summary="Replacement by process %s." % index,
+        evidence_refs=("sxag/evidence/proof.md",),
+        created_at_utc="2026-12-12T10:00:00Z",
+        supersedes=supersedes,
+        memory_root=mem,
+        repo_root=repo,
+    )
+except HandoffValidationError as exc:
+    print(exc.code)
+else:
+    print("written")
+"""
+
+
+def _spawn_replacement(repo: Path, mem: Path, supersedes: str, index: int) -> subprocess.Popen:
+    return subprocess.Popen(
+        [sys.executable, "-c", _REPLACE_CHILD, str(REPO), str(repo), str(mem), supersedes, str(index)],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+
+
+def _locks(mem: Path) -> list[Path]:
+    return sorted((mem / "sentinelx").glob("*.replace.lock"))
+
+
+def test_c2_simultaneous_replacements_have_one_winner(repo: Path, mem: Path) -> None:
+    original = _write(repo, mem)
+    original_bytes = original.path.read_bytes()
+
+    processes = [_spawn_replacement(repo, mem, original.handoff_id, index) for index in range(2)]
+    outcomes = sorted(_outcomes(processes))
+
+    assert outcomes == ["replacement.conflict", "written"]
+    files = sorted((mem / "sentinelx").glob("*.md"))
+    assert len(files) == 2
+    assert original.path.read_bytes() == original_bytes
+    assert _locks(mem) == []
+
+    entries = list_handoffs(project_id="sentinelx", memory_root=mem, repo_root=repo)
+    assert len(entries) == 2
+    successor = [entry for entry in entries if entry.supersedes == original.handoff_id]
+    assert len(successor) == 1
+    assert _read(original, repo, mem).superseded_by == successor[0].handoff_id
+    assert _read(successor[0], repo, mem).handoff_id == successor[0].handoff_id
+
+
+def test_c2_stale_lock_is_refused_and_kept(
+    repo: Path, mem: Path, monkeypatch
+) -> None:
+    monkeypatch.setattr(handoff_module, "LOCK_WAIT_SECONDS", 0.2)
+    original = _write(repo, mem)
+    lock = mem / "sentinelx" / (".%s.replace.lock" % original.handoff_id)
+    lock.write_text("pid=1\n", encoding="ascii")
+
+    with pytest.raises(HandoffValidationError) as excinfo:
+        _write(repo, mem, supersedes=original.handoff_id)
+    assert excinfo.value.code == "replacement.locked"
+    assert lock.is_file()
+    assert _locks(mem) == [lock]
+    assert _read(original, repo, mem).superseded_by is None
+    assert len(list((mem / "sentinelx").glob("*.md"))) == 1
+
+
+def test_c2_lock_is_released_after_normal_replacement(repo: Path, mem: Path) -> None:
+    original = _write(repo, mem)
+    _write(repo, mem, supersedes=original.handoff_id)
+    assert _locks(mem) == []
+    assert sorted(path.name for path in (mem / "sentinelx").iterdir()) == sorted(
+        "%s.md" % entry.handoff_id
+        for entry in list_handoffs(project_id="sentinelx", memory_root=mem, repo_root=repo)
+    )
+
+
+def test_c2_lock_is_released_when_creation_fails(repo: Path, mem: Path) -> None:
+    original = _write(repo, mem)
+    taken = _write(repo, mem)
+    with pytest.raises(HandoffExistsError):
+        _write(repo, mem, supersedes=original.handoff_id, handoff_id=taken.handoff_id)
+    assert _locks(mem) == []
+    assert _read(original, repo, mem).superseded_by is None
+    assert len(list((mem / "sentinelx").glob("*.md"))) == 2

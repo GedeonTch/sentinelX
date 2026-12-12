@@ -98,6 +98,14 @@ racine du depot. Les deux chemins sont des parametres explicites pour les tests.
   remplacement est refusee (`replacement.conflict`), et deux documents qui
   declarent le meme `supersedes` rendent la lecture et la liste explicites
   impossibles a trancher : elles sont refusees.
+- Un remplacement prend un verrou exclusif par handoff remplace
+  (`.<uuid>.replace.lock`, `O_CREAT | O_EXCL | O_NOFOLLOW`, permissions 0600).
+  Le verrou est acquis avant la verification de la relation et libere dans
+  `finally`. Apres 5 secondes d'attente, un verrou encore present provoque
+  `replacement.locked`.
+- Ce verrou n'est **jamais** supprime automatiquement : son appartenance n'est
+  pas prouvee. Recuperation manuelle : verifier qu'aucun processus ne travaille
+  sur ce handoff, puis supprimer le fichier `<uuid>.replace.lock` a la main.
 
 ### Chemins et symlinks
 
