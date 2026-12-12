@@ -361,8 +361,9 @@ def main(argv: list | None = None) -> int:
     parser.add_argument("--out", default=None, help="repertoire de preuve alternatif")
     parser.add_argument(
         "--actor-ref",
-        required=True,
-        help="identite de l'acteur qui execute ce run (champ acteur du RunResult)",
+        default=None,
+        help="identite de l'acteur qui execute ce run (champ acteur du RunResult ;"
+        " requis pour executer un run, pas pour --verify-review)",
     )
     parser.add_argument(
         "--role-trace",
@@ -383,6 +384,13 @@ def main(argv: list | None = None) -> int:
     args = parser.parse_args(argv)
     if args.verify_review is not None:
         return _verify_review_command(args)
+    if not args.actor_ref or not args.actor_ref.strip():
+        print(
+            "BLOCKED: --actor-ref requis : l'acteur du run n'est pas observable"
+            " par le code (IC-G1, aucune attribution inventee)",
+            file=sys.stderr,
+        )
+        return 1
     role_trace = None
     if args.role_trace is not None:
         try:
