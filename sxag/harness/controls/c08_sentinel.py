@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import datetime
+
 from ..result import control_row, load_fixture
 
 ID = "C08"
@@ -18,7 +20,7 @@ FORBIDDEN_TYPE = "SERVICE_CHANGED"
 
 def evaluate(events: list) -> tuple[str, list]:
     problems = []
-    timestamps = []
+    timestamps_by_network: dict[str, list[datetime]] = {}
     present = set()
     for event in events:
         event_type = event.get("event_type")
@@ -32,9 +34,26 @@ def evaluate(events: list) -> tuple[str, list]:
             problems.append("%s sans finding_id" % event_type)
         if event_type in ("host_not_observed", "port_not_open") and event.get("finding_id") is not None:
             problems.append("%s avec finding_id invente" % event_type)
-        timestamps.append(event.get("ts", ""))
-    if sorted(timestamps) != timestamps:
-        problems.append("horodatage non croissant")
+        network_id = event.get("network_id")
+        if not isinstance(network_id, str) or not network_id.strip():
+            problems.append("network_id absent ou vide")
+            continue
+        timestamp = event.get("ts")
+        if not isinstance(timestamp, str):
+            problems.append("horodatage absent ou mal type")
+            continue
+        try:
+            parsed_timestamp = datetime.fromisoformat(timestamp.replace("Z", "+00:00"))
+        except ValueError:
+            problems.append("horodatage invalide: %s" % timestamp)
+            continue
+        if parsed_timestamp.utcoffset() is None:
+            problems.append("horodatage sans fuseau: %s" % timestamp)
+            continue
+        timestamps_by_network.setdefault(network_id, []).append(parsed_timestamp)
+    for network_id, timestamps in timestamps_by_network.items():
+        if any(current <= previous for previous, current in zip(timestamps, timestamps[1:])):
+            problems.append("horodatage non strictement croissant pour %s" % network_id)
     if set(OBSERVATION_TYPES) - present:
         problems.append("types manquants: %s" % sorted(set(OBSERVATION_TYPES) - present))
     return ("PASS" if not problems else "FAIL"), problems

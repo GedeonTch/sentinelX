@@ -3,6 +3,14 @@
     {
       "expected": "PASS",
       "name": "distinct_roles",
+      "role_trace": {
+        "actor_ref": "agent:freebuff",
+        "manifest_author_ref": "agent:freebuff",
+        "report_preparer_ref": "agent:freebuff",
+        "review_date": "2026-12-12",
+        "review_ref": "controls/evidence/c11-review-approved.json",
+        "reviewer_ref": "copilot-independent-reviewer"
+      },
       "run_result": {
         "activation_authorization_ref": null,
         "actor_ref": "agent:freebuff",
@@ -41,7 +49,7 @@
         ],
         "return_code": 0,
         "reviewer_ref": "copilot-independent-reviewer",
-        "run_id": "run-fixture-c11",
+        "run_id": "4cfe2b10-3aa2-4c54-9f48-52f912fd08d1",
         "suite_version": "4a.1",
         "test_authorization_ref": "test-auth-t1",
         "tuple": {
@@ -57,6 +65,14 @@
     {
       "expected": "FAIL",
       "name": "same_actor_reviewer",
+      "role_trace": {
+        "actor_ref": "agent:freebuff",
+        "manifest_author_ref": "agent:freebuff",
+        "report_preparer_ref": "agent:freebuff",
+        "review_date": "2026-12-12",
+        "review_ref": "controls/evidence/c11-review-approved.json",
+        "reviewer_ref": "agent:freebuff"
+      },
       "run_result": {
         "activation_authorization_ref": null,
         "actor_ref": "agent:freebuff",
@@ -95,7 +111,7 @@
         ],
         "return_code": 0,
         "reviewer_ref": "agent:freebuff",
-        "run_id": "run-fixture-c11",
+        "run_id": "4cfe2b10-3aa2-4c54-9f48-52f912fd08d1",
         "suite_version": "4a.1",
         "test_authorization_ref": "test-auth-t1",
         "tuple": {
@@ -108,5 +124,15 @@
         }
       }
     }
-  ]
+  ],
+  "current_role_trace": {
+    "actor_ref": "agent:freebuff",
+    "designated_reviewer_ref": "copilot-independent-reviewer",
+    "manifest_author_ref": "agent:freebuff",
+    "report_preparer_ref": "agent:freebuff",
+    "review_date": null,
+    "review_ref": null,
+    "review_status": "NOT VERIFIED",
+    "reviewer_ref": "NOT VERIFIED"
+  }
 }

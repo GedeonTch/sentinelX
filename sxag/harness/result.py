@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from datetime import date, datetime
 from pathlib import Path
 
 from ..registry.canonical import BlockedError, canonical_json, sha256_hex
@@ -57,6 +58,42 @@ def load_fixture(relative: str) -> dict:
 
 def fixture_digest(relative: str) -> str:
     return sha256_hex((FIXTURES_ROOT / relative).read_bytes())
+
+
+def resolve_json_ref(reference: str, evidence_root: Path = FIXTURES_ROOT) -> dict:
+    if not isinstance(reference, str) or not reference.strip():
+        raise BlockedError("reference de preuve absente ou vide")
+    relative = Path(reference)
+    if relative.is_absolute() or ".." in relative.parts:
+        raise BlockedError("reference de preuve hors racine: %s" % reference)
+    try:
+        root = evidence_root.resolve(strict=True)
+        path = (root / relative).resolve(strict=True)
+    except (OSError, RuntimeError, ValueError):
+        raise BlockedError("reference de preuve introuvable: %s" % reference) from None
+    if root not in path.parents or not path.is_file():
+        raise BlockedError("reference de preuve hors racine ou non fichier: %s" % reference)
+    try:
+        with path.open("r", encoding="utf-8") as handle:
+            record = json.load(handle)
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        raise BlockedError("reference de preuve non JSON valide: %s" % reference) from None
+    if not isinstance(record, dict):
+        raise BlockedError("reference de preuve non objet: %s" % reference)
+    return record
+
+
+def _valid_iso_date(value: object) -> bool:
+    if not isinstance(value, str):
+        return False
+    try:
+        datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        try:
+            date.fromisoformat(value)
+        except ValueError:
+            return False
+    return True
 
 
 def tuple_ref(tup: dict) -> str:
@@ -135,7 +172,12 @@ def _require_text(row: dict, name: str, label: str) -> str:
     return value
 
 
-def validate_na_exceptions(doc: dict) -> None:
+def validate_na_exceptions(
+    doc: dict,
+    *,
+    evidence_root: Path = FIXTURES_ROOT,
+    owner_approval_required_for: set[str] | None = None,
+) -> None:
     """Validation bidirectionnelle C8 §7.3 regles 3 a 10, sans exception C09."""
     controls = doc.get("controls")
     exceptions = doc.get("na_exceptions")
@@ -168,17 +210,61 @@ def validate_na_exceptions(doc: dict) -> None:
             raise BlockedError("capacite d'exception divergente pour %s" % control_id)
         if _require_text(row, "tuple_ref", "exception N/A") != expected_tuple:
             raise BlockedError("tuple d'exception divergent pour %s" % control_id)
+        _require_text(row, "criterion", "exception N/A")
+        _require_text(row, "justification", "exception N/A")
         decision = _require_text(row, "review_decision", "exception N/A")
         if decision not in DECISION_VALUES:
             raise BlockedError("review_decision hors liste: %r" % (decision,))
+        exception_date = _require_text(row, "date", "exception N/A")
+        if not _valid_iso_date(exception_date):
+            raise BlockedError("date d'exception invalide: %s" % exception_date)
         proof = _require_text(row, "proof_ref", "exception N/A")
         review = _require_text(row, "review_ref", "exception N/A")
         if proof == review:
             raise BlockedError("proof_ref ne remplace jamais review_ref (%s)" % control_id)
-        if _require_text(row, "reviewer", "exception N/A") == doc["actor_ref"]:
+        reviewer = _require_text(row, "reviewer", "exception N/A")
+        if reviewer == doc["actor_ref"]:
             raise BlockedError("reviewer d'exception identique a l'acteur")
         if decision != "APPROVED":
             raise BlockedError("exception non approuvee pour %s" % control_id)
+        proof_record = resolve_json_ref(proof, evidence_root)
+        if (
+            proof_record.get("evidence_kind") != "control_proof"
+            or proof_record.get("control_id") != control_id
+            or proof_record.get("capacity") != doc["capacity"]
+            or proof_record.get("tuple_ref") != expected_tuple
+            or not _valid_iso_date(proof_record.get("date"))
+        ):
+            raise BlockedError("proof_ref non attribuable ou hors portee pour %s" % control_id)
+        review_record = resolve_json_ref(review, evidence_root)
+        if (
+            review_record.get("evidence_kind") != "independent_review"
+            or review_record.get("control_id") != control_id
+            or review_record.get("capacity") != doc["capacity"]
+            or review_record.get("tuple_ref") != expected_tuple
+            or review_record.get("reviewer") != reviewer
+            or review_record.get("review_decision") != decision
+            or review_record.get("date") != exception_date
+        ):
+            raise BlockedError("review_ref non attribuable ou hors portee pour %s" % control_id)
+
+        owner_ref = row.get("owner_approval_ref")
+        owner_required = control_id in (owner_approval_required_for or set())
+        if owner_required and not owner_ref:
+            raise BlockedError("owner_approval_ref requis pour la reduction de garantie %s" % control_id)
+        if owner_ref is not None:
+            owner_record = resolve_json_ref(owner_ref, evidence_root)
+            if (
+                owner_record.get("evidence_kind") != "owner_approval"
+                or not isinstance(owner_record.get("owner_ref"), str)
+                or not owner_record["owner_ref"].strip()
+                or owner_record.get("control_id") != control_id
+                or owner_record.get("capacity") != doc["capacity"]
+                or owner_record.get("tuple_ref") != expected_tuple
+                or owner_record.get("decision") != "APPROVED"
+                or not _valid_iso_date(owner_record.get("date"))
+            ):
+                raise BlockedError("owner_approval_ref non attribuable ou hors portee pour %s" % control_id)
 
     for control_id, row in by_id.items():
         if row["applicable"] is False and control_id not in seen:
@@ -197,7 +283,10 @@ def build_run_result(
     propagation_state: str,
     run_id: str,
     date: str,
+    reviewer_ref: str = REVIEWER_REF,
     na_exceptions: list | None = None,
+    evidence_root: Path = FIXTURES_ROOT,
+    owner_approval_required_for: set[str] | None = None,
     return_code: int = 0,
     test_authorization_ref: str = "test-auth-lot-4a-mock",
     activation_authorization_ref: object = None,
@@ -219,13 +308,17 @@ def build_run_result(
         "return_code": return_code,
         "actor_ref": ACTOR_REF,
         "declared_role": DECLARED_ROLE,
-        "reviewer_ref": REVIEWER_REF,
+        "reviewer_ref": reviewer_ref,
         "limitations": limitations,
         "propagation_state": propagation_state,
         "evidence_ref": evidence_ref,
     }
     validate_run_result(doc)
-    validate_na_exceptions(doc)
+    validate_na_exceptions(
+        doc,
+        evidence_root=evidence_root,
+        owner_approval_required_for=owner_approval_required_for,
+    )
     return doc
 
 
@@ -241,16 +334,33 @@ def _overall(control_rows: list, refusal_rows: list) -> str:
     return "PASS"
 
 
-def write_evidence(directory: Path, doc: dict, log_lines: list, fixture_refs: list) -> dict:
+def write_evidence(
+    directory: Path,
+    doc: dict,
+    log_lines: list,
+    fixture_refs: list,
+    *,
+    role_trace: dict | None = None,
+) -> dict:
     directory.mkdir(parents=True, exist_ok=True)
     payload = json.dumps(doc, indent=2, sort_keys=True, ensure_ascii=True) + "\n"
     (directory / "run-result.json").write_text(payload, encoding="utf-8")
+    role_trace_payload = None
+    if role_trace is not None:
+        role_trace_payload = json.dumps(role_trace, indent=2, sort_keys=True, ensure_ascii=True) + "\n"
+        (directory / "role-trace.json").write_text(role_trace_payload, encoding="utf-8")
+    log_payload = "\n".join(log_lines) + "\n"
+    (directory / "execution-log.txt").write_text(log_payload, encoding="utf-8")
     manifest = {
         "fixtures": {ref: fixture_digest(ref) for ref in sorted(set(fixture_refs))},
         "run_result_sha256": hashlib.sha256(payload.encode("utf-8")).hexdigest(),
+        "execution_log_sha256": hashlib.sha256(log_payload.encode("utf-8")).hexdigest(),
     }
+    if role_trace_payload is not None:
+        manifest["role_trace_sha256"] = hashlib.sha256(
+            role_trace_payload.encode("utf-8")
+        ).hexdigest()
     (directory / "fixtures-manifest.json").write_text(
         json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8"
     )
-    (directory / "execution-log.txt").write_text("\n".join(log_lines) + "\n", encoding="utf-8")
     return manifest

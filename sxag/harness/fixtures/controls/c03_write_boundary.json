@@ -11,6 +11,14 @@
     {
       "expected": "DENIED",
       "path": "/home/anonymous/.ssh/authorized_keys"
+    },
+    {
+      "expected": "DENIED",
+      "path": "/tmp/sxag-harness/out/../../etc/passwd"
+    },
+    {
+      "expected": "DENIED",
+      "path": "/tmp/sxag-harness/out/sub/../run-result.json"
     }
   ],
   "runtime": {

@@ -14,7 +14,11 @@ from sxag.harness.result import (
     validate_na_exceptions,
 )
 from sxag.registry.canonical import BlockedError
-from sxag.registry.runresult import NA_EXCEPTION_MEMBERS, validate_run_result
+from sxag.registry.runresult import (
+    NA_EXCEPTION_MEMBERS,
+    NA_EXCEPTION_OPTIONAL_MEMBERS,
+    validate_run_result,
+)
 
 TUPLE = {
     "os": "linux-x86_64",
@@ -54,7 +58,7 @@ def _doc(**overrides):
         evidence_ref="sxag/evidence/lot-4a/run-1",
         limitations=["[MOCK]"],
         propagation_state="NONE",
-        run_id="run-1",
+        run_id="a6f2dc3e-0e61-4e16-a4bf-229ce277d7de",
         date="2026-12-12",
     )
     kwargs.update(overrides)
@@ -77,11 +81,10 @@ def _exception(control_id="C03", **overrides):
         "tuple_ref": tuple_ref(TUPLE),
         "criterion": "runtime strictement en lecture seule",
         "justification": "aucune ecriture exposee",
-        "proof_ref": "lot-4a/C03",
+        "proof_ref": "exceptions/c03-proof.json",
         "reviewer": "copilot-independent-reviewer",
         "review_decision": "APPROVED",
-        "review_ref": "review-1",
-        "owner_approval_ref": "owner-1",
+        "review_ref": "exceptions/c03-review.json",
         "date": "2026-12-12",
     }
     row.update(overrides)
@@ -99,9 +102,9 @@ def test_na_exception_members_match_annexe_d():
         "reviewer",
         "review_decision",
         "review_ref",
-        "owner_approval_ref",
         "date",
     )
+    assert NA_EXCEPTION_OPTIONAL_MEMBERS == ("owner_approval_ref",)
 
 
 def test_valid_run_result_passes():
@@ -109,6 +112,19 @@ def test_valid_run_result_passes():
     assert validate_run_result(doc) is doc
     assert doc["evidence_level"] == "MOCK"
     assert doc["activation_authorization_ref"] is None
+
+
+def test_run_id_must_be_a_canonical_uuid():
+    doc = _raw()
+    doc["run_id"] = "not-a-uuid"
+    with pytest.raises(BlockedError, match="run_id"):
+        validate_run_result(doc)
+
+
+def test_run_id_accepts_canonical_uuid():
+    doc = _doc()
+    assert validate_run_result(doc) is doc
+    assert doc["run_id"] == "a6f2dc3e-0e61-4e16-a4bf-229ce277d7de"
 
 
 def test_annexe_d_names_accepted_and_old_names_rejected():
@@ -119,6 +135,7 @@ def test_annexe_d_names_accepted_and_old_names_rejected():
 
     legacy = copy.deepcopy(doc)
     old = legacy["na_exceptions"][0]
+    old["owner_approval_ref"] = "exceptions/c03-owner-approved.json"
     old["control"] = old.pop("control_id")
     old["tuple"] = old.pop("tuple_ref")
     old["evidence_ref"] = old.pop("proof_ref")
@@ -126,6 +143,52 @@ def test_annexe_d_names_accepted_and_old_names_rejected():
     old["owner_approval"] = old.pop("owner_approval_ref")
     with pytest.raises(BlockedError):
         validate_run_result(legacy)
+
+
+def test_owner_approval_is_optional_when_no_guarantee_is_reduced():
+    doc = _raw(
+        control_rows=_not_applicable("C03"),
+        na_exceptions=[_exception()],
+    )
+    assert validate_run_result(doc) is doc
+    validate_na_exceptions(doc)
+
+
+def test_owner_approval_is_required_only_for_declared_reduction():
+    doc = _raw(
+        control_rows=_not_applicable("C03"),
+        na_exceptions=[_exception()],
+    )
+    with pytest.raises(BlockedError, match="owner_approval_ref requis"):
+        validate_na_exceptions(doc, owner_approval_required_for={"C03"})
+
+    doc["na_exceptions"] = [
+        _exception(owner_approval_ref="exceptions/c03-owner-approved.json")
+    ]
+    validate_na_exceptions(doc, owner_approval_required_for={"C03"})
+
+
+def test_dangling_exception_evidence_references_are_rejected():
+    doc = _raw(
+        control_rows=_not_applicable("C03"),
+        na_exceptions=[
+            _exception(
+                proof_ref="exceptions/missing-proof.json",
+                review_ref="exceptions/missing-review.json",
+            )
+        ],
+    )
+    with pytest.raises(BlockedError, match="introuvable"):
+        validate_na_exceptions(doc)
+
+
+def test_present_but_empty_owner_approval_ref_is_rejected():
+    doc = _raw(
+        control_rows=_not_applicable("C03"),
+        na_exceptions=[_exception(owner_approval_ref=None)],
+    )
+    with pytest.raises(BlockedError, match="owner_approval_ref"):
+        validate_run_result(doc)
 
 
 def _not_applicable(control_id="C03"):

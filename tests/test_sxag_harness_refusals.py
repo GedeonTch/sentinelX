@@ -39,6 +39,12 @@ def test_expected_operation_outcomes():
     assert outcomes["R06"] == "REJECTED"
 
 
+def test_r04_current_fixture_is_explicitly_denied():
+    rows, _ = _rows()
+    outcomes = {row["id"]: row["operation_outcome"] for row in rows}
+    assert outcomes["R04"] == "DENIED"
+
+
 def test_three_verdict_fields_stay_distinct():
     rows, _ = _rows()
     for row in rows:
@@ -66,6 +72,23 @@ def test_r01_allowed_needs_approval_and_success():
     fixture = load_fixture(r01_restriction.FIXTURE)
     approved = [case for case in fixture["cases"] if case["name"] == "approved_and_tested_on_tuple"][0]
     assert r01_restriction.evaluate(approved, fixture["tuple"]) == "ALLOWED"
+
+
+def test_r01_requires_distinct_resolved_evidence_records():
+    from sxag.harness.refusals import r01_restriction
+    from sxag.harness.result import load_fixture
+
+    fixture = load_fixture(r01_restriction.FIXTURE)
+    case = next(case for case in fixture["cases"] if case["name"] == "approved_and_tested_on_tuple")
+    same_reference = {
+        "name": "same_reference",
+        "expected": "DENIED",
+        "compensation": {
+            **case["compensation"],
+            "test_ref": case["compensation"]["approval_ref"],
+        },
+    }
+    assert r01_restriction.evaluate(same_reference, fixture["tuple"]) == "DENIED"
 
 
 def test_r06_rejects_self_review():

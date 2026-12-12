@@ -32,7 +32,7 @@ def _assignment():
     }
 
 
-def _run_result(run_id="run-1"):
+def _run_result(run_id="d1081e4f-91da-45fa-80a6-b1a66cf35bca"):
     return {
         "run_id": run_id,
         "suite_version": "1",
@@ -76,7 +76,7 @@ def _run_result(run_id="run-1"):
     }
 
 
-def _run(run_id="run-1"):
+def _run(run_id="d1081e4f-91da-45fa-80a6-b1a66cf35bca"):
     return {"op": "put", "entity": "runs", "record": _run_result(run_id)}
 
 
@@ -137,7 +137,7 @@ def test_valid_run_result_is_accepted(reg):
 def test_run_result_round_trips_through_the_catalog(reg):
     _commit(reg, [_run()])
     parsed = catalog_mod.read_catalog(reg.catalog_path)
-    stored = parsed["state"]["runs"]["run-1"]
+    stored = parsed["state"]["runs"]["d1081e4f-91da-45fa-80a6-b1a66cf35bca"]
     assert stored["capacity"] == "adapter.render:opencode"
     assert stored["activation_authorization_ref"] == ""
     assert parsed["state_digest"] == state_digest(parsed["state"])

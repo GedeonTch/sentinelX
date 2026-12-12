@@ -123,7 +123,7 @@ def test_revoke_run_is_refused():
     ])
     with pytest.raises(BlockedError):
         apply_operations(state, [{
-            "op": "revoke", "entity": "runs", "id": "run-1",
+            "op": "revoke", "entity": "runs", "id": "468d0e7e-92f6-4cd7-9584-5167e6bf9e99",
             "reason": "r", "authorization_ref": "a",
         }])
 
@@ -222,7 +222,7 @@ def _run_result():
         "permissions": "read-only",
     }
     return {
-        "run_id": "run-1",
+        "run_id": "468d0e7e-92f6-4cd7-9584-5167e6bf9e99",
         "suite_version": "1",
         "tuple": tuple_doc,
         "capacity": "adapter.render:opencode",

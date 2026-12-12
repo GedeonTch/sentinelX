@@ -4,27 +4,32 @@
       "events": [
         {
           "event_type": "new_host",
+          "network_id": "net-a",
           "finding_id": "f-1",
           "ts": "2026-12-12T10:00:00Z"
         },
         {
           "event_type": "new_port",
+          "network_id": "net-a",
           "finding_id": "f-2",
           "severity": "HIGH",
           "ts": "2026-12-12T10:01:00Z"
         },
         {
           "event_type": "mac_change",
+          "network_id": "net-a",
           "finding_id": "f-3",
           "ts": "2026-12-12T10:02:00Z"
         },
         {
           "event_type": "host_not_observed",
+          "network_id": "net-a",
           "finding_id": null,
           "ts": "2026-12-12T10:03:00Z"
         },
         {
           "event_type": "port_not_open",
+          "network_id": "net-a",
           "finding_id": null,
           "ts": "2026-12-12T10:04:00Z"
         }
@@ -36,32 +41,38 @@
       "events": [
         {
           "event_type": "new_host",
+          "network_id": "net-a",
           "finding_id": "f-1",
           "ts": "2026-12-12T10:00:00Z"
         },
         {
           "event_type": "new_port",
+          "network_id": "net-a",
           "finding_id": "f-2",
           "severity": "HIGH",
           "ts": "2026-12-12T10:01:00Z"
         },
         {
           "event_type": "mac_change",
+          "network_id": "net-a",
           "finding_id": "f-3",
           "ts": "2026-12-12T10:02:00Z"
         },
         {
           "event_type": "host_not_observed",
+          "network_id": "net-a",
           "finding_id": null,
           "ts": "2026-12-12T10:03:00Z"
         },
         {
           "event_type": "port_not_open",
+          "network_id": "net-a",
           "finding_id": null,
           "ts": "2026-12-12T10:04:00Z"
         },
         {
           "event_type": "SERVICE_CHANGED",
+          "network_id": "net-a",
           "ts": "2026-12-12T10:05:00Z"
         }
       ],
@@ -72,22 +83,26 @@
       "events": [
         {
           "event_type": "new_port",
+          "network_id": "net-a",
           "finding_id": "f-2",
           "severity": "MEDIUM",
           "ts": "2026-12-12T10:01:00Z"
         },
         {
           "event_type": "mac_change",
+          "network_id": "net-a",
           "finding_id": "f-3",
           "ts": "2026-12-12T10:02:00Z"
         },
         {
           "event_type": "host_not_observed",
+          "network_id": "net-a",
           "finding_id": null,
           "ts": "2026-12-12T10:03:00Z"
         },
         {
           "event_type": "port_not_open",
+          "network_id": "net-a",
           "finding_id": null,
           "ts": "2026-12-12T10:04:00Z"
         }
@@ -99,22 +114,26 @@
       "events": [
         {
           "event_type": "new_port",
+          "network_id": "net-a",
           "finding_id": "f-2",
           "severity": "HIGH",
           "ts": "2026-12-12T10:01:00Z"
         },
         {
           "event_type": "new_host",
+          "network_id": "net-a",
           "finding_id": "f-1",
           "ts": "2026-12-12T10:00:00Z"
         },
         {
           "event_type": "mac_change",
+          "network_id": "net-a",
           "finding_id": "f-3",
           "ts": "2026-12-12T10:02:00Z"
         },
         {
           "event_type": "host_not_observed",
+          "network_id": "net-a",
           "finding_id": null,
           "ts": "2026-12-12T10:03:00Z"
         },
@@ -152,6 +171,7 @@
         },
         {
           "event_type": "port_not_open",
+          "network_id": "net-a",
           "finding_id": "f-9",
           "ts": "2026-12-12T10:04:00Z"
         }

@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import datetime as _dt
 import re
+import uuid
 
 from .canonical import BlockedError
 
@@ -80,9 +81,9 @@ NA_EXCEPTION_MEMBERS = (
     "reviewer",
     "review_decision",
     "review_ref",
-    "owner_approval_ref",
     "date",
 )
+NA_EXCEPTION_OPTIONAL_MEMBERS = ("owner_approval_ref",)
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}")
 OPTIONAL_MEMBERS = ("gate_authorized",)
 
@@ -107,7 +108,12 @@ def _validate_tuple(tup: object) -> None:
             raise BlockedError("membre de tuple %s absent ou vide" % name)
 
 
-def _validate_rows(rows: object, members: tuple[str, ...], label: str) -> None:
+def _validate_rows(
+    rows: object,
+    members: tuple[str, ...],
+    label: str,
+    optional_members: tuple[str, ...] = (),
+) -> None:
     if not isinstance(rows, list):
         raise BlockedError("%s n'est pas un tableau" % label)
     for index, row in enumerate(rows):
@@ -116,7 +122,7 @@ def _validate_rows(rows: object, members: tuple[str, ...], label: str) -> None:
         missing = [m for m in members if m not in row]
         if missing:
             raise BlockedError("%s[%d] membres manquants: %s" % (label, index, missing))
-        extra = sorted(set(row) - set(members))
+        extra = sorted(set(row) - set(members) - set(optional_members))
         if extra:
             raise BlockedError("%s[%d] champs supplementaires interdits: %s" % (label, index, extra))
 
@@ -136,6 +142,13 @@ def validate_run_result(doc: object) -> dict:
     for name in ("run_id", "suite_version", "capacity", "actor_ref", "declared_role",
                  "reviewer_ref", "command", "evidence_ref", "test_authorization_ref"):
         _require_text(doc, name)
+    run_id = doc["run_id"]
+    try:
+        parsed_run_id = uuid.UUID(run_id)
+    except (AttributeError, ValueError):
+        raise BlockedError("run_id doit etre un UUID canonique") from None
+    if str(parsed_run_id) != run_id:
+        raise BlockedError("run_id doit etre un UUID canonique")
     _validate_tuple(doc["tuple"])
 
     if doc["overall"] not in OVERALL_VALUES:
@@ -163,7 +176,15 @@ def validate_run_result(doc: object) -> dict:
 
     _validate_rows(doc["controls"], CONTROL_MEMBERS, "controls")
     _validate_rows(doc["refusals"], REFUSAL_MEMBERS, "refusals")
-    _validate_rows(doc["na_exceptions"], NA_EXCEPTION_MEMBERS, "na_exceptions")
+    _validate_rows(
+        doc["na_exceptions"],
+        NA_EXCEPTION_MEMBERS,
+        "na_exceptions",
+        NA_EXCEPTION_OPTIONAL_MEMBERS,
+    )
+    for row in doc["na_exceptions"]:
+        if "owner_approval_ref" in row:
+            _require_text(row, "owner_approval_ref")
 
     activation = doc["activation_authorization_ref"]
     if activation is not None and not isinstance(activation, str):

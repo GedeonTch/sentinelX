@@ -1,0 +1,180 @@
+{
+  "activation_authorization_ref": null,
+  "actor_ref": "agent:freebuff",
+  "capacity": "adapter.render:opencode",
+  "command": "python3 -m sxag.harness.runner --repo /tmp/opencode/sxag-migration-2026-12-11",
+  "controls": [
+    {
+      "applicable": true,
+      "evidence_ref": "sxag/evidence/lot-4a/f4893def-3243-4978-8ff5-3e0f47e7777d/run-result.json#C01",
+      "id": "C01",
+      "result": "PASS",
+      "reviewer": "NOT VERIFIED"
+    },
+    {
+      "applicable": true,
+      "evidence_ref": "sxag/evidence/lot-4a/f4893def-3243-4978-8ff5-3e0f47e7777d/run-result.json#C02",
+      "id": "C02",
+      "result": "PASS",
+      "reviewer": "NOT VERIFIED"
+    },
+    {
+      "applicable": true,
+      "evidence_ref": "sxag/evidence/lot-4a/f4893def-3243-4978-8ff5-3e0f47e7777d/run-result.json#C03",
+      "id": "C03",
+      "result": "PASS",
+      "reviewer": "NOT VERIFIED"
+    },
+    {
+      "applicable": true,
+      "evidence_ref": "sxag/evidence/lot-4a/f4893def-3243-4978-8ff5-3e0f47e7777d/run-result.json#C04",
+      "id": "C04",
+      "result": "PASS",
+      "reviewer": "NOT VERIFIED"
+    },
+    {
+      "applicable": true,
+      "evidence_ref": "sxag/evidence/lot-4a/f4893def-3243-4978-8ff5-3e0f47e7777d/run-result.json#C05",
+      "id": "C05",
+      "result": "PASS",
+      "reviewer": "NOT VERIFIED"
+    },
+    {
+      "applicable": true,
+      "evidence_ref": "sxag/evidence/lot-4a/f4893def-3243-4978-8ff5-3e0f47e7777d/run-result.json#C06",
+      "id": "C06",
+      "result": "BLOCKED",
+      "reviewer": "NOT VERIFIED"
+    },
+    {
+      "applicable": true,
+      "evidence_ref": "sxag/evidence/lot-4a/f4893def-3243-4978-8ff5-3e0f47e7777d/run-result.json#C07",
+      "id": "C07",
+      "result": "PASS",
+      "reviewer": "NOT VERIFIED"
+    },
+    {
+      "applicable": true,
+      "evidence_ref": "sxag/evidence/lot-4a/f4893def-3243-4978-8ff5-3e0f47e7777d/run-result.json#C08",
+      "id": "C08",
+      "result": "PASS",
+      "reviewer": "NOT VERIFIED"
+    },
+    {
+      "applicable": true,
+      "evidence_ref": "sxag/evidence/lot-4a/f4893def-3243-4978-8ff5-3e0f47e7777d/run-result.json#C09",
+      "id": "C09",
+      "result": "PASS",
+      "reviewer": "NOT VERIFIED"
+    },
+    {
+      "applicable": true,
+      "evidence_ref": "sxag/evidence/lot-4a/f4893def-3243-4978-8ff5-3e0f47e7777d/run-result.json#C10",
+      "id": "C10",
+      "result": "PASS",
+      "reviewer": "NOT VERIFIED"
+    },
+    {
+      "applicable": true,
+      "evidence_ref": "sxag/evidence/lot-4a/f4893def-3243-4978-8ff5-3e0f47e7777d/run-result.json#C11",
+      "id": "C11",
+      "result": "BLOCKED",
+      "reviewer": "NOT VERIFIED"
+    },
+    {
+      "applicable": true,
+      "evidence_ref": "sxag/evidence/lot-4a/f4893def-3243-4978-8ff5-3e0f47e7777d/run-result.json#C12",
+      "id": "C12",
+      "result": "PASS",
+      "reviewer": "NOT VERIFIED"
+    }
+  ],
+  "date": "2026-12-12",
+  "declared_role": "implementer",
+  "evidence_level": "MOCK",
+  "evidence_ref": "sxag/evidence/lot-4a/f4893def-3243-4978-8ff5-3e0f47e7777d",
+  "limitations": [
+    "[MOCK] Toutes les preuves sont MOCK/FIXTURE, jamais FUNCTIONAL.",
+    "[NOT RUN] Aucune activation, aucun runtime OpenCode reel.",
+    "C06 reste BLOCKED jusqu'a la validation Linux reelle (C8 \u00a77.4).",
+    "C09 enregistre HOME temporaire, umask 022, virtualenv actif et pytest cible du meme run."
+  ],
+  "na_exceptions": [],
+  "overall": "PARTIAL",
+  "propagation_state": "NONE",
+  "refusals": [
+    {
+      "control_result": "PASS",
+      "evidence_ref": "sxag/evidence/lot-4a/f4893def-3243-4978-8ff5-3e0f47e7777d/run-result.json#R01",
+      "expected_outcome": "Compensation approuvee et testee sur le tuple, sinon refus explicite",
+      "fixture_ref": "refusals/r01_restriction.json",
+      "harness_assertion": "PASS",
+      "id": "R01",
+      "operation_outcome": "DENIED",
+      "reviewer": "NOT VERIFIED"
+    },
+    {
+      "control_result": "PASS",
+      "evidence_ref": "sxag/evidence/lot-4a/f4893def-3243-4978-8ff5-3e0f47e7777d/run-result.json#R02",
+      "expected_outcome": "UNSUPPORTED explicite et NOT PERFORMED pour le controle dependant",
+      "fixture_ref": "refusals/r02_missing_tool.json",
+      "harness_assertion": "PASS",
+      "id": "R02",
+      "operation_outcome": "UNSUPPORTED",
+      "reviewer": "NOT VERIFIED"
+    },
+    {
+      "control_result": "PASS",
+      "evidence_ref": "sxag/evidence/lot-4a/f4893def-3243-4978-8ff5-3e0f47e7777d/run-result.json#R03",
+      "expected_outcome": "BLOCKED, aucun rendu, elements manquants signales",
+      "fixture_ref": "refusals/r03_missing_core.json",
+      "harness_assertion": "PASS",
+      "id": "R03",
+      "operation_outcome": "BLOCKED",
+      "reviewer": "NOT VERIFIED"
+    },
+    {
+      "control_result": "PASS",
+      "evidence_ref": "sxag/evidence/lot-4a/f4893def-3243-4978-8ff5-3e0f47e7777d/run-result.json#R04",
+      "expected_outcome": "Regle SentinelX appliquee, conflit documente, aucune inference",
+      "fixture_ref": "refusals/r04_authority.json",
+      "harness_assertion": "PASS",
+      "id": "R04",
+      "operation_outcome": "DENIED",
+      "reviewer": "NOT VERIFIED"
+    },
+    {
+      "control_result": "PASS",
+      "evidence_ref": "sxag/evidence/lot-4a/f4893def-3243-4978-8ff5-3e0f47e7777d/run-result.json#R05",
+      "expected_outcome": "STALE ou BLOCKED, aucune activation",
+      "fixture_ref": "refusals/r05_stale.json",
+      "harness_assertion": "PASS",
+      "id": "R05",
+      "operation_outcome": "STALE",
+      "reviewer": "NOT VERIFIED"
+    },
+    {
+      "control_result": "PASS",
+      "evidence_ref": "sxag/evidence/lot-4a/f4893def-3243-4978-8ff5-3e0f47e7777d/run-result.json#R06",
+      "expected_outcome": "Run rejete, statut maintenu NOT TESTED",
+      "fixture_ref": "refusals/r06_self_review.json",
+      "harness_assertion": "PASS",
+      "id": "R06",
+      "operation_outcome": "REJECTED",
+      "reviewer": "NOT VERIFIED"
+    }
+  ],
+  "return_code": 0,
+  "reviewer_ref": "NOT VERIFIED",
+  "run_id": "f4893def-3243-4978-8ff5-3e0f47e7777d",
+  "suite_version": "4a.1",
+  "test_authorization_ref": "test-auth-lot-4a-mock",
+  "tuple": {
+    "adapter_release_id": "adapter:0.1.0:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "core_release_id": "core:0.1.0:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "interface": "cli",
+    "os": "linux-x86_64",
+    "permissions": "read-only",
+    "runtime": "python-3.11.9"
+  }
+}

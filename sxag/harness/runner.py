@@ -17,9 +17,11 @@ import argparse
 import datetime as dt
 import json
 import os
+import subprocess
 import shutil
 import sys
 import tempfile
+import uuid
 from pathlib import Path
 
 from ..registry.canonical import BlockedError
@@ -40,43 +42,103 @@ LIMITATIONS = (
     "[MOCK] Toutes les preuves sont MOCK/FIXTURE, jamais FUNCTIONAL.",
     "[NOT RUN] Aucune activation, aucun runtime OpenCode reel.",
     "C06 reste BLOCKED jusqu'a la validation Linux reelle (C8 §7.4).",
-    "C09 verifie HOME temporaire, umask 022 et tests cibles ; le venv depend de l'invocation.",
+    "C09 enregistre HOME temporaire, umask 022, virtualenv actif et pytest cible du meme run.",
+)
+TARGETED_TESTS = (
+    "tests/test_sxag_harness_controls.py",
+    "tests/test_sxag_harness_c09.py",
+    "tests/test_sxag_harness_refusals.py",
+    "tests/test_sxag_harness_runresult.py",
+    "tests/test_sxag_registry_catalog.py",
+    "tests/test_sxag_registry_governance.py",
 )
 
 
 def _fixture_refs() -> list:
-    refs = [TUPLE_FIXTURE]
+    refs = [
+        TUPLE_FIXTURE,
+        "exceptions/c03-proof.json",
+        "exceptions/c03-review.json",
+        "exceptions/c03-owner-approved.json",
+    ]
     for module in controls.MODULES + refusals.MODULES:
         refs.append(module.FIXTURE)
+    index = 0
+    while index < len(refs):
+        fixture = load_fixture(refs[index])
+        for value in _string_values(fixture):
+            if not value.endswith(".json") or value in refs:
+                continue
+            candidate = FIXTURES_ROOT / value
+            if candidate.is_file():
+                refs.append(value)
+        index += 1
     return refs
 
 
-def _run_id(refs: list) -> str:
-    import hashlib
+def _string_values(value):
+    if isinstance(value, dict):
+        for nested in value.values():
+            yield from _string_values(nested)
+    elif isinstance(value, list):
+        for nested in value:
+            yield from _string_values(nested)
+    elif isinstance(value, str):
+        yield value
 
-    payload = json.dumps({ref: fixture_digest(ref) for ref in sorted(refs)}, sort_keys=True)
-    return "run-4a-mock-" + hashlib.sha256(payload.encode("utf-8")).hexdigest()[:16]
+
+def _run_id() -> str:
+    return str(uuid.uuid4())
 
 
-def build_document(repo_root: Path | None = None, date: str | None = None) -> dict:
+def build_document(
+    repo_root: Path | None = None,
+    date: str | None = None,
+    *,
+    pytest_result: dict | None = None,
+    venv_active: bool | None = None,
+    role_trace: dict | None = None,
+) -> dict:
     """Execute le Harness sans ecrire de preuve. Retourne un dict de sortie."""
     repo = Path(repo_root) if repo_root is not None else Path(__file__).resolve().parents[2]
     refs = _fixture_refs()
-    run_id = _run_id(refs)
+    run_id = _run_id()
     evidence_ref = "sxag/evidence/lot-4a/" + run_id
     scoped_prefix = "sxag/evidence/lot-4a/" + run_id
 
     log_lines = ["run_id=%s" % run_id, "evidence_level=MOCK", "suite_version=4a.1"]
+    active_role_trace = role_trace or load_fixture("controls/c11_roles.json")["current_role_trace"]
     control_rows = []
     refusal_rows = []
     for module in controls.MODULES:
-        row, lines = module.run(scoped_prefix)
+        if module.ID == "C09":
+            row, lines = module.run(
+                scoped_prefix,
+                pytest_result=pytest_result,
+                venv_active=venv_active,
+            )
+        elif module.ID == "C11":
+            row, lines = module.run(
+                scoped_prefix,
+                role_trace=active_role_trace,
+            )
+        else:
+            row, lines = module.run(scoped_prefix)
         control_rows.append(row)
         log_lines.extend(lines)
     for module in refusals.MODULES:
         row, lines = module.run(scoped_prefix)
         refusal_rows.append(row)
         log_lines.extend(lines)
+
+    c11_row = next(row for row in control_rows if row["id"] == "C11")
+    verified_reviewer = (
+        active_role_trace.get("reviewer_ref", "NOT VERIFIED")
+        if c11_row["result"] == "PASS"
+        else "NOT VERIFIED"
+    )
+    for row in control_rows + refusal_rows:
+        row["reviewer"] = verified_reviewer
 
     # Chaque reference pointe vers le fichier de preuve reellement ecrit.
     for row in control_rows + refusal_rows:
@@ -93,11 +155,13 @@ def build_document(repo_root: Path | None = None, date: str | None = None) -> di
         propagation_state="NONE",
         run_id=run_id,
         date=date or dt.date.today().isoformat(),
+        reviewer_ref=verified_reviewer,
     )
     return {
         "document": doc,
         "log": log_lines,
         "fixtures": refs,
+        "role_trace": active_role_trace,
         "tuple_ref": tuple_ref(doc["tuple"]),
         "evidence_dir": repo / "sxag/evidence/lot-4a" / run_id,
     }
@@ -109,11 +173,51 @@ def run_and_write(repo_root: Path | None = None, out: Path | None = None) -> dic
     previous_umask = os.umask(0o022)
     os.environ["HOME"] = temporary_home
     try:
-        result = build_document(repo_root=repo_root)
+        repo = Path(repo_root) if repo_root is not None else Path(__file__).resolve().parents[2]
+        command = [
+            sys.executable,
+            "-m",
+            "pytest",
+            "-p",
+            "no:cacheprovider",
+            "-q",
+            *TARGETED_TESTS,
+        ]
+        env = os.environ.copy()
+        env["PYTHONDONTWRITEBYTECODE"] = "1"
+        completed = subprocess.run(
+            command,
+            cwd=repo,
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            check=False,
+        )
+        pytest_result = {
+            "command": " ".join(command),
+            "returncode": completed.returncode,
+            "output": completed.stdout,
+            "home": os.environ["HOME"],
+            "umask": os.umask(0o022),
+            "virtualenv_active": sys.prefix != sys.base_prefix,
+        }
+        os.umask(0o022)
+        result = build_document(
+            repo_root=repo,
+            pytest_result=pytest_result,
+            venv_active=sys.prefix != sys.base_prefix,
+        )
         directory = result["evidence_dir"]
         if out is not None:
             directory = Path(out)
-        write_evidence(directory, result["document"], result["log"], result["fixtures"])
+        write_evidence(
+            directory,
+            result["document"],
+            result["log"],
+            result["fixtures"],
+            role_trace=result["role_trace"],
+        )
         result["written_to"] = str(directory)
         return result
     finally:

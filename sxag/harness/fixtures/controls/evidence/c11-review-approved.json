@@ -1,0 +1,9 @@
+{
+  "actor_ref": "agent:freebuff",
+  "decision": "REVIEWED",
+  "evidence_kind": "independent_review",
+  "manifest_author_ref": "agent:freebuff",
+  "report_preparer_ref": "agent:freebuff",
+  "review_date": "2026-12-12",
+  "reviewer_ref": "copilot-independent-reviewer"
+}
