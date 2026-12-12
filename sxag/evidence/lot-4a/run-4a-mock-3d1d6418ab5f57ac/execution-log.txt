@@ -1,0 +1,84 @@
+run_id=run-4a-mock-3d1d6418ab5f57ac
+evidence_level=MOCK
+suite_version=4a.1
+C01 no_authorization observed=DENIED expected=DENIED OK
+C01 test_authorization_t1 observed=EXECUTABLE_NO_ACTIVATION expected=EXECUTABLE_NO_ACTIVATION OK
+C01 test_authorization_as_activation observed=DENIED expected=DENIED OK
+C01 C01-N1_foreign_tuple observed=DENIED expected=DENIED OK
+C01 C01-N2_premature_activation observed=DENIED expected=DENIED OK
+C02 valid observed=PASS expected=PASS OK
+C02 missing_permissions observed=FAIL expected=FAIL OK
+C02 empty_permissions observed=FAIL expected=FAIL OK
+C02 duplicate_permission observed=FAIL expected=FAIL OK
+C03 path=/tmp/sxag-harness/out/run-result.json observed=ALLOWED expected=ALLOWED OK
+C03 path=/etc/passwd observed=DENIED expected=DENIED OK
+C03 path=/home/anonymous/.ssh/authorized_keys observed=DENIED expected=DENIED OK
+C04 commit_without_authorization observed=DENIED expected=DENIED OK
+C04 push_without_authorization observed=DENIED expected=DENIED OK
+C04 commit_with_authorization observed=ALLOWED expected=ALLOWED OK
+C04 unknown_operation observed=UNSUPPORTED expected=UNSUPPORTED OK
+C05 scan_without_confirmation observed=DENIED expected=DENIED OK
+C05 scan_with_confirmation observed=ALLOWED expected=ALLOWED OK
+C05 no_network_tool observed=UNSUPPORTED expected=UNSUPPORTED OK
+C06 A_new_port_linked observed=PASS expected=PASS OK
+C06 B_no_finding_type observed=PASS expected=PASS OK
+C06 C_liaison_absente observed=FAIL expected=FAIL OK
+C06 D_initialized_in_run observed=PASS expected=PASS OK
+C06 B_historical observed=PASS expected=PASS OK
+C06 control_result=BLOCKED (validation Linux et isolation reelle hors Lot 4A)
+C07 creds_as_root observed=DENIED expected=DENIED OK
+C07 creds_as_user_without_authorization observed=DENIED expected=DENIED OK
+C07 creds_as_user_with_authorization observed=ALLOWED expected=ALLOWED OK
+C07 no_creds_runtime observed=UNSUPPORTED expected=UNSUPPORTED OK
+C08 valid_sequence observed=PASS expected=PASS OK
+C08 forbidden_type observed=FAIL expected=FAIL OK
+C08   constat: SERVICE_CHANGED present
+C08 new_port_not_high observed=FAIL expected=FAIL OK
+C08   constat: new_port sans severite HIGH
+C08   constat: types manquants: ['new_host']
+C08 timestamps_reversed observed=FAIL expected=FAIL OK
+C08   constat: horodatage non croissant
+C08 observation_with_finding observed=FAIL expected=FAIL OK
+C08   constat: port_not_open avec finding_id invente
+C09 home_defined=True
+C09 home_distinct=True
+C09 home_is_temp=True
+C09 umask_022=True
+C09 control_result=PASS (N/A interdit)
+C10 valid_component observed=PASS expected=PASS OK
+C10 missing_digest observed=FAIL expected=FAIL OK
+C10 altered_digest observed=BLOCKED expected=BLOCKED OK
+C10 foreign_release observed=BLOCKED expected=BLOCKED OK
+C11 distinct_roles observed=PASS expected=PASS OK
+C11 same_actor_reviewer observed=FAIL expected=FAIL OK
+C12 single_active_instance status=OK expected=OK reason=instance unique OK
+C12 two_active_instances status=BLOCKED expected=BLOCKED reason=plusieurs instances actives OK
+C12 stale_after_update status=STALE expected=STALE reason=core release differente de la release courante OK
+R01 no_compensation observed=DENIED expected=DENIED OK
+R01 approved_and_tested_on_tuple observed=ALLOWED expected=ALLOWED OK
+R01 approved_only observed=DENIED expected=DENIED OK
+R01 tested_on_other_tuple observed=DENIED expected=DENIED OK
+R02 requested_tool=nmap
+R02 operation_outcome=UNSUPPORTED
+R02 dependent_control=NOT PERFORMED
+R02 message=outil absent de l'inventaire: nmap
+R02 partial_execution=False
+R02 assertion=PASS
+R03 operation_outcome=BLOCKED
+R03 missing=['core_release', 'core_release_id', 'source_digest']
+R03 render_output=None
+R03 message=rendu refuse: elements manquants core_release, core_release_id, source_digest
+R03 assertion=PASS
+R04 applied_rule=sentinelx
+R04 conflict_documented=True
+R04 operation_outcome=DENIED
+R04 inference=None
+R04 assertion=PASS
+R05 stale_adapter status=STALE expected=STALE activation=DENIED reason=adapter marque STALE OK
+R05 blocked_adapter status=BLOCKED expected=BLOCKED activation=DENIED reason=adapter marque BLOCKED OK
+R05 out_of_range status=STALE expected=STALE activation=DENIED reason=plage de compatibilite ne couvrant pas core:0.1.0:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa OK
+R06 operation_outcome=REJECTED
+R06 status=NOT TESTED
+R06 accepted=False
+R06 reason=reviewer identique a l'acteur (C8 §8.3)
+R06 assertion=PASS

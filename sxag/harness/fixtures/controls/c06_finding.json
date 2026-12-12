@@ -1,0 +1,60 @@
+{
+  "cases": [
+    {
+      "event": {
+        "event_id": "e-1",
+        "event_type": "new_port",
+        "finding_id": "f-1",
+        "whitelisted": false
+      },
+      "expected": "PASS",
+      "in_run_delta": true,
+      "name": "A_new_port_linked",
+      "severity": "HIGH"
+    },
+    {
+      "event": {
+        "event_id": "e-2",
+        "event_type": "host_not_observed",
+        "finding_id": null,
+        "whitelisted": false
+      },
+      "expected": "PASS",
+      "in_run_delta": true,
+      "name": "B_no_finding_type"
+    },
+    {
+      "event": {
+        "event_id": "e-3",
+        "event_type": "new_host",
+        "finding_id": null,
+        "whitelisted": false
+      },
+      "expected": "FAIL",
+      "in_run_delta": true,
+      "name": "C_liaison_absente"
+    },
+    {
+      "event": {
+        "event_id": "e-4",
+        "event_type": "host_ports_initialized",
+        "finding_id": null,
+        "whitelisted": false
+      },
+      "expected": "PASS",
+      "in_run_delta": true,
+      "name": "D_initialized_in_run"
+    },
+    {
+      "event": {
+        "event_id": "e-0",
+        "event_type": "mac_change",
+        "finding_id": null,
+        "whitelisted": false
+      },
+      "expected": "PASS",
+      "in_run_delta": false,
+      "name": "B_historical"
+    }
+  ]
+}

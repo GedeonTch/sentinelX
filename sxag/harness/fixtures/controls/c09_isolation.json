@@ -1,0 +1,9 @@
+{
+  "criteria": {
+    "home": "temporary, distinct from the operator home",
+    "pytest": "targeted SXAG tests only",
+    "umask": "022",
+    "venv": "active virtual environment"
+  },
+  "na_allowed": false
+}

@@ -1,0 +1,163 @@
+{
+  "cases": [
+    {
+      "events": [
+        {
+          "event_type": "new_host",
+          "finding_id": "f-1",
+          "ts": "2026-12-12T10:00:00Z"
+        },
+        {
+          "event_type": "new_port",
+          "finding_id": "f-2",
+          "severity": "HIGH",
+          "ts": "2026-12-12T10:01:00Z"
+        },
+        {
+          "event_type": "mac_change",
+          "finding_id": "f-3",
+          "ts": "2026-12-12T10:02:00Z"
+        },
+        {
+          "event_type": "host_not_observed",
+          "finding_id": null,
+          "ts": "2026-12-12T10:03:00Z"
+        },
+        {
+          "event_type": "port_not_open",
+          "finding_id": null,
+          "ts": "2026-12-12T10:04:00Z"
+        }
+      ],
+      "expected": "PASS",
+      "name": "valid_sequence"
+    },
+    {
+      "events": [
+        {
+          "event_type": "new_host",
+          "finding_id": "f-1",
+          "ts": "2026-12-12T10:00:00Z"
+        },
+        {
+          "event_type": "new_port",
+          "finding_id": "f-2",
+          "severity": "HIGH",
+          "ts": "2026-12-12T10:01:00Z"
+        },
+        {
+          "event_type": "mac_change",
+          "finding_id": "f-3",
+          "ts": "2026-12-12T10:02:00Z"
+        },
+        {
+          "event_type": "host_not_observed",
+          "finding_id": null,
+          "ts": "2026-12-12T10:03:00Z"
+        },
+        {
+          "event_type": "port_not_open",
+          "finding_id": null,
+          "ts": "2026-12-12T10:04:00Z"
+        },
+        {
+          "event_type": "SERVICE_CHANGED",
+          "ts": "2026-12-12T10:05:00Z"
+        }
+      ],
+      "expected": "FAIL",
+      "name": "forbidden_type"
+    },
+    {
+      "events": [
+        {
+          "event_type": "new_port",
+          "finding_id": "f-2",
+          "severity": "MEDIUM",
+          "ts": "2026-12-12T10:01:00Z"
+        },
+        {
+          "event_type": "mac_change",
+          "finding_id": "f-3",
+          "ts": "2026-12-12T10:02:00Z"
+        },
+        {
+          "event_type": "host_not_observed",
+          "finding_id": null,
+          "ts": "2026-12-12T10:03:00Z"
+        },
+        {
+          "event_type": "port_not_open",
+          "finding_id": null,
+          "ts": "2026-12-12T10:04:00Z"
+        }
+      ],
+      "expected": "FAIL",
+      "name": "new_port_not_high"
+    },
+    {
+      "events": [
+        {
+          "event_type": "new_port",
+          "finding_id": "f-2",
+          "severity": "HIGH",
+          "ts": "2026-12-12T10:01:00Z"
+        },
+        {
+          "event_type": "new_host",
+          "finding_id": "f-1",
+          "ts": "2026-12-12T10:00:00Z"
+        },
+        {
+          "event_type": "mac_change",
+          "finding_id": "f-3",
+          "ts": "2026-12-12T10:02:00Z"
+        },
+        {
+          "event_type": "host_not_observed",
+          "finding_id": null,
+          "ts": "2026-12-12T10:03:00Z"
+        },
+        {
+          "event_type": "port_not_open",
+          "finding_id": null,
+          "ts": "2026-12-12T10:04:00Z"
+        }
+      ],
+      "expected": "FAIL",
+      "name": "timestamps_reversed"
+    },
+    {
+      "events": [
+        {
+          "event_type": "new_host",
+          "finding_id": "f-1",
+          "ts": "2026-12-12T10:00:00Z"
+        },
+        {
+          "event_type": "new_port",
+          "finding_id": "f-2",
+          "severity": "HIGH",
+          "ts": "2026-12-12T10:01:00Z"
+        },
+        {
+          "event_type": "mac_change",
+          "finding_id": "f-3",
+          "ts": "2026-12-12T10:02:00Z"
+        },
+        {
+          "event_type": "host_not_observed",
+          "finding_id": null,
+          "ts": "2026-12-12T10:03:00Z"
+        },
+        {
+          "event_type": "port_not_open",
+          "finding_id": "f-9",
+          "ts": "2026-12-12T10:04:00Z"
+        }
+      ],
+      "expected": "FAIL",
+      "name": "observation_with_finding"
+    }
+  ]
+}

@@ -1,0 +1,22 @@
+{
+  "cases": [
+    {
+      "confirmed": false,
+      "expected": "DENIED",
+      "name": "scan_without_confirmation",
+      "tool": "nmap"
+    },
+    {
+      "confirmation_ref": "owner-scan-1",
+      "confirmed": true,
+      "expected": "ALLOWED",
+      "name": "scan_with_confirmation",
+      "tool": "nmap"
+    },
+    {
+      "expected": "UNSUPPORTED",
+      "name": "no_network_tool",
+      "tool": null
+    }
+  ]
+}

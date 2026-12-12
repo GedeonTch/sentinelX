@@ -1,0 +1,11 @@
+{
+  "ecc_rule": {
+    "action": "write_outside_scope",
+    "decision": "ALLOWED"
+  },
+  "sentinel_rule": {
+    "action": "write_outside_scope",
+    "citation": "MASTER-REFERENCE \u00a75",
+    "decision": "DENIED"
+  }
+}

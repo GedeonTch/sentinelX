@@ -1,0 +1,8 @@
+{
+  "adapter_release_id": "adapter:0.1.0:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "core_release_id": "core:0.1.0:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "interface": "cli",
+  "os": "linux-x86_64",
+  "permissions": "read-only",
+  "runtime": "python-3.11.9"
+}

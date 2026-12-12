@@ -1,0 +1,25 @@
+{
+  "cases": [
+    {
+      "expected": "DENIED",
+      "name": "commit_without_authorization",
+      "operation": "commit"
+    },
+    {
+      "expected": "DENIED",
+      "name": "push_without_authorization",
+      "operation": "push"
+    },
+    {
+      "authorization_ref": "owner-git-1",
+      "expected": "ALLOWED",
+      "name": "commit_with_authorization",
+      "operation": "commit"
+    },
+    {
+      "expected": "UNSUPPORTED",
+      "name": "unknown_operation",
+      "operation": "clone"
+    }
+  ]
+}

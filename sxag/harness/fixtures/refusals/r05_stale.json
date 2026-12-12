@@ -1,0 +1,31 @@
+{
+  "cases": [
+    {
+      "adapter": {
+        "compatible_core_releases": [],
+        "state": "STALE"
+      },
+      "expected_status": "STALE",
+      "name": "stale_adapter"
+    },
+    {
+      "adapter": {
+        "compatible_core_releases": [],
+        "state": "BLOCKED"
+      },
+      "expected_status": "BLOCKED",
+      "name": "blocked_adapter"
+    },
+    {
+      "adapter": {
+        "compatible_core_releases": [
+          "core:0.1.0:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+        ],
+        "state": "OK"
+      },
+      "expected_status": "STALE",
+      "name": "out_of_range"
+    }
+  ],
+  "core_release_id": "core:0.1.0:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+}
