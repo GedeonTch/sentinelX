@@ -580,6 +580,13 @@ def close_handoff(
     # Read the target to validate it belongs to this project and is not a checkpoint.
     target = read_handoff(handoff_id, project_id=project_id, memory_root=root, repo_root=repo)
 
+    if target.state != "OPEN":
+        raise HandoffValidationError(
+            "close.target_not_open",
+            "handoff %r has state %r and cannot be closed; "
+            "only OPEN handoffs may be closed" % (handoff_id, target.state),
+        )
+
     if target.task_ref.startswith("CP/"):
         raise HandoffValidationError(
             "close.checkpoint_refused",

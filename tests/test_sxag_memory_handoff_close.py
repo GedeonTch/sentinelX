@@ -19,6 +19,7 @@ REPO = Path(__file__).resolve().parents[1]
 if str(REPO) not in sys.path:
     sys.path.insert(0, str(REPO))
 
+import sxag.memory.handoff as handoff_module
 from sxag.memory import (
     Handoff,
     HandoffNotFoundError,
@@ -249,8 +250,12 @@ def test_cm10_checkpoint_prefix_other_task_refused(repo: Path, mem: Path) -> Non
 
 def test_cm11_cross_project_closure_refused(repo: Path, mem: Path) -> None:
     other_project = _write(repo, mem, project_id="other-project")
-    with pytest.raises((HandoffNotFoundError, HandoffValidationError)):
-        # Attempting to close a handoff from another project must fail.
+    original_bytes = other_project.path.read_bytes()
+    # Ensure the "sentinelx" project directory exists so the failure is about
+    # the handoff being absent from that project, not the project being absent.
+    _write(repo, mem, project_id="sentinelx")
+    with pytest.raises(HandoffNotFoundError):
+        # A handoff from another project is simply not found in the requested project.
         close_handoff(
             handoff_id=other_project.handoff_id,
             project_id="sentinelx",  # wrong project
@@ -262,10 +267,12 @@ def test_cm11_cross_project_closure_refused(repo: Path, mem: Path) -> None:
             memory_root=mem,
             repo_root=repo,
         )
-    # The handoff in its own project must remain intact.
-    assert read_handoff(
+    # The handoff in its own project must remain intact and unmodified.
+    reread = read_handoff(
         other_project.handoff_id, project_id="other-project", memory_root=mem, repo_root=repo
-    ).superseded_by is None
+    )
+    assert reread.superseded_by is None
+    assert other_project.path.read_bytes() == original_bytes
 
 
 # ------------------------------------------------------------------ CM-12
@@ -502,3 +509,95 @@ def test_cm13_concurrent_closures_multiprocess(repo: Path, mem: Path) -> None:
     successors = [e for e in entries if e.supersedes == original.handoff_id]
     assert len(successors) == 1
     assert successors[0].state == "CLOSED"
+
+
+# ------------------------------------------------------------------ CM-15
+# Refus de fermeture d'une cible deja CLOSED.
+
+
+def test_cm15_already_closed_target_refused(repo: Path, mem: Path) -> None:
+    """Fermer un handoff CLOSED doit etre refuse avec le code close.target_not_open.
+
+    Le handoff CLOSED est cree directement via write_handoff() avec state='CLOSED'
+    (sans passer par close_handoff) pour simuler un handoff deja ferme.
+    """
+    # Create a CLOSED handoff directly, without using close_handoff().
+    closed_original = _write(repo, mem, state="CLOSED", status_summary="Already closed.")
+    original_bytes = closed_original.path.read_bytes()
+    project_dir = mem / "sentinelx"
+    files_before = set(project_dir.glob("*.md"))
+
+    with pytest.raises(HandoffValidationError) as excinfo:
+        _close(repo, mem, closed_original.handoff_id)
+
+    # Must be refused with the explicit code.
+    assert excinfo.value.code == "close.target_not_open"
+
+    # No new handoff file must have been created.
+    files_after = set(project_dir.glob("*.md"))
+    assert files_after == files_before
+
+    # Original document is intact.
+    assert closed_original.path.read_bytes() == original_bytes
+
+
+# ------------------------------------------------------------------ CP-01 / CM path coverage
+# Fermeture avec memory_root et repo_root par defaut (None).
+
+
+def _default_root(tmp_path: Path) -> Path:
+    parent = tmp_path / "pkg" / "sxag" / "memory"
+    parent.mkdir(parents=True)
+    return parent / "handoffs"
+
+
+def test_cm_close_with_default_roots(tmp_path: Path, monkeypatch) -> None:
+    """close_handoff() fonctionne avec memory_root=None et repo_root=None."""
+    default_mem = _default_root(tmp_path)
+    default_repo = tmp_path / "repo"
+    (default_repo / "sxag" / "evidence").mkdir(parents=True)
+    (default_repo / "sxag" / "evidence" / "proof.md").write_text("proof\n", encoding="utf-8")
+
+    monkeypatch.setattr(handoff_module, "DEFAULT_MEMORY_ROOT", default_mem)
+    monkeypatch.setattr(handoff_module, "DEFAULT_REPO_ROOT", default_repo)
+
+    # Write with default roots.
+    original = write_handoff(
+        project_id="sentinelx",
+        sender="agent-a",
+        recipient="agent-b",
+        session_id="session-default",
+        task_ref="CM-PATH-01",
+        base_commit=BASE_COMMIT,
+        status_summary="Open for default root test.",
+        evidence_refs=("sxag/evidence/proof.md",),
+        decision_refs=("DEC-01",),
+        created_at_utc="2026-12-14T10:00:00Z",
+    )
+
+    # Close with default roots (memory_root=None, repo_root=None).
+    closed = close_handoff(
+        handoff_id=original.handoff_id,
+        project_id="sentinelx",
+        sender="agent-a",
+        recipient="agent-b",
+        session_id="session-default",
+        base_commit=BASE_COMMIT,
+        reason="Closed via default roots.",
+    )
+
+    assert closed.state == "CLOSED"
+    assert closed.supersedes == original.handoff_id
+    assert closed.path.is_file()
+
+
+def test_cm_close_with_custom_roots(repo: Path, mem: Path) -> None:
+    """close_handoff() fonctionne avec memory_root et repo_root personnalises."""
+    original = _write(repo, mem)
+
+    closed = _close(repo, mem, original.handoff_id, reason="Closed via custom roots.")
+
+    assert closed.state == "CLOSED"
+    assert closed.supersedes == original.handoff_id
+    # Both read and write used the same custom roots: successor is in the same directory.
+    assert closed.path.parent == original.path.parent
