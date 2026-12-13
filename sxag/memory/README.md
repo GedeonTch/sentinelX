@@ -386,3 +386,92 @@ verifications : le module ne contacte aucun depot distant.
   chaine ; l'historique complet reste lisible avec `list_checkpoints`.
 - Les validations existantes s'appliquent : hash SHA-256, confinement des
   chemins, detection heuristique de secrets, `O_CREAT | O_EXCL | O_NOFOLLOW`.
+
+## Retention et nettoyage (SM-MVP-03)
+
+### Objectif
+
+`cleanup.py` supprime les anciennes chaines de handoffs et de checkpoints
+terminees. Il ne modifie jamais un fichier : il ne fait que supprimer.
+
+### Comportement par defaut : simulation
+
+La fonction `run_cleanup()` a `dry_run=True` par defaut. Aucune suppression ne
+se produit sans un appel explicite avec `dry_run=False` (ou le flag `--apply`
+en CLI). Toute execution sans ces arguments est une simulation sans effet.
+
+### CLI
+
+```bash
+# Simulation (defaut) — aucune suppression
+python3 -m sxag.memory.cleanup --dry-run
+
+# Simulation sur un projet precis, avec detail
+python3 -m sxag.memory.cleanup --project-id sentinelx --dry-run --verbose
+
+# Suppression reelle — flag --apply obligatoire
+python3 -m sxag.memory.cleanup --apply
+
+# Retention personnalisee
+python3 -m sxag.memory.cleanup --retention-days 60 --dry-run
+```
+
+### Regles d'eligibilite
+
+**Chaine ordinaire (task_ref sans prefixe `CP/`)** :
+
+- La tete n'a pas de successeur.
+- `state == "CLOSED"`.
+- `created_at_utc` de la tete < maintenant - `retention_days`.
+
+**Chaine de checkpoints (task_ref commence par `CP/`)** :
+
+- La tete n'a pas de successeur.
+- `stage == "END"` (lu via `read_checkpoint()` — le `state` seul ne suffit pas,
+  car `stage="END"` avec `state="OPEN"` est valide selon SM-CP-01 R2).
+- `created_at_utc` de la tete < maintenant - `retention_days`.
+
+Toute chaine dont la tete est OPEN, ambigue, invalide ou illisible est
+protegee. Jamais de suppression en cas de doute.
+
+### Ordre de suppression et reprise apres interruption
+
+La suppression s'effectue de la TETE vers la RACINE (fichier le plus recent
+en premier). Si le processus est interrompu en milieu de chaine, les fichiers
+survivants forment encore une chaine valide depuis la nouvelle tete. L'execution
+suivante reevalue cette chaine restante et continue la suppression si elle est
+toujours eligible.
+
+### Concurrence — avertissement
+
+La securite concurrente totale n'est **pas** garantie. Les API actuelles ne
+partagent pas de verrou global. Executer cet outil uniquement quand les agents
+sont inactifs.
+
+Avant de traiter un repertoire projet, le module verifie la presence de verrous
+actifs (`*.replace.lock` ou `.cp-*.create.lock`). Si un verrou est detecte, le
+projet entier est ignore pour ce cycle (action `skipped_locked`). Les verrous
+ne sont jamais supprimes automatiquement.
+
+### Note Git
+
+Cet outil effectue une suppression filesystem pure. Aucune operation Git n'est
+executee (pas de commit, pas de push, pas de réécriture d'historique). Les
+fichiers supprimes restent accessibles dans l'historique Git.
+
+### API Python
+
+```python
+from sxag.memory.cleanup import run_cleanup, CleanupReport, ChainReport
+
+report: CleanupReport = run_cleanup(
+    memory_root=None,       # defaut : sxag/memory/handoffs
+    repo_root=None,         # defaut : racine du depot
+    project_id=None,        # None = tous les projets
+    retention_days=30,
+    dry_run=True,           # TOUJOURS True par defaut
+    verbose=False,
+)
+# report.chains : liste de ChainReport (une par task_ref)
+# report.deleted_count, report.protected_count, report.error_count
+```
