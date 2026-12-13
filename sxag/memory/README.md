@@ -235,6 +235,22 @@ verifications : le module ne contacte aucun depot distant.
 
 ### Concurrence et reprise
 
+- La creation initiale (`stage="START"`) prend un verrou exclusif propre a la
+  combinaison `project_id + task_ref` (`.cp-<sha256>.create.lock`, nom derive
+  de `CP/<tache>`). Le verrou est acquis **avant** la lecture de la chaine, puis
+  conserve pendant la verification et l'ecriture : une seule racine est creee.
+  Apres acquisition, la chaine est relue ; si un START existe deja, la seconde
+  creation est refusee avec `checkpoint.start_conflict`.
+- Le verrou utilise `O_CREAT | O_EXCL | O_NOFOLLOW`, des permissions `0600`, et
+  une attente bornee. Un verrou encore present apres l'attente provoque
+  `checkpoint.start_locked`. Il n'est **jamais** supprime automatiquement :
+  verifier qu'aucun processus ne travaille sur la tache, puis supprimer le
+  fichier a la main. Il est toujours libere dans `finally`, meme en cas
+  d'exception.
+- L'attente bornee est de 5 secondes par defaut (`CREATE_LOCK_WAIT_SECONDS`).
+  Ce verrou ne coordonne que les processus qui partagent le meme
+  `memory_root` : deux worktrees avec des `memory_root` differents ne sont pas
+  coordonnes, et la limite reste explicite.
 - Deux agents qui ecrivent un checkpoint a partir de la meme tete produisent
   soit une chaine lineaire, soit un refus explicite `replacement.conflict`
   pour le second. Aucun checkpoint n'est ecrase.

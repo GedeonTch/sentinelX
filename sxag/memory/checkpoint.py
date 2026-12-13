@@ -28,15 +28,27 @@ Aucune dependance hors bibliotheque standard. Aucun daemon ni minuteur.
 
 from __future__ import annotations
 
+import hashlib
+import os
 import re
+import time
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Sequence
 
-from .handoff import Handoff, list_handoffs, read_handoff, write_handoff
+from .handoff import (
+    DEFAULT_MEMORY_ROOT,
+    Handoff,
+    list_handoffs,
+    read_handoff,
+    write_handoff,
+)
 from .validator import (
     HandoffNotFoundError,
     HandoffValidationError,
+    project_dir,
+    resolve_memory_root,
     validate_commit,
 )
 
@@ -58,12 +70,23 @@ TASK_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,119}$")
 MAX_SUMMARY_LENGTH = 4000
 MAX_LINE_LENGTH = 1000
 
+# Verrou de creation initiale : attente bornee, jamais de suppression
+# automatique d'un verrou dont l'appartenance n'est pas etablie.
+CREATE_LOCK_PREFIX = ".cp-"
+CREATE_LOCK_SUFFIX = ".create.lock"
+CREATE_LOCK_WAIT_SECONDS = 5.0
+CREATE_LOCK_POLL_SECONDS = 0.02
+
+_O_NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
+_O_CLOEXEC = getattr(os, "O_CLOEXEC", 0)
+
 __all__ = [
     "CHECKPOINT_TASK_PREFIX",
     "PRESERVATIONS",
     "STAGES",
     "Checkpoint",
     "checkpoint_task_ref",
+    "create_lock_path",
     "is_checkpoint",
     "latest_checkpoint",
     "list_checkpoints",
@@ -468,6 +491,128 @@ def _check_preservation(
         )
 
 
+# ------------------------------------------------------------------- verrou START
+
+
+def _utc_now() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _project_path(project_id: str, memory_root: Path | str | None) -> Path:
+    """Repertoire projet, avec les memes regles de resolution que l'ecriture."""
+    if memory_root is None:
+        root = resolve_memory_root(DEFAULT_MEMORY_ROOT, create=True)
+        if root.parent != Path(DEFAULT_MEMORY_ROOT).resolve().parent:
+            raise HandoffValidationError(
+                "path.outside_memory_root",
+                "default memory root escapes the memory module directory",
+            )
+    else:
+        root = resolve_memory_root(memory_root)
+    return project_dir(root, project_id, create=True)
+
+
+def _lock_name(task_ref: str) -> str:
+    """Nom deterministe et sur : la tache n'apparait jamais brute dans un nom."""
+    digest = hashlib.sha256(task_ref.encode("utf-8")).hexdigest()[:32]
+    return "%s%s%s" % (CREATE_LOCK_PREFIX, digest, CREATE_LOCK_SUFFIX)
+
+
+def _lock_path_in(project: Path, task_ref: str) -> Path:
+    candidate = project / _lock_name(task_ref)
+    if candidate.is_symlink():
+        raise HandoffValidationError(
+            "path.symlink_refused", "creation lock must not be a symbolic link"
+        )
+    if candidate.resolve(strict=False).parent != project:
+        raise HandoffValidationError(
+            "path.outside_memory_root", "creation lock escapes the project directory"
+        )
+    return candidate
+
+
+def create_lock_path(
+    task: str, *, project_id: str, memory_root: Path | str | None = None
+) -> Path:
+    """Chemin du verrou de creation initiale pour `project_id + task_ref`."""
+    reference = checkpoint_task_ref(task)
+    return _lock_path_in(_project_path(project_id, memory_root), reference)
+
+
+def _acquire_create_lock(
+    project: Path, task_ref: str, *, wait_seconds: float | None = None
+) -> tuple[int, Path]:
+    """Acquiert le verrou exclusif de creation initiale d'une tache.
+
+    Le verrou est un fichier cree en mode exclusif, sans suivre de symlink et
+    avec des permissions 0600. Un verrou existant n'est jamais supprime
+    automatiquement : apres une attente bornee, le refus est explicite.
+    """
+    path = _lock_path_in(project, task_ref)
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | _O_NOFOLLOW | _O_CLOEXEC
+    if wait_seconds is None:
+        wait_seconds = CREATE_LOCK_WAIT_SECONDS
+    deadline = time.monotonic() + wait_seconds
+    while True:
+        try:
+            fd = os.open(str(path), flags, 0o600)
+            break
+        except FileExistsError:
+            if time.monotonic() >= deadline:
+                raise HandoffValidationError(
+                    "checkpoint.start_locked",
+                    "creation lock %r already exists; another START may be running, "
+                    "or the lock is stale. Verify that no process owns it, then "
+                    "remove that file manually" % path.name,
+                ) from None
+            time.sleep(CREATE_LOCK_POLL_SECONDS)
+        except OSError as exc:
+            raise HandoffValidationError(
+                "io.open_failed",
+                "creation lock cannot be created (%s)" % (exc.strerror or "os error"),
+            ) from None
+    try:
+        os.write(
+            fd,
+            ("pid=%d\ntask_ref=%s\ncreated_at_utc=%s\n" % (os.getpid(), task_ref, _utc_now())).encode(
+                "ascii"
+            ),
+        )
+        os.fsync(fd)
+    except OSError as exc:
+        try:
+            os.close(fd)
+        finally:
+            try:
+                os.unlink(str(path))
+            except OSError:
+                pass
+        raise HandoffValidationError(
+            "io.write_failed",
+            "creation lock cannot be written (%s)" % (exc.strerror or "os error"),
+        ) from None
+    return fd, path
+
+
+def _release_create_lock(fd: int, path: Path) -> None:
+    """Libere le verrou que ce processus a cree."""
+    try:
+        os.close(fd)
+    except OSError:
+        pass
+    try:
+        os.unlink(str(path))
+    except FileNotFoundError:
+        return
+    except OSError as exc:
+        raise HandoffValidationError(
+            "io.lock_release_failed",
+            "the checkpoint was written but lock %r cannot be removed (%s); "
+            "remove it manually after verification"
+            % (path.name, exc.strerror or "os error"),
+        ) from None
+
+
 def write_checkpoint(
     *,
     project_id: str,
@@ -530,69 +675,79 @@ def write_checkpoint(
     for risk in risks:
         _single_line(risk, "risk")
 
-    head = latest_checkpoint(
-        task,
-        project_id=project_id,
-        memory_root=memory_root,
-        repo_root=repo_root,
-    )
-    if stage == "START" and head is not None:
-        raise HandoffValidationError(
-            "checkpoint.start_conflict",
-            "a checkpoint chain already exists for this task; "
-            "use stage='STEP' to continue it",
+    lock_fd: int | None = None
+    lock_path: Path | None = None
+    try:
+        if stage == "START":
+            # Le verrou est acquis AVANT la lecture de l'etat de la chaine.
+            project = _project_path(project_id, memory_root)
+            lock_fd, lock_path = _acquire_create_lock(project, reference)
+        head = latest_checkpoint(
+            task,
+            project_id=project_id,
+            memory_root=memory_root,
+            repo_root=repo_root,
         )
-    if stage != "START" and head is None:
-        raise HandoffValidationError(
-            "checkpoint.missing_start",
-            "no checkpoint exists for this task; the first checkpoint must use "
-            "stage='START'",
-        )
-    expected = head.handoff_id if head is not None else None
-    if supersedes is not None and supersedes != expected:
-        raise HandoffValidationError(
-            "checkpoint.invalid_chain",
-            "supersedes must reference the current head of the checkpoint chain",
-        )
-
-    base_commit = validated_commits[-1] if validated_commits else None
-    if base_commit is None:
-        if head is not None:
-            base_commit = head.base_commit
-        else:
+        if stage == "START" and head is not None:
             raise HandoffValidationError(
-                "checkpoint.invalid_field",
-                "a first checkpoint must declare at least one commit",
+                "checkpoint.start_conflict",
+                "a checkpoint chain already exists for this task; "
+                "use stage='STEP' to continue it",
+            )
+        if stage != "START" and head is None:
+            raise HandoffValidationError(
+                "checkpoint.missing_start",
+                "no checkpoint exists for this task; the first checkpoint must use "
+                "stage='START'",
+            )
+        expected = head.handoff_id if head is not None else None
+        if supersedes is not None and supersedes != expected:
+            raise HandoffValidationError(
+                "checkpoint.invalid_chain",
+                "supersedes must reference the current head of the checkpoint chain",
             )
 
-    summary = _render_summary(stage, objective, work_state, validated_commits)
-    work_done = list(progress) + [
-        "%s%s%s%s" % (TEST_PREFIX, command, TEST_SEPARATOR, result)
-        for command, result in tests
-    ]
-    attention = ["%s%s" % (RISK_PREFIX, risk) for risk in risks]
-    attention.append("%s%s" % (LOCAL_PREFIX, local_changes))
-    attention.append("%s%s" % (PRESERVATION_PREFIX, preservation))
+        base_commit = validated_commits[-1] if validated_commits else None
+        if base_commit is None:
+            if head is not None:
+                base_commit = head.base_commit
+            else:
+                raise HandoffValidationError(
+                    "checkpoint.invalid_field",
+                    "a first checkpoint must declare at least one commit",
+                )
 
-    handoff = write_handoff(
-        project_id=project_id,
-        sender=sender,
-        recipient=recipient,
-        session_id=session_id,
-        task_ref=reference,
-        base_commit=base_commit,
-        status_summary=summary,
-        evidence_refs=tuple(proofs),
-        additional_refs=tuple(files),
-        work_done=tuple(work_done),
-        work_remaining=(next_action,),
-        attention_points=tuple(attention),
-        supersedes=expected,
-        state=state,
-        memory_root=memory_root,
-        repo_root=repo_root,
-    )
-    return _parse_checkpoint(handoff)
+        summary = _render_summary(stage, objective, work_state, validated_commits)
+        work_done = list(progress) + [
+            "%s%s%s%s" % (TEST_PREFIX, command, TEST_SEPARATOR, result)
+            for command, result in tests
+        ]
+        attention = ["%s%s" % (RISK_PREFIX, risk) for risk in risks]
+        attention.append("%s%s" % (LOCAL_PREFIX, local_changes))
+        attention.append("%s%s" % (PRESERVATION_PREFIX, preservation))
+
+        handoff = write_handoff(
+            project_id=project_id,
+            sender=sender,
+            recipient=recipient,
+            session_id=session_id,
+            task_ref=reference,
+            base_commit=base_commit,
+            status_summary=summary,
+            evidence_refs=tuple(proofs),
+            additional_refs=tuple(files),
+            work_done=tuple(work_done),
+            work_remaining=(next_action,),
+            attention_points=tuple(attention),
+            supersedes=expected,
+            state=state,
+            memory_root=memory_root,
+            repo_root=repo_root,
+        )
+        return _parse_checkpoint(handoff)
+    finally:
+        if lock_fd is not None and lock_path is not None:
+            _release_create_lock(lock_fd, lock_path)
 
 
 def write_handover(
