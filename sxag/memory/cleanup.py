@@ -13,12 +13,31 @@ while cleanup is running could produce an inconsistent state.  Run this tool
 only when agents are quiescent.  The lock detection below is a best-effort
 guard, not a hard guarantee.
 
-RESUMABILITY
-------------
-Deletion proceeds from HEAD toward ROOT (most recent file first).  If the
-process is interrupted mid-chain, the surviving files still form a valid chain
-starting from the new head.  On the next run, cleanup re-evaluates that
-remaining chain and continues the deletion if it is still eligible.
+RESUMABILITY (SM-MVP-03 R1)
+---------------------------
+Before deleting any file in a chain, cleanup writes a durable transaction
+journal to::
+
+    sxag/memory/handoffs/<project_id>/.cleanup/transactions/<uuid>.json
+
+The journal records every file in the chain (HEAD first, ROOT last), its
+SHA-256 at decision time, and a ``deleted`` flag per entry.  After each
+successful deletion the journal entry is updated (``deleted: true``), and
+after the entire chain is gone the journal file itself is removed.
+
+If the process is interrupted at any point, the journal persists on disk.
+On the next ``--apply`` run, cleanup finds the incomplete journal, verifies
+each surviving file against its recorded SHA-256, confirms that only the
+HEAD-side suffix has already been deleted (no gaps), and resumes deletion
+from the first surviving entry.
+
+A chain protected by a journal is never re-evaluated by the normal
+eligibility path: the journal's decision supersedes the current-state check.
+
+PATH CONSTRUCTION
+-----------------
+All file paths are constructed from ``memory_root`` + ``project_id`` +
+``handoff_id``.  Arbitrary paths from journal content are never used.
 
 GIT NOTE
 --------
@@ -29,8 +48,12 @@ history; no git operation is performed.
 from __future__ import annotations
 
 import argparse
+import hashlib
+import json
 import os
 import sys
+import tempfile
+import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -54,6 +77,7 @@ except ImportError:  # pragma: no cover — should never happen in normal use
 
 __all__ = [
     "ChainReport",
+    "CleanupJournalError",
     "CleanupReport",
     "run_cleanup",
 ]
@@ -66,6 +90,15 @@ ACTION_SKIPPED_LOCKED = "skipped_locked"
 ACTION_SKIPPED_INVALID = "skipped_invalid"
 ACTION_ERROR = "error"
 ACTION_DRY_RUN_ELIGIBLE = "dry_run_eligible"
+
+# Journal
+JOURNAL_VERSION = "cleanup-journal-v1"
+CLEANUP_SUBDIR = ".cleanup"
+TRANSACTIONS_SUBDIR = "transactions"
+
+
+class CleanupJournalError(Exception):
+    """Raised when a transaction journal is invalid, corrupt, or cannot be used safely."""
 
 
 @dataclass
@@ -173,6 +206,476 @@ def _build_ordered_chain(files_by_id: dict[str, Path], handoffs_by_id: dict) -> 
 
 
 # ---------------------------------------------------------------------------
+# SHA-256 helpers
+# ---------------------------------------------------------------------------
+
+
+def _sha256_file(path: Path) -> str:
+    """Return lowercase hex SHA-256 of the file at path."""
+    h = hashlib.sha256()
+    with open(str(path), "rb") as f:
+        for chunk in iter(lambda: f.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+# ---------------------------------------------------------------------------
+# Journal helpers
+# ---------------------------------------------------------------------------
+
+
+def _journal_dir(project_path: Path) -> Path:
+    return project_path / CLEANUP_SUBDIR / TRANSACTIONS_SUBDIR
+
+
+def _write_journal_atomic(path: Path, data: dict) -> None:
+    """Write *data* to *path* atomically: temp file → fsync → rename → fsync dir."""
+    dir_ = path.parent
+    dir_.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=str(dir_), suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w") as f:
+            json.dump(data, f, indent=2)
+            f.flush()
+            os.fsync(f.fileno())
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+    os.rename(tmp, str(path))
+    # fsync the directory so the rename is durable
+    dfd = os.open(str(dir_), os.O_RDONLY)
+    try:
+        os.fsync(dfd)
+    finally:
+        os.close(dfd)
+
+
+def _build_journal_with_supersedes(
+    *,
+    project_id: str,
+    task_ref: str,
+    retention_days: int,
+    cutoff: datetime,
+    head_state_str: str,
+    head_created_at_str: str,
+    ordered_ids: list[str],  # ROOT … HEAD
+    chain_paths: dict[str, Path],
+    handoffs_by_id: dict,
+    memory_root: Path,
+) -> dict:
+    """Build the journal dict with correct supersedes per entry."""
+    deletion_order = list(reversed(ordered_ids))  # HEAD → ROOT
+    chain_entries = []
+    for hid in deletion_order:
+        p = chain_paths[hid]
+        h = handoffs_by_id[hid]
+        chain_entries.append(
+            {
+                "handoff_id": hid,
+                "file_path": str(p.relative_to(memory_root)),
+                "sha256": _sha256_file(p),
+                "supersedes": h.supersedes,  # type: ignore[union-attr]
+                "deleted": False,
+            }
+        )
+
+    now_utc = _utcnow().strftime("%Y-%m-%dT%H:%M:%SZ")
+    cutoff_str = cutoff.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    return {
+        "version": JOURNAL_VERSION,
+        "transaction_id": str(uuid.uuid4()),
+        "project_id": project_id,
+        "task_ref": task_ref,
+        "created_at_utc": now_utc,
+        "retention_days": retention_days,
+        "cutoff_utc": cutoff_str,
+        "head_state_at_decision": head_state_str,
+        "head_stage_at_decision": "",
+        "head_created_at_utc": head_created_at_str,
+        "chain": chain_entries,
+    }
+
+
+def _update_journal_entry_deleted(journal_path: Path, journal_data: dict, handoff_id: str) -> None:
+    """Mark the given handoff_id as deleted=True in the journal and fsync."""
+    for entry in journal_data["chain"]:
+        if entry["handoff_id"] == handoff_id:
+            entry["deleted"] = True
+            break
+    _write_journal_atomic(journal_path, journal_data)
+
+
+def _remove_journal(journal_path: Path) -> None:
+    """Remove the journal file after successful chain deletion."""
+    try:
+        os.unlink(str(journal_path))
+    except FileNotFoundError:
+        pass
+
+
+# ---------------------------------------------------------------------------
+# Resumption
+# ---------------------------------------------------------------------------
+
+_REQUIRED_JOURNAL_FIELDS = {
+    "version", "transaction_id", "project_id", "task_ref",
+    "created_at_utc", "retention_days", "cutoff_utc",
+    "head_state_at_decision", "head_stage_at_decision", "head_created_at_utc",
+    "chain",
+}
+
+_REQUIRED_CHAIN_ENTRY_FIELDS = {"handoff_id", "file_path", "sha256", "supersedes", "deleted"}
+
+
+def _validate_journal_format(data: dict) -> None:
+    """Raise CleanupJournalError if any required field is missing or has wrong type."""
+    missing = _REQUIRED_JOURNAL_FIELDS - set(data.keys())
+    if missing:
+        raise CleanupJournalError("journal missing fields: %s" % sorted(missing))
+    if data.get("version") != JOURNAL_VERSION:
+        raise CleanupJournalError("unknown journal version: %r" % data.get("version"))
+    if not isinstance(data.get("transaction_id"), str) or not data["transaction_id"]:
+        raise CleanupJournalError("journal transaction_id invalid")
+    if not isinstance(data.get("project_id"), str) or not data["project_id"]:
+        raise CleanupJournalError("journal project_id invalid")
+    if not isinstance(data.get("task_ref"), str) or not data["task_ref"]:
+        raise CleanupJournalError("journal task_ref invalid")
+    if not isinstance(data.get("chain"), list) or not data["chain"]:
+        raise CleanupJournalError("journal chain must be a non-empty list")
+    for i, entry in enumerate(data["chain"]):
+        missing_e = _REQUIRED_CHAIN_ENTRY_FIELDS - set(entry.keys())
+        if missing_e:
+            raise CleanupJournalError("chain entry %d missing fields: %s" % (i, sorted(missing_e)))
+        if not isinstance(entry.get("handoff_id"), str) or not entry["handoff_id"]:
+            raise CleanupJournalError("chain entry %d: handoff_id invalid" % i)
+        if not isinstance(entry.get("sha256"), str) or len(entry["sha256"]) != 64:
+            raise CleanupJournalError("chain entry %d: sha256 invalid" % i)
+        if not isinstance(entry.get("deleted"), bool):
+            raise CleanupJournalError("chain entry %d: deleted must be bool" % i)
+
+
+def _load_journal(journal_path: Path) -> dict:
+    """Load and parse a journal file. Raises CleanupJournalError on any problem."""
+    try:
+        with open(str(journal_path), "r", encoding="utf-8") as f:
+            data = json.load(f)
+    except FileNotFoundError:
+        raise CleanupJournalError("journal file not found: %s" % journal_path)
+    except (json.JSONDecodeError, UnicodeDecodeError, ValueError) as exc:
+        raise CleanupJournalError("journal file unreadable: %s" % exc)
+    if not isinstance(data, dict):
+        raise CleanupJournalError("journal root is not an object")
+    return data
+
+
+def _scan_pending_transactions(project_path: Path, project_id: str) -> list[tuple[Path, dict]]:
+    """Return (path, data) pairs for all valid-format journal files in this project.
+
+    Invalid files are skipped (reported separately by the caller).
+    """
+    tx_dir = _journal_dir(project_path)
+    if not tx_dir.exists():
+        return []
+    result = []
+    try:
+        names = sorted(os.listdir(str(tx_dir)))
+    except OSError:
+        return []
+    for name in names:
+        if not name.endswith(".json"):
+            continue
+        p = tx_dir / name
+        if p.is_symlink():
+            continue
+        try:
+            data = _load_journal(p)
+            _validate_journal_format(data)
+        except CleanupJournalError:
+            # Will be reported by caller as an error; skip for now
+            result.append((p, {}))
+            continue
+        result.append((p, data))
+    return result
+
+
+def _validate_and_resume_transaction(
+    *,
+    journal_path: Path,
+    journal_data: dict,
+    project_id: str,
+    project_path: Path,
+    memory_root: Path,
+    repo_root: Path,
+    verbose: bool,
+) -> ChainReport:
+    """Validate a pending journal and resume deletion if safe.
+
+    Returns a ChainReport describing what happened (ACTION_DELETED, ACTION_ERROR,
+    ACTION_SKIPPED_LOCKED, etc.).
+    """
+    task_ref = journal_data.get("task_ref", "<unknown>")
+
+    # --- Basic format validation ---
+    try:
+        _validate_journal_format(journal_data)
+    except CleanupJournalError as exc:
+        return ChainReport(
+            task_ref=task_ref,
+            files=[],
+            head_created_at="",
+            head_state="",
+            action=ACTION_ERROR,
+            error="journal format invalid: %s" % exc,
+        )
+
+    # --- project_id check ---
+    if journal_data["project_id"] != project_id:
+        return ChainReport(
+            task_ref=task_ref,
+            files=[],
+            head_created_at=journal_data.get("head_created_at_utc", ""),
+            head_state=journal_data.get("head_state_at_decision", ""),
+            action=ACTION_ERROR,
+            error="journal project_id mismatch: expected %r, got %r" % (
+                project_id, journal_data["project_id"]
+            ),
+        )
+
+    chain = journal_data["chain"]  # HEAD first, ROOT last
+
+    # --- Reconstruct file paths from memory_root + project_id + handoff_id ---
+    # NEVER use arbitrary file_path from journal content.
+    constructed_paths: dict[str, Path] = {}
+    for entry in chain:
+        hid = entry["handoff_id"]
+        constructed_paths[hid] = memory_root / project_id / ("%s.md" % hid)
+
+    # --- Determine which files exist and which are already deleted ---
+    existing_ids = [e["handoff_id"] for e in chain if not e["deleted"] and constructed_paths[e["handoff_id"]].exists()]
+    missing_ids = [e["handoff_id"] for e in chain if not e["deleted"] and not constructed_paths[e["handoff_id"]].exists()]
+    already_deleted_ids = [e["handoff_id"] for e in chain if e["deleted"]]
+
+    # --- Check for gaps: only the HEAD-side prefix may be deleted ---
+    # chain is HEAD first, ROOT last.  Valid deletion sequence starts from HEAD.
+    # So deleted entries must form a contiguous prefix of the chain list.
+    chain_ids_in_order = [e["handoff_id"] for e in chain]
+
+    # Verify: for each index i, if chain[i] is marked deleted, all chain[j] for j < i
+    # must also be marked deleted (prefix property).
+    # Actually the reverse: deleted entries are the ones that have already been removed.
+    # HEAD is first. So deleted = True means already processed.
+    # We also need to check: entries marked deleted=False but file missing = gap (bad).
+    for i, entry in enumerate(chain):
+        hid = entry["handoff_id"]
+        file_exists = constructed_paths[hid].exists()
+        if entry["deleted"] and file_exists:
+            # Journal says deleted but file still exists — journal is inconsistent
+            return ChainReport(
+                task_ref=task_ref,
+                files=[constructed_paths[hid] for hid in chain_ids_in_order],
+                head_created_at=journal_data.get("head_created_at_utc", ""),
+                head_state=journal_data.get("head_state_at_decision", ""),
+                action=ACTION_ERROR,
+                error="journal inconsistency: entry %s marked deleted but file still exists" % hid,
+            )
+        if not entry["deleted"] and not file_exists:
+            # File is gone but journal doesn't know about it.
+            # This means we deleted without updating the journal, or someone else removed it.
+            # This is a gap — reject.
+            # Unless all entries *before* this one (HEAD-side) are marked deleted.
+            # Check if everything before this index in the chain is already deleted.
+            all_before_deleted = all(chain[j]["deleted"] for j in range(i))
+            if not all_before_deleted:
+                return ChainReport(
+                    task_ref=task_ref,
+                    files=[constructed_paths[hid] for hid in chain_ids_in_order],
+                    head_created_at=journal_data.get("head_created_at_utc", ""),
+                    head_state=journal_data.get("head_state_at_decision", ""),
+                    action=ACTION_ERROR,
+                    error="journal gap: entry %s not marked deleted but file is missing, "
+                          "and preceding entries are not all marked deleted" % hid,
+                )
+            # This is a file that was deleted without journal update — treat as already done.
+            # We will update the journal below.
+
+    # --- Check for unexpected new entries under same task_ref ---
+    # Scan the project directory for handoff files not in the journal's chain.
+    all_chain_ids = set(chain_ids_in_order)
+    try:
+        for name in sorted(os.listdir(str(project_path))):
+            if not _is_handoff_file(name):
+                continue
+            p = project_path / name
+            if p.is_symlink():
+                continue
+            hid = p.stem
+            if hid not in all_chain_ids:
+                # This file is not in our journal.  Check if it belongs to same task_ref.
+                try:
+                    h = read_handoff(hid, project_id=project_id, memory_root=memory_root, repo_root=repo_root)
+                    if h.task_ref == task_ref:
+                        # New entry for same task_ref — conflict, abort
+                        return ChainReport(
+                            task_ref=task_ref,
+                            files=[constructed_paths[hid2] for hid2 in chain_ids_in_order],
+                            head_created_at=journal_data.get("head_created_at_utc", ""),
+                            head_state=journal_data.get("head_state_at_decision", ""),
+                            action=ACTION_ERROR,
+                            error="journal conflict: unexpected new entry %s for task_ref %r "
+                                  "— aborting transaction" % (hid, task_ref),
+                        )
+                except (HandoffValidationError, HandoffNotFoundError):
+                    pass  # unreadable file — ignore
+    except OSError as exc:
+        return ChainReport(
+            task_ref=task_ref,
+            files=[],
+            head_created_at=journal_data.get("head_created_at_utc", ""),
+            head_state=journal_data.get("head_state_at_decision", ""),
+            action=ACTION_ERROR,
+            error="cannot list project directory during resume: %s" % exc,
+        )
+
+    # --- Verify SHA-256 of all surviving files ---
+    for entry in chain:
+        hid = entry["handoff_id"]
+        p = constructed_paths[hid]
+        if entry["deleted"] or not p.exists():
+            continue  # skip already-deleted and confirmed-missing entries
+        try:
+            actual_sha = _sha256_file(p)
+        except OSError as exc:
+            return ChainReport(
+                task_ref=task_ref,
+                files=[constructed_paths[hid2] for hid2 in chain_ids_in_order],
+                head_created_at=journal_data.get("head_created_at_utc", ""),
+                head_state=journal_data.get("head_state_at_decision", ""),
+                action=ACTION_ERROR,
+                error="cannot read file %s.md for hash check: %s" % (hid, exc),
+            )
+        if actual_sha != entry["sha256"]:
+            return ChainReport(
+                task_ref=task_ref,
+                files=[constructed_paths[hid2] for hid2 in chain_ids_in_order],
+                head_created_at=journal_data.get("head_created_at_utc", ""),
+                head_state=journal_data.get("head_state_at_decision", ""),
+                action=ACTION_ERROR,
+                error="SHA-256 mismatch for %s.md: journal has %s, file has %s" % (
+                    hid, entry["sha256"], actual_sha
+                ),
+            )
+
+    # --- Check locks before resuming ---
+    if _has_active_locks(project_path):
+        return ChainReport(
+            task_ref=task_ref,
+            files=[constructed_paths[hid] for hid in chain_ids_in_order],
+            head_created_at=journal_data.get("head_created_at_utc", ""),
+            head_state=journal_data.get("head_state_at_decision", ""),
+            action=ACTION_SKIPPED_LOCKED,
+        )
+
+    # --- Check if already fully deleted (journal not yet removed) ---
+    all_gone = all(
+        e["deleted"] or not constructed_paths[e["handoff_id"]].exists()
+        for e in chain
+    )
+    if all_gone:
+        # Everything deleted; just clean up the journal
+        _remove_journal(journal_path)
+        return ChainReport(
+            task_ref=task_ref,
+            files=[constructed_paths[hid] for hid in chain_ids_in_order],
+            head_created_at=journal_data.get("head_created_at_utc", ""),
+            head_state=journal_data.get("head_state_at_decision", ""),
+            action=ACTION_DELETED,
+        )
+
+    # --- First, update journal entries for files that are gone but not marked deleted ---
+    # (Handles the case where deletion happened without journal update.)
+    needs_journal_update = False
+    for entry in chain:
+        hid = entry["handoff_id"]
+        if not entry["deleted"] and not constructed_paths[hid].exists():
+            entry["deleted"] = True
+            needs_journal_update = True
+    if needs_journal_update:
+        _write_journal_atomic(journal_path, journal_data)
+
+    # --- Resume deletion ---
+    deleted_files: list[Path] = []
+    error_msg: Optional[str] = None
+
+    for entry in chain:
+        hid = entry["handoff_id"]
+        if entry["deleted"]:
+            deleted_files.append(constructed_paths[hid])
+            continue
+
+        p = constructed_paths[hid]
+        if not p.exists():
+            # Already gone (handled above) — mark and continue
+            entry["deleted"] = True
+            deleted_files.append(p)
+            continue
+
+        if p.is_symlink():
+            error_msg = "symlink encountered during resume deletion: %s" % p.name
+            break
+
+        # Confinement check
+        try:
+            p.resolve().relative_to(memory_root.resolve())
+        except ValueError:
+            error_msg = "file escapes memory_root during resume: %s" % p
+            break
+
+        # Re-check locks before each deletion
+        if _has_active_locks(project_path):
+            # Suspend project — keep journal
+            return ChainReport(
+                task_ref=task_ref,
+                files=[constructed_paths[hid2] for hid2 in chain_ids_in_order],
+                head_created_at=journal_data.get("head_created_at_utc", ""),
+                head_state=journal_data.get("head_state_at_decision", ""),
+                action=ACTION_SKIPPED_LOCKED,
+            )
+
+        try:
+            os.unlink(str(p))
+            deleted_files.append(p)
+            # Update journal entry immediately
+            _update_journal_entry_deleted(journal_path, journal_data, hid)
+        except OSError as exc:
+            error_msg = "deletion failed for %s.md: %s" % (hid, exc)
+            break
+
+    if error_msg is not None:
+        return ChainReport(
+            task_ref=task_ref,
+            files=[constructed_paths[hid] for hid in chain_ids_in_order],
+            head_created_at=journal_data.get("head_created_at_utc", ""),
+            head_state=journal_data.get("head_state_at_decision", ""),
+            action=ACTION_ERROR,
+            error=error_msg,
+        )
+
+    # All deleted — remove journal
+    _remove_journal(journal_path)
+    return ChainReport(
+        task_ref=task_ref,
+        files=[constructed_paths[hid] for hid in chain_ids_in_order],
+        head_created_at=journal_data.get("head_created_at_utc", ""),
+        head_state=journal_data.get("head_state_at_decision", ""),
+        action=ACTION_DELETED,
+    )
+
+
+# ---------------------------------------------------------------------------
 # Core logic
 # ---------------------------------------------------------------------------
 
@@ -190,13 +693,77 @@ def _process_project(
 ) -> list[ChainReport]:
     """Process all chains in one project directory.
 
-    Returns one ChainReport per distinct task_ref found.
+    Returns one ChainReport per distinct task_ref found (plus one per resumed
+    transaction in --apply mode).
     """
-    # Check for active locks before doing anything.
+    reports: list[ChainReport] = []
+
+    # --- Step 1 (apply only): resume pending transactions first ---
+    if not dry_run:
+        pending = _scan_pending_transactions(project_path, project_id)
+        # Build a set of task_refs that are being resumed, so we skip them in the
+        # normal eligibility path below.
+        resumed_task_refs: set[str] = set()
+
+        for jp, jdata in pending:
+            if not jdata:
+                # Empty dict = journal file failed format validation
+                reports.append(
+                    ChainReport(
+                        task_ref="<journal:%s>" % jp.name,
+                        files=[],
+                        head_created_at="",
+                        head_state="",
+                        action=ACTION_ERROR,
+                        error="journal file unreadable or invalid format: %s" % jp.name,
+                    )
+                )
+                continue
+
+            report = _validate_and_resume_transaction(
+                journal_path=jp,
+                journal_data=jdata,
+                project_id=project_id,
+                project_path=project_path,
+                memory_root=memory_root,
+                repo_root=repo_root,
+                verbose=verbose,
+            )
+            reports.append(report)
+            # Only exclude from normal path if the resume succeeded or is locked/open.
+            # On error, we still want to avoid double-processing, so exclude always
+            # when task_ref is known.
+            task_ref = jdata.get("task_ref", "")
+            if task_ref:
+                resumed_task_refs.add(task_ref)
+    else:
+        resumed_task_refs = set()
+
+    # --- Dry-run: also report pending transactions ---
+    if dry_run:
+        pending = _scan_pending_transactions(project_path, project_id)
+        for jp, jdata in pending:
+            if not jdata:
+                continue
+            task_ref = jdata.get("task_ref", "<unknown>")
+            if task_ref not in resumed_task_refs:
+                reports.append(
+                    ChainReport(
+                        task_ref=task_ref,
+                        files=[],
+                        head_created_at=jdata.get("head_created_at_utc", ""),
+                        head_state=jdata.get("head_state_at_decision", ""),
+                        action=ACTION_DRY_RUN_ELIGIBLE,
+                        error="pending transaction (would be resumed with --apply): %s" % jp.name,
+                    )
+                )
+                resumed_task_refs.add(task_ref)
+
+    # --- Check for active locks before the normal path ---
     if _has_active_locks(project_path):
-        # We cannot determine which chain is locked, so report one entry
-        # for the whole project.
-        return [
+        # Only add a locked report if there are chains not already handled by resume
+        # (we still need to report the lock for non-resumed chains).
+        reports.append(
             ChainReport(
                 task_ref="<project:%s>" % project_id,
                 files=[],
@@ -204,7 +771,8 @@ def _process_project(
                 head_state="",
                 action=ACTION_SKIPPED_LOCKED,
             )
-        ]
+        )
+        return reports
 
     # Collect all valid handoff files in this project (symlinks refused).
     files_in_dir: list[Path] = []
@@ -217,7 +785,7 @@ def _process_project(
                 continue  # never follow symlinks; silently skip
             files_in_dir.append(path)
     except OSError as exc:
-        return [
+        reports.append(
             ChainReport(
                 task_ref="<project:%s>" % project_id,
                 files=[],
@@ -226,7 +794,8 @@ def _process_project(
                 action=ACTION_ERROR,
                 error="cannot list project directory: %s" % exc,
             )
-        ]
+        )
+        return reports
 
     # Load all handoffs via the validated API (hash check included).
     all_handoffs: dict[str, object] = {}
@@ -247,9 +816,11 @@ def _process_project(
         tr = h.task_ref  # type: ignore[union-attr]
         by_task.setdefault(tr, {})[hid] = h
 
-    reports: list[ChainReport] = []
-
     for task_ref, handoffs_by_id in by_task.items():
+        # Skip task_refs already handled by resume
+        if task_ref in resumed_task_refs:
+            continue
+
         chain_paths = {hid: all_paths[hid] for hid in handoffs_by_id}
 
         # Validate chain linearity.
@@ -271,13 +842,8 @@ def _process_project(
         head = handoffs_by_id[head_id]
         head_path = chain_paths[head_id]
 
-        # Head must have no successor (i.e. superseded_by is None).
-        # (The _with_replacements() logic in list_handoffs already computes
-        # superseded_by, but read_handoff also reflects it.)
         head_superseded_by = head.superseded_by  # type: ignore[union-attr]
         if head_superseded_by is not None:
-            # This chain head was superseded — it is not a true chain head here.
-            # This can happen if our grouping is off; skip to be safe.
             reports.append(
                 ChainReport(
                     task_ref=task_ref,
@@ -295,7 +861,6 @@ def _process_project(
 
         # Determine eligibility based on chain type.
         if task_ref.startswith(CHECKPOINT_TASK_PREFIX):
-            # Checkpoint chain: use read_checkpoint to get the stage.
             try:
                 cp = read_checkpoint(head_id, project_id=project_id, memory_root=memory_root, repo_root=repo_root)
                 is_eligible_state = cp.stage == "END"
@@ -313,7 +878,6 @@ def _process_project(
                 )
                 continue
         else:
-            # Ordinary handoff chain: check state == "CLOSED".
             is_eligible_state = head_state == "CLOSED"
 
         if not is_eligible_state:
@@ -357,7 +921,6 @@ def _process_project(
 
         # Chain is eligible for deletion.
         # Order: HEAD first, then toward ROOT (resumability guarantee).
-        # If interrupted, the remaining suffix still forms a valid chain.
         deletion_order = list(reversed(ordered))  # HEAD → ROOT
 
         if dry_run:
@@ -372,49 +935,103 @@ def _process_project(
             )
             continue
 
-        # Real deletion: head → root.
+        # --- Write journal before any deletion ---
+        journal_data = _build_journal_with_supersedes(
+            project_id=project_id,
+            task_ref=task_ref,
+            retention_days=retention_days,
+            cutoff=cutoff,
+            head_state_str=head_state,
+            head_created_at_str=head_created_at_str,
+            ordered_ids=ordered,
+            chain_paths=chain_paths,
+            handoffs_by_id=handoffs_by_id,
+            memory_root=memory_root,
+        )
+        journal_path = _journal_dir(project_path) / ("%s.json" % journal_data["transaction_id"])
+        try:
+            _write_journal_atomic(journal_path, journal_data)
+        except OSError as exc:
+            reports.append(
+                ChainReport(
+                    task_ref=task_ref,
+                    files=[chain_paths[hid] for hid in ordered],
+                    head_created_at=head_created_at_str,
+                    head_state=head_state,
+                    action=ACTION_ERROR,
+                    error="cannot write transaction journal: %s" % exc,
+                )
+            )
+            continue
+
+        # Real deletion: head → root, updating journal after each file.
         deleted_files: list[Path] = []
         error_msg: Optional[str] = None
+
         for hid in deletion_order:
             p = chain_paths[hid]
             if p.is_symlink():
-                # Refuse symlinks even at deletion time.
                 error_msg = "symlink encountered during deletion: %s" % p.name
                 break
-            # Confirm file is still inside memory_root (confinement check).
+            # Confinement check.
             try:
                 p.resolve().relative_to(memory_root.resolve())
             except ValueError:
                 error_msg = "file escapes memory_root: %s" % p
                 break
+            # Re-check locks before each deletion.
+            if _has_active_locks(project_path):
+                # Suspend: keep journal, stop processing this chain.
+                reports.append(
+                    ChainReport(
+                        task_ref=task_ref,
+                        files=deleted_files + [chain_paths[hid2]
+                                               for hid2 in deletion_order
+                                               if chain_paths[hid2] not in deleted_files],
+                        head_created_at=head_created_at_str,
+                        head_state=head_state,
+                        action=ACTION_SKIPPED_LOCKED,
+                    )
+                )
+                break  # leave journal on disk; next run will resume
             try:
                 os.unlink(str(p))
                 deleted_files.append(p)
+                _update_journal_entry_deleted(journal_path, journal_data, hid)
             except OSError as exc:
                 error_msg = "deletion failed for %s: %s" % (p.name, exc)
                 break
+        else:
+            # Loop completed without break — all files deleted (or lock triggered above)
+            # Remove journal only on clean completion (error_msg is None and no break).
+            if error_msg is None:
+                _remove_journal(journal_path)
+                reports.append(
+                    ChainReport(
+                        task_ref=task_ref,
+                        files=deleted_files,
+                        head_created_at=head_created_at_str,
+                        head_state=head_state,
+                        action=ACTION_DELETED,
+                    )
+                )
+            continue
 
+        # We got here because of a `break` in the loop.
         if error_msg is not None:
             reports.append(
                 ChainReport(
                     task_ref=task_ref,
-                    files=deleted_files + [chain_paths[hid] for hid in deletion_order if chain_paths[hid] not in deleted_files],
+                    files=deleted_files + [chain_paths[hid2]
+                                           for hid2 in deletion_order
+                                           if chain_paths[hid2] not in deleted_files],
                     head_created_at=head_created_at_str,
                     head_state=head_state,
                     action=ACTION_ERROR,
                     error=error_msg,
                 )
             )
-        else:
-            reports.append(
-                ChainReport(
-                    task_ref=task_ref,
-                    files=deleted_files,
-                    head_created_at=head_created_at_str,
-                    head_state=head_state,
-                    action=ACTION_DELETED,
-                )
-            )
+        # If the break was due to lock, the report was already appended inside the loop.
 
     return reports
 
@@ -468,6 +1085,10 @@ def run_cleanup(
 
     Full concurrent safety is NOT guaranteed.  Run only when agents are
     quiescent.
+
+    Resumability (SM-MVP-03 R1): a durable transaction journal is written
+    before any deletion.  Interrupted runs resume automatically on the next
+    ``--apply`` invocation.
     """
     if retention_days < 0:
         raise ValueError("retention_days must be >= 0, got %d" % retention_days)
@@ -495,7 +1116,6 @@ def run_cleanup(
         candidate = resolved_root / project_id
         if candidate.exists() and not candidate.is_symlink():
             project_dirs.append((project_id, candidate))
-        # If the project does not exist, we return an empty report.
     else:
         project_dirs = []
         try:
