@@ -49,6 +49,25 @@ RUN_ID = "3d1d6418-ab5f-47ac-be52-4242ceabe4be"
 ACCOUNT = "c06-3d1d6418ab5f"
 NONCE = "a" * 64
 
+from sxag.harness.c06_linux import verify as verify_module
+
+_REAL_LOCK_PROBE = verify_module.probe_lock_held
+
+
+@pytest.fixture(autouse=True)
+def _judge_lock_probe_held(monkeypatch):
+    """Simule le verrou encore tenu par le lanceur au moment du jugement.
+
+    La sonde réelle (fichier root:root 0600 sous /run/lock) est testée
+    séparément ; cette fixture évite que tous les tests du juge dépendent des
+    permissions réelles de la machine.
+    """
+    def fake_probe(path=constants.LOCK_PATH):
+        return {"path": str(path), "held": True,
+                "checked_at": "2026-12-13T00:00:07+00:00",
+                "detail": "verrou détenu (fixture de test)"}
+    monkeypatch.setattr(verify_module, "probe_lock_held", fake_probe)
+
 
 # ---------------------------------------------------------------------------
 # Builders
@@ -247,7 +266,10 @@ def make_obs(run_id: str = RUN_ID) -> dict:
                               "detail": "refusé", "at": "2026-12-13T00:00:02+00:00"},
             "after_run": {"exists": True, "uid": 0, "gid": 0, "mode": "0o600",
                           "is_file": True, "is_symlink": False},
-            "released_at": "2026-12-13T00:00:10+00:00",
+            # le juge s'exécute verrou encore tenu : pas de released_at dans le
+            # bundle (la libération réelle est journalisée après scellement).
+            "held_at_judgment": True,
+            "held_at": "2026-12-13T00:00:07+00:00",
         },
         "sudoers": {
             "fragment_path": "/etc/sudoers.d/sxag-c06",
@@ -297,6 +319,9 @@ def make_obs(run_id: str = RUN_ID) -> dict:
             "procs_end": [],
             "cgls_start": "ControlGroup (sysfs):",
             "cgls_during": "ControlGroup (sysfs): python",
+            "cgls_during_at": "2026-12-13T00:00:03+00:00",
+            "cgls_during_trigger": "process-observed",
+            "cgls_during_procs": [4242],
             "cgls_end": "ControlGroup (sysfs):",
         },
         "uid_scans": [
@@ -1867,6 +1892,288 @@ def test_verify_run_i05_fail_on_nopasswd(tmp_path):
     i05 = [row for row in proof_doc["isolation"] if row["id"] == "I05"][0]
     assert i05["status"] == "FAIL"
     assert "NOPASSWD" in i05["detail"]
+
+
+# ---------------------------------------------------------------------------
+# I06 — cycle de vie réel du verrou (tenu au jugement, libéré après scellement)
+# ---------------------------------------------------------------------------
+
+def test_probe_lock_held_detects_held_then_free(tmp_path, monkeypatch):
+    # La sonde indépendante du juge : un flock concurrent est refusé tant que le
+    # lanceur tient le verrou, puis le verrou est réellement libre après close.
+    from sxag.harness.c06_linux import verify
+
+    monkeypatch.setattr(verify, "probe_lock_held", _REAL_LOCK_PROBE)
+    lock = tmp_path / "sxag-c06-run.lock"
+    fd = os.open(lock, os.O_CREAT | os.O_RDWR, 0o600)
+    os.fchmod(fd, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        held = verify.probe_lock_held(str(lock))
+        assert held["held"] is True
+        assert "EWOULDBLOCK" in held["detail"]
+    finally:
+        os.close(fd)
+    free = verify.probe_lock_held(str(lock))
+    assert free["held"] is False
+
+
+def test_probe_lock_held_fail_closed_on_missing_or_symlink(tmp_path, monkeypatch):
+    from sxag.harness.c06_linux import verify
+
+    monkeypatch.setattr(verify, "probe_lock_held", _REAL_LOCK_PROBE)
+    assert verify.probe_lock_held(str(tmp_path / "absent.lock"))["held"] is None
+    target = tmp_path / "target.lock"
+    target.write_bytes(b"")
+    os.chmod(target, 0o600)
+    link = tmp_path / "link.lock"
+    link.symlink_to(target)
+    assert verify.probe_lock_held(str(link))["held"] is None
+
+
+def _i06_probe(held=True, detail="sonde"):
+    return {"path": constants.LOCK_PATH, "held": held, "detail": detail,
+            "checked_at": "2026-12-13T00:00:07+00:00"}
+
+
+def test_check_i06_passes_with_held_probe():
+    from sxag.harness.c06_linux import verify
+
+    row = verify.check_i06_lock_maintenance(make_obs(), _i06_probe(True))
+    assert row["status"] == "PASS"
+    assert "sonde flock indépendante" in row["detail"]
+
+
+@pytest.mark.parametrize("mutation,expected", [
+    (lambda o: o["lock"].pop("held_at_judgment"), "maintien du verrou au jugement"),
+    (lambda o: o["lock"].__setitem__("released_at", "2026-12-13T00:00:08+00:00"),
+     "libération du verrou consignée avant la fin du jugement"),
+    (lambda o: o["lock"].pop("after_run"), "verrou absent après le run"),
+    (lambda o: o["lock"].__setitem__("probe_mid_run", {"ran": True, "refused": False,
+                                                       "exit_code": 0}),
+     "second lancement non refusé"),
+])
+def test_check_i06_rejects_incomplete_or_future_state(mutation, expected):
+    from sxag.harness.c06_linux import verify
+
+    obs = make_obs()
+    mutation(obs)
+    row = verify.check_i06_lock_maintenance(obs, _i06_probe(True))
+    assert row["status"] == "FAIL"
+    assert expected in row["detail"]
+
+
+@pytest.mark.parametrize("probe", [
+    None,
+    {"held": False, "detail": "flock acquis : verrou non détenu"},
+    {"held": None, "detail": "ouverture impossible"},
+])
+def test_check_i06_rejects_absent_or_free_lock_probe(probe):
+    from sxag.harness.c06_linux import verify
+
+    row = verify.check_i06_lock_maintenance(make_obs(), probe)
+    assert row["status"] == "FAIL"
+    assert "sonde indépendante" in row["detail"] or "verrou non démontré" in row["detail"]
+
+
+# ---------------------------------------------------------------------------
+# I07 — relevé systemd-cgls pendant réellement corrélé au scope peuplé
+# ---------------------------------------------------------------------------
+
+def _i07_payload():
+    expected = "0::/system.slice/c06-3d1d6418ab5f.scope"
+    return make_payload(descendants=[
+        {"index": 0, "pid": 4243, "ppid": 1, "uid": 1001, "gid": 1001, "sid": 4243,
+         "cgroup": expected},
+        {"index": 1, "pid": 4244, "ppid": 1, "uid": 1001, "gid": 1001, "sid": 4243,
+         "cgroup": expected},
+    ])
+
+
+def test_check_i07_accepts_traced_during_snapshot():
+    from sxag.harness.c06_linux import verify
+
+    row = verify.check_i07_cgroup(make_obs(), _i07_payload())
+    assert row["status"] == "PASS"
+
+
+@pytest.mark.parametrize("mutation,expected", [
+    (lambda c: c.pop("cgls_during_trigger"),
+     "traçabilité du relevé systemd-cgls during absente"),
+    (lambda c: c.__setitem__("cgls_during_at", "2026-12-13T00:00:09+00:00"),
+     "postérieur à la fin du driver"),
+    (lambda c: c.__setitem__("cgls_during_procs", [9999]),
+     "non corrélé aux processus observés"),
+    (lambda c: c.__setitem__("cgls_during", "systemd-cgls échec (rc=1): boom"),
+     "inexploitable"),
+    (lambda c: c.__setitem__("cgls_during_at", None),
+     "horodatage du relevé systemd-cgls during absent"),
+])
+def test_check_i07_rejects_untraced_or_fabricated_snapshot(mutation, expected):
+    from sxag.harness.c06_linux import verify
+
+    obs = make_obs()
+    mutation(obs["cgroup"])
+    row = verify.check_i07_cgroup(obs, _i07_payload())
+    assert row["status"] == "FAIL"
+    assert expected in row["detail"]
+
+
+def test_capture_cgls_during_immediate_then_periodic(monkeypatch, tmp_path):
+    launcher, _ctx = _make_run_ctx(monkeypatch, tmp_path)
+    snapshots = []
+
+    def fake_snapshot(_path):
+        snapshots.append("ARBRE-%d" % len(snapshots))
+        return snapshots[-1]
+
+    monkeypatch.setattr(launcher, "cgls_snapshot", fake_snapshot)
+    cgroup = {}
+    last = launcher.capture_cgls_during(cgroup, tmp_path, [4242],
+                                        now=1.0, last_cgls=0.0)
+    # driver court : le premier processus observé déclenche immédiatement le relevé
+    assert snapshots == ["ARBRE-0"]
+    assert cgroup["cgls_during"] == "ARBRE-0"
+    assert cgroup["cgls_during_trigger"] == "process-observed"
+    assert cgroup["cgls_during_procs"] == [4242]
+    assert cgroup["cgls_during_at"]
+    assert last == 1.0
+    # avant l'intervalle périodique : pas de nouveau relevé
+    last = launcher.capture_cgls_during(cgroup, tmp_path, [4242], now=2.0, last_cgls=last)
+    assert len(snapshots) == 1 and last == 1.0
+    # après l'intervalle : relevé périodique conservé
+    last = launcher.capture_cgls_during(cgroup, tmp_path, [4242], now=6.1, last_cgls=last)
+    assert len(snapshots) == 2
+    assert cgroup["cgls_during"] == "ARBRE-1"
+    assert cgroup["cgls_during_trigger"] == "periodic"
+    assert last == 6.1
+
+
+def test_capture_cgls_during_never_invented_without_process(monkeypatch, tmp_path):
+    launcher, _ctx = _make_run_ctx(monkeypatch, tmp_path)
+    monkeypatch.setattr(launcher, "cgls_snapshot",
+                        lambda _path: pytest.fail("relevé fabriqué sans processus"))
+    cgroup = {}
+    last = launcher.capture_cgls_during(cgroup, tmp_path, [], now=10.0, last_cgls=0.0)
+    assert cgroup == {}
+    assert last == 0.0
+
+
+# ---------------------------------------------------------------------------
+# Scellement : verrou tenu pendant jugement + copie, manifeste sur octets finaux
+# ---------------------------------------------------------------------------
+
+def _hold_temp_lock(monkeypatch, tmp_path):
+    launcher, ctx = _make_run_ctx(monkeypatch, tmp_path)
+    lock_path = tmp_path / "sxag-c06-run.lock"
+    monkeypatch.setattr(launcher, "LOCK_PATH", str(lock_path))
+    fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
+    os.fchmod(fd, 0o600)
+    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    ctx.lock_fd = fd
+    ctx.obs["lock"] = {
+        "path": str(lock_path), "is_file": True, "is_symlink": False,
+        "uid": os.getuid(), "gid": os.getgid(), "mode": "0o600",
+        "acquired_at": "2026-12-13T00:00:00+00:00",
+        "acquired_before_account_creation": True,
+        "probe_mid_run": {"ran": True, "refused": True, "exit_code": 2},
+    }
+    return launcher, ctx, lock_path
+
+
+def _assert_lock_refused(lock_path):
+    fd = os.open(lock_path, os.O_RDWR)
+    try:
+        with pytest.raises(OSError):
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    finally:
+        os.close(fd)
+
+
+def test_final_sequence_lock_held_through_judge_and_copy_then_released(
+        monkeypatch, tmp_path):
+    from sxag.harness.c06_linux.verify import write_outputs
+
+    launcher, ctx, lock_path = _hold_temp_lock(monkeypatch, tmp_path)
+    (ctx.run_dir / "driver.log").write_text("driver\n", encoding="utf-8")
+    record = {"repo_path": str(tmp_path / "repo")}
+    (tmp_path / "repo").mkdir()
+
+    # 1) observations définitives avant le juge : verrou tenu, pas de released_at
+    launcher.snapshot_final_observations(ctx, record, judgment=True)
+    obs = json.loads(ctx.observations_path.read_text(encoding="utf-8"))
+    assert obs["lock"]["held_at_judgment"] is True
+    assert "released_at" not in obs["lock"]
+    assert obs["lock"]["after_run"]["exists"] is True
+
+    # 2) le juge (simulé) écrit ses sorties pendant que le verrou est tenu
+    _assert_lock_refused(lock_path)
+    write_outputs(ctx.run_dir, {"run_id": ctx.run_id, "verdict": "PASS"},
+                  {"run_id": ctx.run_id, "verdict": "PASS"})
+    manifest = json.loads((ctx.run_dir / "manifest.json").read_text(encoding="utf-8"))
+    assert "launcher-observations.json" in manifest["files"]
+
+    # 3) copie du bundle : le verrou est toujours tenu, les octets sont identiques
+    evidence = launcher.copy_evidence(ctx, record, "", "")
+    _assert_lock_refused(lock_path)
+    assert (ctx.run_dir / "launcher-observations.json").read_bytes() == \
+        (evidence / "launcher-observations.json").read_bytes()
+    for relative, expected in manifest["files"].items():
+        assert hashlib.sha256((evidence / relative).read_bytes()).hexdigest() == expected
+
+    # 4) libération en dernier : journal root, plus aucun fichier du bundle modifié
+    journal = launcher.release_lock_and_finalize(ctx, "PASS", evidence)
+    assert journal["held_before_release"] is True
+    assert journal["released_at"]
+    assert journal["release_verified"] is True
+    assert journal["run_dir_removed"] is True
+    assert ctx.lock_fd is None and not ctx.run_dir.exists()
+    fd = os.open(lock_path, os.O_RDWR)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)  # libre après libération
+    finally:
+        os.close(fd)
+    for relative, expected in manifest["files"].items():
+        assert hashlib.sha256((evidence / relative).read_bytes()).hexdigest() == expected
+    journal_on_disk = json.loads(Path(journal["journal_path"]).read_text(encoding="utf-8"))
+    assert journal_on_disk["run_id"] == ctx.run_id
+    assert journal_on_disk["manifest_sha256"]
+
+
+def test_release_journal_written_even_without_evidence(monkeypatch, tmp_path):
+    launcher, ctx, _lock_path = _hold_temp_lock(monkeypatch, tmp_path)
+    journal = launcher.release_lock_and_finalize(ctx, "BLOCKED", None)
+    assert journal["held_before_release"] is True
+    assert journal["release_verified"] is True
+    assert journal["evidence_present"] is False
+    assert Path(journal["journal_path"]).is_file()
+
+
+def test_verify_bundle_accepts_sealed_bundle_and_detects_tamper(monkeypatch, tmp_path):
+    from sxag.harness.c06_linux import runner
+    from sxag.harness.c06_linux import verify
+
+    launcher, ctx = _make_run_ctx(monkeypatch, tmp_path)
+    write_run_bundle(ctx.run_dir, make_obs(), _i07_payload())
+    verdict, _code, proof_doc, verdict_doc, errors = verify.verify_run(ctx.run_dir, NONCE)
+    assert errors == []
+    i06 = [row for row in proof_doc["isolation"] if row["id"] == "I06"][0]
+    assert i06["status"] == "PASS"
+    verify.write_outputs(ctx.run_dir, proof_doc, verdict_doc)
+    record = {"repo_path": str(tmp_path / "repo")}
+    (tmp_path / "repo").mkdir()
+    evidence = launcher.copy_evidence(ctx, record, "", "")
+
+    args = types.SimpleNamespace(evidence_dir=str(evidence))
+    assert runner.cmd_verify_bundle(args) == 0
+    manifest = json.loads((evidence / "manifest.json").read_text(encoding="utf-8"))
+    assert "launcher-observations.json" in manifest["files"]
+
+    tampered = evidence / "launcher-observations.json"
+    data = json.loads(tampered.read_text(encoding="utf-8"))
+    data["run_id"] = "00000000-0000-0000-0000-000000000000"
+    tampered.write_text(json.dumps(data), encoding="utf-8")
+    assert runner.cmd_verify_bundle(args) == 3
 
 
 # ---------------------------------------------------------------------------

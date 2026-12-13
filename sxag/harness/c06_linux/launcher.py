@@ -30,10 +30,15 @@ Orchestration (treize étapes, C8 §7.4 / plan C.2.2) :
    (`systemctl show` : `inactive`/`failed`/`not-found`). Sans preuve, le compte
    et le HOME sont conservés et le run est signalé `BLOCKED` (`userdel` n'est
    jamais exécuté) ;
-9. juge final (`verify.py`, nonce éphémère par environnement) → verdict ;
+9. observations définitives figées, puis juge final (`verify.py`, nonce
+    éphémère par environnement) → verdict ; le manifeste couvre des octets qui
+    ne seront plus modifiés ;
 10. copie des preuves dans `sxag/evidence/lot-4b/<run_id>/` du dépôt,
-    propriété rendue à l'utilisateur sudo ;
-11. suppression du répertoire d'échange, libération du verrou en dernier lieu.
+    propriété rendue à l'utilisateur sudo, sans modification de contenu ;
+11. suppression du répertoire d'échange, puis libération du verrou en dernier
+    lieu, horodatée et consignée dans un journal root
+    (`/run/sxag-c06/release-<run_id>.json`) — jamais réinjectée dans le bundle
+    déjà scellé.
 
 Toute panne de nettoyage, de verrou ou de vérification est fail-closed :
 verdict `BLOCKED`, erreurs consignées, aucune preuve manquante convertie en
@@ -966,6 +971,32 @@ def cgls_snapshot(cgroup_path: Path) -> str:
     return stdout
 
 
+def capture_cgls_during(cgroup: dict, cgroup_path: Path, procs, now: float,
+                        last_cgls: float) -> float:
+    """Relevé `systemd-cgls` pendant que le scope est peuplé (I07).
+
+    Le premier relevé est pris **dès qu'un processus du driver est réellement
+    observé** dans `cgroup.procs`, sans attendre l'intervalle périodique : un
+    driver court peut terminer avant le premier créneau de 5 s (défaut révélé
+    par la validation réelle du 2026-12-13, incident 5). Les relevés suivants
+    restent périodiques (`CGLS_INTERVAL_SECONDS`) tant que le groupe est peuplé.
+
+    Un groupe vide n'est jamais converti en relevé : aucune preuve n'est
+    fabriquée après la fin du driver. Retourne le nouvel horodatage de référence
+    (monotonic) pour l'intervalle périodique.
+    """
+    if not procs:
+        return last_cgls
+    first = not isinstance(cgroup.get("cgls_during"), str) or not cgroup["cgls_during"].strip()
+    if not first and (now - last_cgls) < CGLS_INTERVAL_SECONDS:
+        return last_cgls
+    cgroup["cgls_during"] = cgls_snapshot(cgroup_path)
+    cgroup["cgls_during_at"] = utcnow()
+    cgroup["cgls_during_trigger"] = "process-observed" if first else "periodic"
+    cgroup["cgls_during_procs"] = list(procs)
+    return now
+
+
 def scope_properties(unit: str):
     """Propriétés Delegate/ControlGroup du scope (repris jusqu'à stabilisation).
 
@@ -1125,9 +1156,8 @@ def launch_scope(ctx: RunContext, record: dict) -> None:
             if not probe_done:
                 probe_done = True
                 mid_run_lock_probe(ctx)
-            if now - last_cgls >= CGLS_INTERVAL_SECONDS:
-                cgroup["cgls_during"] = cgls_snapshot(sysfs)
-                last_cgls = now
+            # Relevé immédiat au premier processus observé, puis périodique.
+            last_cgls = capture_cgls_during(cgroup, sysfs, procs, now, last_cgls)
             ctx.flush()
         time.sleep(0.5)
     if timed_out:
@@ -1512,10 +1542,22 @@ def run_judge(ctx: RunContext, record: dict) -> int:
         return VERDICT_CODES["BLOCKED"]
 
 
+def evidence_dir_path(record: dict, run_id: str) -> Path:
+    """Chemin déterministe du bundle de preuves pour un run."""
+    return Path(record["repo_path"]) / "sxag" / "evidence" / "lot-4b" / run_id
+
+
 def copy_evidence(ctx: RunContext, record: dict, sudo_uid: str, sudo_gid: str) -> Path:
-    """Étape 10 : copie des preuves dans le dépôt, propriété rendue à l'utilisateur."""
+    """Étape 10 : copie des preuves dans le dépôt, propriété rendue à l'utilisateur.
+
+    La copie est faite **après** le juge et **sans aucune modification de
+    contenu ensuite** : `launcher-observations.json` et les autres fichiers
+    couverts par le manifeste sont déjà définitifs (snapshot pris avant le
+    juge). Seuls la propriété et les modes sont ajustés, jamais les octets ;
+    les digests du manifeste restent donc valides dans le bundle.
+    """
     repo_path = Path(record["repo_path"])
-    evidence_dir = repo_path / "sxag" / "evidence" / "lot-4b" / ctx.run_id
+    evidence_dir = evidence_dir_path(record, ctx.run_id)
     evidence_dir.parent.mkdir(parents=True, exist_ok=True)
     if evidence_dir.exists():
         raise RuntimeError("le répertoire de preuve existe déjà: %s" % evidence_dir)
@@ -1534,9 +1576,6 @@ def copy_evidence(ctx: RunContext, record: dict, sudo_uid: str, sudo_gid: str) -
             pass
         os.chmod(evidence_dir, 0o755)
     ctx.evidence_dir = evidence_dir
-    ctx.obs["cleanup"]["evidence_copied"] = True
-    ctx.obs["cleanup"]["evidence_dir"] = str(evidence_dir.relative_to(repo_path))
-    ctx.flush()
     return evidence_dir
 
 
@@ -1560,60 +1599,114 @@ def preserve_failure_evidence(ctx: RunContext, record, sudo_uid: str, sudo_gid: 
         return
     try:
         copy_evidence(ctx, record, sudo_uid, sudo_gid)
-        ctx.obs["cleanup"]["failure_evidence"] = True
     except (OSError, RuntimeError) as exc:
         ctx.note_error("copie des preuves d'échec impossible: %s" % exc)
 
 
-def finalize(ctx: RunContext) -> None:
-    """Fin de fenêtre : état du verrou, copie finale, suppression, libération."""
-    lock_state = {"exists": False, "uid": None, "gid": None, "mode": None,
-                  "is_file": False, "is_symlink": False}
+def lock_file_state() -> dict:
+    """État réel du fichier de verrou (jamais une supposition)."""
     lock_path = Path(LOCK_PATH)
-    if lock_path.exists():
-        info = os.stat(lock_path)
-        lock_state = {
-            "exists": True,
-            "uid": info.st_uid,
-            "gid": info.st_gid,
-            "mode": oct(info.st_mode & 0o777),
-            "is_file": os.path.isfile(lock_path),
-            "is_symlink": lock_path.is_symlink(),
-        }
-    ctx.obs["lock"]["after_run"] = lock_state
-    ctx.obs["lock"]["released_at"] = utcnow()
+    state = {"exists": False, "uid": None, "gid": None, "mode": None,
+             "is_file": False, "is_symlink": False}
+    try:
+        if lock_path.exists():
+            info = os.stat(lock_path)
+            state = {
+                "exists": True,
+                "uid": info.st_uid,
+                "gid": info.st_gid,
+                "mode": oct(info.st_mode & 0o777),
+                "is_file": os.path.isfile(lock_path),
+                "is_symlink": lock_path.is_symlink(),
+            }
+    except OSError:
+        pass
+    return state
+
+
+def snapshot_final_observations(ctx: RunContext, record, judgment: bool) -> None:
+    """Fige les observations du bundle AVANT le juge et la copie des preuves.
+
+    À cet instant le verrou est encore tenu : on consigne l'état du fichier
+    (`after_run`) et le maintien (`held_at_judgment`) ; `released_at` reste
+    **absent** — la libération n'a pas encore eu lieu et aucun état futur n'est
+    présenté comme réalisé. La libération réelle, la suppression du répertoire
+    d'échange et le digest du manifeste sont consignés plus tard, au moment où
+    ils se produisent, dans le journal root de libération
+    (`/run/sxag-c06/release-<run_id>.json`), hors du manifeste.
+
+    Une fois cette fonction appelée, plus aucune écriture ne doit toucher les
+    fichiers du bundle : le juge calcule le manifeste sur ces octets définitifs
+    et `copy_evidence` se contente de les copier.
+    """
+    ctx.obs["lock"]["after_run"] = lock_file_state()
+    # Par construction la libération n'a pas eu lieu : on refuse tout état futur.
+    ctx.obs["lock"].pop("released_at", None)
+    if ctx.lock_fd is not None:
+        ctx.obs["lock"]["held_at"] = utcnow()
+        if judgment:
+            ctx.obs["lock"]["held_at_judgment"] = True
+    if record is not None:
+        try:
+            ctx.obs["cleanup"]["evidence_dir"] = str(
+                Path("sxag") / "evidence" / "lot-4b" / ctx.run_id)
+            ctx.obs["cleanup"]["evidence_path_abs"] = str(
+                evidence_dir_path(record, ctx.run_id))
+        except (KeyError, TypeError):
+            pass
     try:
         ctx.flush()
     except OSError as exc:
-        ctx.note_error("flush final des observations: %s" % exc)
-    if ctx.evidence_dir is not None:
+        ctx.note_error("flush des observations définitives: %s" % exc)
+
+
+def _lock_is_free() -> object:
+    """Sonde post-libération : le verrou est-il réellement libre ?
+
+    True = libre (flock acquis puis relâché), False = encore détenu,
+    None = non vérifiable. Aucune supposition : la sonde est consignée telle
+    quelle dans le journal de libération.
+    """
+    try:
+        fd = os.open(LOCK_PATH, os.O_RDWR)
+    except OSError:
+        return None
+    try:
         try:
-            shutil.copy2(str(ctx.observations_path),
-                         str(ctx.evidence_dir / "launcher-observations.json"))
-        except OSError as exc:
-            ctx.note_error("copie finale des observations: %s" % exc)
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            return False
+        fcntl.flock(fd, fcntl.LOCK_UN)
+        return True
+    except OSError:
+        return None
+    finally:
+        try:
+            os.close(fd)
+        except OSError:
+            pass
+
+
+def release_lock_and_finalize(ctx: RunContext, verdict: str,
+                              evidence_dir) -> dict:
+    """Supprime le répertoire d'échange puis libère le verrou EN DERNIER.
+
+    Le verrou reste tenu pendant tout le jugement et le scellement (copie du
+    bundle déjà effectuée) ; un second run ne peut donc pas démarrer avant la
+    fin de la phase critique. La libération réelle est horodatée au moment où
+    elle se produit et consignée dans un journal root 0600 — jamais réinjectée
+    dans les observations du bundle, qui sont déjà scellées par le manifeste.
+    """
+    cleanup_errors = []
+    run_dir_removed = False
     if ctx.run_dir.exists():
         try:
             shutil.rmtree(ctx.run_dir)
+            run_dir_removed = True
         except OSError as exc:
-            ctx.note_error("suppression du répertoire d'échange: %s" % exc)
-    ctx.obs["staging"]["removed"] = not ctx.run_dir.exists()
-    # Reflet du removal dans la copie de preuve (root peut écrire après chown).
-    if ctx.evidence_dir is not None:
-        evidence_obs = ctx.evidence_dir / "launcher-observations.json"
-        try:
-            with open(evidence_obs, "r", encoding="utf-8") as handle:
-                data = json.load(handle)
-            data["staging"] = ctx.obs["staging"]
-            data["lock"]["after_run"] = ctx.obs["lock"]["after_run"]
-            data["lock"]["released_at"] = ctx.obs["lock"]["released_at"]
-            tmp = evidence_obs.with_suffix(".json.tmp")
-            with open(tmp, "w", encoding="utf-8") as handle:
-                json.dump(data, handle, indent=2, sort_keys=True)
-                handle.write("\n")
-            os.replace(tmp, evidence_obs)
-        except (OSError, ValueError) as exc:
-            ctx.note_error("mise à jour finale des observations dans la preuve: %s" % exc)
+            cleanup_errors.append("suppression du répertoire d'échange: %s" % exc)
+    held_before_release = ctx.lock_fd is not None
+    released_at = None
     if ctx.lock_fd is not None:
         try:
             fcntl.flock(ctx.lock_fd, fcntl.LOCK_UN)
@@ -1624,6 +1717,46 @@ def finalize(ctx: RunContext) -> None:
         except OSError:
             pass
         ctx.lock_fd = None
+        released_at = utcnow()
+    free_after = _lock_is_free()
+    evidence_present = False
+    manifest_sha = None
+    if evidence_dir is not None:
+        evidence_path = Path(evidence_dir)
+        evidence_present = evidence_path.is_dir()
+        manifest_path = evidence_path / "manifest.json"
+        if manifest_path.is_file():
+            try:
+                manifest_sha = sha256_file(manifest_path)
+            except OSError:
+                manifest_sha = None
+    journal = {
+        "magic": "sxag-c06-lock-release-v1",
+        "version": 1,
+        "run_id": ctx.run_id,
+        "verdict": verdict,
+        "released_at": released_at,
+        "held_before_release": held_before_release,
+        "release_verified": free_after,
+        "lock_file_after_release": lock_file_state(),
+        "run_dir_removed": run_dir_removed,
+        "evidence_dir": str(evidence_dir) if evidence_dir is not None else None,
+        "evidence_present": evidence_present,
+        "manifest_sha256": manifest_sha,
+        "errors": list(ctx.obs.get("errors") or []) + cleanup_errors,
+    }
+    journal_path = Path(STAGING_ROOT) / ("release-%s.json" % ctx.run_id)
+    journal["journal_path"] = str(journal_path)
+    try:
+        tmp = journal_path.with_suffix(".json.tmp")
+        with open(tmp, "w", encoding="utf-8") as handle:
+            json.dump(journal, handle, indent=2, sort_keys=True)
+            handle.write("\n")
+        os.chmod(tmp, 0o600)
+        os.replace(tmp, journal_path)
+    except OSError as exc:
+        journal["journal_error"] = str(exc)
+    return journal
 
 
 def cleanup_failed_run(ctx: RunContext) -> None:
@@ -1857,11 +1990,16 @@ def main(argv=None) -> int:
         audit_databases(ctx)
         delete_account(ctx)
         remove_staged_code(ctx)
+        # Observations définitives AVANT le juge : plus aucune écriture dans le
+        # bundle ensuite (le manifeste du juge couvre ces octets définitifs).
+        snapshot_final_observations(ctx, record, judgment=True)
         ctx.verdict_code = run_judge(ctx, record)
         evidence_dir = copy_evidence(ctx, record, sudo_uid, sudo_gid)
         verdict = {0: "PASS", 1: "FAIL", 2: "BLOCKED"}.get(ctx.verdict_code, "BLOCKED")
-        finalize(ctx)
-        emit_summary(ctx, verdict, ctx.verdict_code, {"evidence_path": str(evidence_dir)})
+        # Verrou tenu jusqu'ici (jugement + scellement) ; libération en dernier.
+        release = release_lock_and_finalize(ctx, verdict, evidence_dir)
+        emit_summary(ctx, verdict, ctx.verdict_code,
+                     {"evidence_path": str(evidence_dir), "lock_release": release})
         return ctx.verdict_code
     except ConcurrentRunError as exc:
         ctx.note_error(str(exc))
@@ -1875,12 +2013,12 @@ def main(argv=None) -> int:
         ctx.note_error("%s: %s" % (type(exc).__name__, exc))
         ctx.note_error(traceback.format_exc())
         cleanup_failed_run(ctx)
+        # Même en échec : snapshot définitif avant copie, aucune écriture après.
+        snapshot_final_observations(ctx, record, judgment=False)
         preserve_failure_evidence(ctx, record, sudo_uid, sudo_gid)
-        try:
-            finalize(ctx)
-        except (OSError, RuntimeError) as exc2:
-            ctx.note_error("finalisation en erreur: %s" % exc2)
-        emit_summary(ctx, "BLOCKED", VERDICT_CODES["BLOCKED"])
+        release = release_lock_and_finalize(ctx, "BLOCKED", ctx.evidence_dir)
+        emit_summary(ctx, "BLOCKED", VERDICT_CODES["BLOCKED"],
+                     {"lock_release": release})
         return VERDICT_CODES["BLOCKED"]
 
 

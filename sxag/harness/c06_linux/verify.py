@@ -30,10 +30,13 @@ paquet avec repli en import absolu pour le mode script (exécuté depuis le code
 from __future__ import annotations
 
 import datetime as dt
+import errno
+import fcntl
 import hashlib
 import json
 import os
 import re
+import stat
 import sys
 from pathlib import Path
 
@@ -156,6 +159,73 @@ def _fail(row_id: str, detail: str) -> dict:
 
 def _mode_is(stat_mode: object, expected: str) -> bool:
     return isinstance(stat_mode, str) and stat_mode == expected
+
+
+def probe_lock_held(path: str = LOCK_PATH) -> dict:
+    """Sonde indépendante du juge : le verrou est-il détenu à cet instant ?
+
+    Le lanceur tient le verrou exclusif pendant tout le jugement et le
+    scellement. Le juge ouvre le fichier (jamais de création, jamais de suivi
+    de lien) et tente un `flock(LOCK_EX|LOCK_NB)` :
+
+    - échec `EWOULDBLOCK`/`EAGAIN` → le verrou est réellement détenu par le
+      lanceur (`held=True`) ; c'est la preuve de maintien au moment du jugement ;
+    - acquisition → le verrou n'est pas tenu (`held=False`) ; on le relâche
+      aussitôt, sans effet sur un éventuel détenteur ;
+    - toute autre erreur (fichier absent, lien, permissions, mode non conforme)
+      → `held=None` : aucune preuve, le contrôle I06 reste fail-closed.
+
+    Le fichier doit être un fichier régulier 0600. En root (juge réel), il doit
+    aussi appartenir à root:root ; cette exigence est vérifiée quand le juge
+    tourne effectivement en root, sans rendre la sonde inutilisable en test
+    non privilégié.
+    """
+    result = {"path": str(path), "held": None, "detail": "",
+              "checked_at": _utcnow()}
+    try:
+        fd = os.open(path, os.O_RDWR | getattr(os, "O_NOFOLLOW", 0))
+    except OSError as exc:
+        result["detail"] = "ouverture du verrou impossible: %s" % exc
+        return result
+    try:
+        try:
+            info = os.fstat(fd)
+        except OSError as exc:
+            result["detail"] = "fstat du verrou impossible: %s" % exc
+            return result
+        if not stat.S_ISREG(info.st_mode):
+            result["detail"] = "le verrou n'est pas un fichier régulier"
+            return result
+        if (info.st_mode & 0o777) != 0o600:
+            result["detail"] = "mode du verrou %s != 0o600" % oct(info.st_mode & 0o777)
+            return result
+        if os.geteuid() == 0 and (info.st_uid != 0 or info.st_gid != 0):
+            result["detail"] = "verrou non root:root (uid=%s gid=%s)" % (
+                info.st_uid, info.st_gid)
+            return result
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as exc:
+            if exc.errno in (errno.EWOULDBLOCK, errno.EAGAIN):
+                result["held"] = True
+                result["detail"] = "flock détenu (EWOULDBLOCK)"
+            else:
+                result["detail"] = "flock impossible: %s" % exc
+            return result
+        # Acquisition : le verrou n'était pas tenu. On relâche notre propre
+        # verrou (aucun effet sur un autre détenteur éventuel).
+        try:
+            fcntl.flock(fd, fcntl.LOCK_UN)
+        except OSError:
+            pass
+        result["held"] = False
+        result["detail"] = "flock acquis : verrou non détenu au jugement"
+        return result
+    finally:
+        try:
+            os.close(fd)
+        except OSError:
+            pass
 
 
 # ---------------------------------------------------------------------------
@@ -334,7 +404,16 @@ def check_i05_no_other_path(obs: dict) -> dict:
               "et n'est pas la voie C06 : elle est hors du périmètre de ce check." % expected_rule)
 
 
-def check_i06_lock_maintenance(obs: dict) -> dict:
+def check_i06_lock_maintenance(obs: dict, lock_probe: object = None) -> dict:
+    """I06 — acquisition et maintien du verrou (avant 1er processus, jugement, après).
+
+    Le juge s'exécute pendant que le lanceur tient encore le verrou : il ne peut
+    donc pas exiger un `released_at` (ce serait un état futur fictif). Il
+    vérifie l'état réel au jugement — fichier intact root:root 0600, verrou
+    encore tenu — puis une sonde flock indépendante confirme ce maintien. La
+    libération réelle est consignée après scellement dans le journal root du
+    lanceur (`release-<run_id>.json`), pas réinjectée dans le bundle.
+    """
     lock = _get(obs, "lock")
     account = _get(obs, "account")
     if not isinstance(lock, dict) or not isinstance(account, dict):
@@ -359,13 +438,24 @@ def check_i06_lock_maintenance(obs: dict) -> dict:
     else:
         if after.get("uid") != 0 or after.get("gid") != 0 or not _mode_is(after.get("mode"), "0o600"):
             problems.append("verrou altéré après le run: %r" % (after,))
-    if not lock.get("released_at"):
-        problems.append("libération du verrou non consignée")
+    if lock.get("held_at_judgment") is not True:
+        problems.append("maintien du verrou au jugement non établi")
+    if "released_at" in lock:
+        # Un released_at avant la fin du jugement serait un état futur présenté
+        # comme déjà réalisé : la séquence est fausse, donc aucune preuve.
+        problems.append("libération du verrou consignée avant la fin du jugement")
+    if not isinstance(lock_probe, dict):
+        problems.append("sonde indépendante du verrou au jugement absente")
+    elif lock_probe.get("held") is not True:
+        problems.append("verrou non démontré tenu au jugement (sonde: %r)"
+                        % (lock_probe.get("detail") or lock_probe,))
     if problems:
         return _fail("I06", "; ".join(problems))
     return _ok({}, "I06",
               "verrou acquis avant le premier processus, second lancement refusé "
-              "(sonde), maintenu root:root 0600 jusqu'à la fin, libéré à la fin")
+              "(sonde), fichier root:root 0600 intact au jugement, maintien confirmé "
+              "par une sonde flock indépendante du juge pendant le scellement ; "
+              "libération réelle consignée après scellement dans le journal root")
 
 
 def check_i07_cgroup(obs: dict, payload: object) -> dict:
@@ -414,6 +504,34 @@ def check_i07_cgroup(obs: dict, payload: object) -> dict:
     for label in ("cgls_start", "cgls_during", "cgls_end"):
         if not isinstance(cgroup.get(label), str) or not cgroup[label].strip():
             problems.append("relevé systemd-cgls %s manquant" % label)
+    # Le relevé intermédiaire doit avoir été pris pendant que le scope était
+    # peuplé : traçabilité du déclencheur, horodatage antérieur à la fin du
+    # driver, et corrélation avec les PID réellement observés dans cgroup.procs.
+    trigger = cgroup.get("cgls_during_trigger")
+    if trigger not in ("process-observed", "periodic"):
+        problems.append("traçabilité du relevé systemd-cgls during absente (trigger=%r)"
+                        % (trigger,))
+    during_at = cgroup.get("cgls_during_at")
+    driver_exit = _get(_get(obs, "driver"), "exit_observed_at")
+    if not isinstance(during_at, str) or not during_at:
+        problems.append("horodatage du relevé systemd-cgls during absent")
+    elif not isinstance(driver_exit, str) or not driver_exit:
+        problems.append("fin du driver non horodatée : relevé during non corrélé")
+    elif during_at > driver_exit:
+        problems.append("relevé systemd-cgls during postérieur à la fin du driver")
+    during_pids = cgroup.get("cgls_during_procs")
+    if not isinstance(during_pids, list) or not during_pids:
+        problems.append("processus du relevé systemd-cgls during non consignés")
+    else:
+        observed_pids = set()
+        for entry in cgroup.get("procs_during") or []:
+            if isinstance(entry, dict) and isinstance(entry.get("procs"), list):
+                observed_pids.update(entry["procs"])
+        if not set(during_pids) & observed_pids:
+            problems.append("relevé systemd-cgls during non corrélé aux processus observés")
+    if isinstance(cgroup.get("cgls_during"), str) and cgroup["cgls_during"].startswith(
+            ("systemd-cgls échec", "scope déjà collecté")):
+        problems.append("relevé systemd-cgls during inexploitable")
     if not isinstance(payload, dict):
         problems.append("preuve du driver absente : rattachement cgroup non établi")
     else:
@@ -580,14 +698,14 @@ def check_i10_database(obs: dict, payload: object) -> dict:
 # Assemblage du verdict
 # ---------------------------------------------------------------------------
 
-def build_isolation(obs: dict, payload: object) -> list:
+def build_isolation(obs: dict, payload: object, lock_probe: object = None) -> list:
     return [
         check_i01_account(obs),
         check_i02_no_human_use(obs, payload),
         check_i03_launcher(obs),
         check_i04_lock_file(obs),
         check_i05_no_other_path(obs),
-        check_i06_lock_maintenance(obs),
+        check_i06_lock_maintenance(obs, lock_probe),
         check_i07_cgroup(obs, payload),
         check_i08_no_outsider(obs),
         check_i09_verified_termination(obs, payload),
@@ -697,8 +815,13 @@ def write_outputs(run_dir: Path, proof_doc: dict, verdict_doc: dict) -> None:
     os.chmod(manifest_path, 0o644)
 
 
-def verify_run(run_dir: Path, nonce: str) -> tuple:
-    """Juge complet. Retourne (verdict, code, proof_doc, verdict_doc, erreurs)."""
+def verify_run(run_dir: Path, nonce: str, lock_probe: object = None) -> tuple:
+    """Juge complet. Retourne (verdict, code, proof_doc, verdict_doc, erreurs).
+
+    `lock_probe` est injectable pour les tests ; en production il est omis et la
+    sonde réelle `probe_lock_held(LOCK_PATH)` est exécutée pendant que le
+    lanceur tient le verrou. Une sonde non concluante ne donne jamais PASS.
+    """
     errors = []
     obs = _load_json(run_dir / "launcher-observations.json")
     if "__error__" in obs:
@@ -724,7 +847,9 @@ def verify_run(run_dir: Path, nonce: str) -> tuple:
     else:
         errors.append("enveloppe du driver absente: %s" % envelope_path)
 
-    isolation = build_isolation(obs, payload)
+    if lock_probe is None:
+        lock_probe = probe_lock_held(LOCK_PATH)
+    isolation = build_isolation(obs, payload, lock_probe)
     functional = build_functional(obs, payload, envelope_error)
     classifications, counts = build_classifications(payload)
     functional["cases_a"] = counts["A"]
