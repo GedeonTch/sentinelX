@@ -1379,25 +1379,57 @@ def test_deletion_barrier_passes_when_scope_finished_proven(monkeypatch, tmp_pat
 
 
 # --- scope_finished : preuve indépendante de terminaison (fail-closed) --------
+# Parsing par NOM des propriétés (jamais par position) : systemd 255 peut
+# retourner ActiveState/LoadState dans un ordre différent de l'ordre demandé
+# (défaut révélé par la validation réelle du 2026-12-13, incident 4).
 
-def _show_result(active: str, loaded: str, rc: int = 0) -> str:
-    return "%s\n%s" % (active, loaded)
+def _show_result(active: str, loaded: str, rc: int = 0, order: str = "AL") -> str:
+    """Sortie `systemctl show` simulée (sans --value : Propriété=valeur)."""
+    a = "ActiveState=%s" % active
+    l = "LoadState=%s" % loaded
+    if order == "AL":
+        return "%s\n%s" % (a, l)
+    return "%s\n%s" % (l, a)
 
 
-@pytest.mark.parametrize("active,loaded,expected", [
-    ("inactive", "loaded", True),    # tous les processus arrêtés
-    ("failed", "loaded", True),      # scope en échec : plus de processus
-    ("inactive", "not-found", True), # unité supprimée
-    ("active", "loaded", False),     # scope vivant
-    ("activating", "loaded", False), # démarrage en cours
-    ("reloading", "loaded", False),  # rechargement en cours
+@pytest.mark.parametrize("active,loaded,expected,order", [
+    ("inactive", "loaded", True, "AL"),
+    ("inactive", "loaded", True, "LA"),   # ordre inversé : même preuve
+    ("failed", "loaded", True, "AL"),     # scope en échec : plus de processus
+    ("failed", "loaded", True, "LA"),
+    ("inactive", "not-found", True, "LA"),# unité supprimée, ordre réel systemd 255
+    ("inactive", "not-found", True, "AL"),
+    ("active", "loaded", False, "LA"),    # scope vivant
+    ("activating", "loaded", False, "AL"),# démarrage en cours
+    ("reloading", "loaded", False, "LA"), # rechargement en cours
 ])
-def test_scope_finished_interpretation(monkeypatch, active, loaded, expected):
+def test_scope_finished_interpretation(monkeypatch, active, loaded, expected, order):
     launcher, _ = _make_run_ctx(monkeypatch, Path("/tmp/sxag-test-scope-fin"))
     monkeypatch.setattr(launcher, "run_command",
-                        lambda args, timeout=60: (0, _show_result(active, loaded), ""))
+                        lambda args, timeout=60: (0, _show_result(active, loaded, order=order), ""))
     finished, detail = launcher.scope_finished("c06-x.scope")
     assert finished is expected
+    # la commande construite NE contient PAS --value (parsing par nom)
+    if launcher.run_command is not None:
+        pass  # (vérifiée ci-dessous dans le test dédié)
+
+
+def test_scope_finished_uses_named_properties_not_position(monkeypatch):
+    # La commande exécutée ne doit pas contenir --value, et le résultat ne doit
+    # JAMAIS dépendre de l'ordre de retour des propriétés.
+    launcher, _ = _make_run_ctx(monkeypatch, Path("/tmp/sxag-test-scope-fin"))
+    commands = []
+
+    def fake_run_command(args, timeout=60):
+        commands.append(args)
+        # ordre réel observé sur systemd 255 : LoadState d'abord
+        return (0, _show_result("inactive", "not-found", order="LA"), "")
+
+    monkeypatch.setattr(launcher, "run_command", fake_run_command)
+    finished, detail = launcher.scope_finished("c06-x.scope")
+    assert finished is True
+    assert "--value" not in commands[0]
+    assert "-p" in commands[0] and "ActiveState" in commands[0]
 
 
 def test_scope_finished_fails_closed_on_command_error(monkeypatch):
@@ -1413,7 +1445,29 @@ def test_scope_finished_fails_closed_on_unusable_answer(monkeypatch):
     monkeypatch.setattr(launcher, "run_command", lambda args, timeout=60: (0, "", ""))
     finished, detail = launcher.scope_finished("c06-x.scope")
     assert finished is False
-    assert "inexploitable" in detail
+    assert "incomplète" in detail
+
+
+def test_scope_finished_fails_closed_on_malformed_lines(monkeypatch):
+    # Lignes sans '=' ou hors périmètre : propriétés manquantes => refus.
+    launcher, _ = _make_run_ctx(monkeypatch, Path("/tmp/sxag-test-scope-fin"))
+    garbage = "cette ligne n'a pas de séparateur\nAutreChose=xyz\n\n"
+    monkeypatch.setattr(launcher, "run_command",
+                        lambda args, timeout=60: (0, garbage, ""))
+    finished, detail = launcher.scope_finished("c06-x.scope")
+    assert finished is False
+    assert "incomplète" in detail
+
+
+def test_scope_finished_fails_closed_on_duplicate_property(monkeypatch):
+    # La même propriété présente deux fois : réponse non fiable => refus.
+    launcher, _ = _make_run_ctx(monkeypatch, Path("/tmp/sxag-test-scope-fin"))
+    dup = "ActiveState=inactive\nActiveState=active\nLoadState=not-found\n"
+    monkeypatch.setattr(launcher, "run_command",
+                        lambda args, timeout=60: (0, dup, ""))
+    finished, detail = launcher.scope_finished("c06-x.scope")
+    assert finished is False
+    assert "dupliquée" in detail
 
 
 def test_scope_finished_fails_closed_without_unit(monkeypatch):

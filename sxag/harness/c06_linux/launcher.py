@@ -1193,15 +1193,32 @@ def scope_finished(unit: str):
     """
     if not unit:
         return False, "unité non établie : aucune preuve de terminaison"
+    # SANS --value : la sortie est lue sous la forme `Propriété=valeur` et
+    # interprétée par NOM, jamais par position — systemd 255 peut retourner les
+    # propriétés dans un ordre différent de l'ordre demandé (défaut révélé par
+    # la validation réelle du 2026-12-13 : un scope terminé était déclaré
+    # inconnu, bloquant la barrière de suppression sur un faux positif).
     rc, stdout, stderr = run_command(
-        ["systemctl", "show", unit, "-p", "ActiveState", "-p", "LoadState", "--value"],
+        ["systemctl", "show", unit, "-p", "ActiveState", "-p", "LoadState"],
         timeout=20)
     if rc != 0:
         return False, "systemctl show échoué (rc=%s): %s" % (rc, stderr.strip()[:200])
-    lines = [line.strip().lower() for line in stdout.splitlines() if line.strip()]
-    if len(lines) < 2:
-        return False, "réponse systemctl inexploitable: %r" % stdout[:200]
-    active, loaded = lines[0], lines[1]
+    props = {}
+    for line in stdout.splitlines():
+        line = line.strip()
+        if not line or "=" not in line:
+            continue
+        name, _, value = line.partition("=")
+        name = name.strip()
+        if name not in ("ActiveState", "LoadState"):
+            continue
+        if name in props:
+            return False, "propriété dupliquée dans la réponse systemctl: %s" % name
+        props[name] = value.strip().lower()
+    if "ActiveState" not in props or "LoadState" not in props:
+        return False, "réponse systemctl incomplète: %r" % stdout[:200]
+    loaded = props["LoadState"]
+    active = props["ActiveState"]
     if loaded == "not-found":
         return True, "LoadState=not-found (scope supprimé)"
     if active in ("activating", "active", "reloading"):
