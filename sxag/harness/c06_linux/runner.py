@@ -3,8 +3,10 @@
 
 Commandes :
 
-- `preflight` : préconditions de la méthode C8 §7.4 en lecture seule (ce qui
-  nécessite root est signalé, jamais exécuté ici) ;
+- `preflight` : préconditions de la méthode C8 §7.4 en lecture seule —
+  exécutable SANS root (les vérifications exigeant les privilèges, à commencer
+  par l'identité root, sont réservées à l'installateur : `sudo python3 -m
+  sxag.harness.c06_linux.installer --check`) ;
 - `verify-bundle --evidence-dir DIR` : revérifie un bundle de preuves Lot 4B
   (digests sha256 du manifeste, schémas stricts de la preuve et du verdict) ;
 - `bridge --proof FILE` : convertit une preuve vérifiée en ligne de contrôle
@@ -17,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -29,11 +32,20 @@ def cmd_preflight(args) -> int:
     repo = Path(args.repo) if args.repo else default_repo()
     results = preflight_checks(repo)
     failed = [item for item in results if not item["ok"]]
+    root = os.geteuid() == 0
     print(json.dumps({
         "repo": str(repo),
         "check": "ok" if not failed else "échec",
-        "note": "l'installation et le run nécessitent root (sudo) ; "
-                "preflight est en lecture seule",
+        "mode": "root" if root else "non-root",
+        "note": "preflight en lecture seule, exécutable sans root ; les "
+                "vérifications exigeant les privilèges (identité euid, écritures) "
+                "sont exécutées par l'installateur : sudo python3 -m "
+                "sxag.harness.c06_linux.installer --check",
+        "root_commands": {
+            "install": "sudo python3 -m sxag.harness.c06_linux.installer",
+            "run": "sudo /usr/local/sbin/sxag-c06-run",
+            "uninstall": "sudo python3 -m sxag.harness.c06_linux.installer --uninstall",
+        },
         "failed": failed,
         "results": results,
     }, indent=2, ensure_ascii=False))

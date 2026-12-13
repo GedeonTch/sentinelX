@@ -20,9 +20,9 @@ preuves authentifiées et un nettoyage *fail-closed*.
 | `driver`      | script autonome exécuté **sous le compte du run** dans le scope ; pilote la vraie pipeline SentinelX et écrit l'enveloppe `{payload, mac}` |
 | `verify`      | juge final root (contrôles d'isolation I01–I10, bloc fonctionnel, classement, verdict, manifeste de digests) |
 | `launcher`    | script autonome installé (`/usr/local/sbin/sxag-c06-run`, 0755 root) orchestrant les treize étapes |
-| `installer`   | installation root : préconditions, venv runtime, lanceur, règle sudoers étroite, enregistrement |
+| `installer`   | installation root : préconditions (séparées privilégié/non-privilégié), venv runtime **vérifié**, lanceur, juge de confiance, règle sudoers étroite, enregistrement |
 | `bridge`      | `control_row_from_proof()` : preuve vérifiée → ligne de contrôle RunResult |
-| `runner`      | CLI : `preflight`, `verify-bundle`, `bridge`                          |
+| `runner`      | CLI : `preflight` (lecture seule, **exécutable sans root**), `verify-bundle`, `bridge` |
 
 `driver.py`, `proof.py`, `constants.py`, `verify.py` et `launcher.py` sont
 **autonomes** (bibliothèque standard seule pour le lanceur ; runtime minimal
@@ -105,26 +105,114 @@ Matrice `decide_verdict` : toute isolation non-`PASS` → `BLOCKED` ; driver
 incomplet/non authentifié → `BLOCKED` ; toute classification `FAIL` → `FAIL` ;
 toute classification `BLOCKED` ou delta incohérent → `BLOCKED` ; sinon `PASS`.
 
-## Installation et exécution (root requis)
+## Installation et exécution
 
-L'installation et le run nécessitent **root**. Le mot de passe sudo est saisi par
-l'utilisateur **dans son terminal** ; il n'est jamais demandé ni consigné par
-l'agent. La règle sudoers est étroite (lanceur exact, sans `NOPASSWD`).
+### Ce que fait exactement `sudo python3 -m sxag.harness.c06_linux.installer`
+
+- `python3 -m <module>` demande à Python d'importer le module
+  `sxag.harness.c06_linux.installer` depuis le **checkout courant** : la racine
+  du dépôt est ajoutée à `sys.path` par l'interpréteur lorsque la commande est
+  lancée **depuis la racine du dépôt** (sinon, poser `PYTHONPATH=<racine>`).
+  Cela **ne signifie pas** que SXAG est installé globalement : rien n'est écrit
+  dans `site-packages`, aucun `pip install sxag` n'a lieu et rien n'est nécessaire
+  avant l'installation C06 (voir « Faut-il installer SXAG séparément ? »).
+- **Le code exécuté est celui du checkout courant.** Avec `sudo`, c'est
+  exactement ce code — y compris ses modules frères et ses dépendances telles que
+  résolues dans l'arborescence courante — qui tourne **avec les privilèges
+  root**. Le propriétaire doit donc lancer la commande depuis un checkout dont
+  il connaît l'état (HEAD vérifiable, cf. `repo_commit` consigné dans les
+  observations du run). Aucune garantie antérieure à root n'est revendiquée :
+  si le checkout lui-même est compromis, la compromission s'exécute avec les
+  privilèges demandés — c'est inhérent au modèle « l'opérateur fait confiance à
+  son propre dépôt » et cela reste dans la frontière de confiance C8.
+- **Dépendances de l'installeur** : la **bibliothèque standard Python seule**
+  (`argparse`, `datetime`, `fcntl`, `hashlib`, `json`, `os`, `pwd`, `shutil`,
+  `stat`, `subprocess`, `sys`, `pathlib`). Aucun paquet tiers n'est nécessaire
+  pour exécuter l'installeur ; le `python3` système (3.11+) suffit.
+- **Dépendances du run** : les paquets tiers (`rich`, `PyYAML`, `typer`, versions
+  épinglées) ne sont pas installés sur le système ; l'installeur les place dans
+  le **runtime isolé** `/opt/sxag-c06/venv` (lui-même créé par `venv` depuis le
+  `python3` système puis rempli par `pip`), que seul le lanceur exécute. Le
+  juge de confiance (`verify.py`) et le lanceur n'utilisent que la bibliothèque
+  standard.
+
+### Trois strates, ne pas les confondre
+
+| Strate | Emplacement | Privilège | Rôle |
+|--------|-------------|-----------|------|
+| Code source SXAG | le dépôt (`/chemin/vers/sentinelX`) | utilisateur non privilégié | source de l'installeur, du lanceur, du juge, des tests |
+| Runtime isolé | `/opt/sxag-c06/venv` (venv), `/opt/sxag-c06/trusted/` (juge installé 0444) | root, écrit par l'installeur | environnement d'exécution du run et du juge de confiance |
+| Composants système | `/usr/local/sbin/sxag-c06-run` (0755), `/etc/sudoers.d/sxag-c06` (0440), `/etc/sxag/c06-install.json` (0600) | root | voie d'élévation étroite, état d'installation |
+
+### Faut-il installer SXAG séparément avant l'installation C06 ?
+
+**Non.** Le paquet `sxag` n'a pas besoin d'être installé globalement : toutes les
+commandes `python3 -m sxag...` résolvent le paquet depuis la racine du dépôt cour
+(le `-m` ajoute le répertoire courant à `sys.path`). Aucun `pip install sxag`
+n'est ajouté — il serait inutile (le code est déjà local), élargirait la surface
+d'installation système et créerait un doublon de source. La seule condition est
+d'exécuter les commandes depuis la racine du dépôt (ou avec `PYTHONPATH`).
+
+### Répertoire d'exécution de chaque commande
+
+| Commande | Répertoire | Privilège |
+|----------|-----------|-----------|
+| `python3 -m sxag.harness.c06_linux.runner preflight` | racine du dépôt | non-root |
+| `python3 -m pytest tests/test_sxag_c06_linux*.py` | racine du dépôt | non-root |
+| `sudo python3 -m sxag.harness.c06_linux.installer --check` | racine du dépôt | **root** |
+| `sudo python3 -m sxag.harness.c06_linux.installer` | racine du dépôt | **root** |
+| `sudo /usr/local/sbin/sxag-c06-run` | n'importe lequel | **root** |
+| `python3 -m sxag.harness.c06_linux.runner verify-bundle --evidence-dir …` | racine du dépôt (ou n'importe lequel) | non-root |
+| `python3 -m sxag.harness.c06_linux.runner bridge --proof …` | racine du dépôt (ou n'importe lequel) | non-root |
+| `sudo python3 -m sxag.harness.c06_linux.installer --uninstall` | racine du dépôt | **root** |
+
+Le mot de passe sudo est saisi par l'utilisateur **dans son terminal** ; il
+n'est jamais demandé ni consigné par l'agent. La règle sudoers est étroite
+(lanceur exact, sans `NOPASSWD`). Le preflight non-root n'échoue jamais
+uniquement à cause de `os.geteuid() != 0` : la vérification d'identité root
+appartient à l'installateur (`sudo .../installer --check`).
+
+### Opérations effectuées / non effectuées par l'installation
+
+**Effectuées (toutes en root)** : construction ou réutilisation **vérifiée** du
+venv runtime `/opt/sxag-c06/venv` (chaîne de confiance : pas de lien
+symbolique, `root:root`, non inscriptible par un utilisateur) ; installation du
+juge de confiance `/opt/sxag-c06/trusted/` (0444 root:root, empreintes
+SHA-256 consignées) ; copie du lanceur `/usr/local/sbin/sxag-c06-run` (0755) ;
+écriture du fragment sudoers `/etc/sudoers.d/sxag-c06` (0440, validé `visudo`) ;
+écriture de l'enregistrement `/etc/sxag/c06-install.json` (0600) contenant les
+empreintes du lanceur, du fragment et du juge, le chemin du dépôt et le python
+du runtime ; construction du venv via `pip` **depuis PyPI** (versions épinglées).
+
+**Non effectuées** : aucun `pip install sxag` global ; aucune écriture en dehors
+de `/opt/sxag-c06/`, `/usr/local/sbin/sxag-c06-run`, `/etc/sudoers.d/sxag-c06`,
+`/etc/sxag/` ; aucun daemon/service/timer systemd ; aucune modification des
+paquets `sentinel`/`core`/`detect` du dépôt ; aucun accès réseau autre que
+`pip` pendant l'installation ; aucune modification de la machine hors de ces
+chemins ; le `--uninstall` retire ces composants (le venv runtime et le fichier
+de verrou sont conservés, choix documenté).
+
+### Procédure finale, dans l'ordre
 
 ```bash
-# 1. préconditions en lecture seule (sans root)
+cd /chemin/vers/sentinelX                      # racine du dépôt
+
+# 1. préconditions en lecture seule — SANS root
 python3 -m sxag.harness.c06_linux.runner preflight
 
-# 2. installation root (lanceur + règle sudoers + venv runtime + enregistrement)
-sudo python3 -m sxag.harness.c06_linux.installer
+# 2. tests (hors système) — SANS root, recommandé avant toute installation
+python3 -m pytest tests/test_sxag_c06_linux.py tests/test_sxag_c06_linux_integration.py
 
-# 3. run réel (voix d'élévation étroite, arguments fixés)
+# 3. installation root — vérification complète des préconditions puis objets système
+sudo python3 -m sxag.harness.c06_linux.installer            # ou --check d'abord
+
+# 4. run réel
 sudo /usr/local/sbin/sxag-c06-run
 
-# 4. revérification d'un bundle de preuves
+# 5. revérification du bundle de preuves — SANS root
 python3 -m sxag.harness.c06_linux.runner verify-bundle --evidence-dir sxag/evidence/lot-4b/<run_id>
 
-# 5. retrait (lanceur + fragment sudoers + enregistrement)
+# 6. retrait — root
 sudo python3 -m sxag.harness.c06_linux.installer --uninstall
 ```
 
@@ -146,12 +234,18 @@ python3 -m pytest tests/test_sxag_c06_linux_integration.py
 Les tests unitaires couvrent notamment, en plus du protocole de base : la
 récupération sûre de l'enveloppe du driver (rejet lien symbolique, propriétaire,
 mode inscriptible, taille hors bornes, aucune copie partielle), l'étape du code
-sûre (rejet lien symbolique du dépôt, copie des fichiers réguliers + manifeste),
-la barrière de suppression (processus résiduels → `userdel` jamais exécuté ;
-nettoyage qui conserve compte + HOME), le chemin sysfs dérivé de `ControlGroup`
-(dérivation + sonde sur un vrai scope systemd utilisateur, skip gracieux hors
-session), le juge de confiance (digest non conforme → `BLOCKED` sans exécution ;
-seul le juge installé est lancé, jamais le `verify.py` du dépôt), et les juges
+sûre (rejet lien symbolique du dépôt — **racine de paquet incluse** —, copie des
+fichiers réguliers + manifeste), la barrière de suppression dans son intégralité
+(cgroup vide, cgroup non vide, lecture impossible `None`, `ControlGroup` absent
+ou `/`, UID non établi, scope toujours actif, scope terminé avec preuve
+vérifiable : `userdel` jamais exécuté sans preuve, compte + HOME conservés), le
+chemin sysfs dérivé de `ControlGroup` (dérivation + sonde sur un vrai scope
+systemd utilisateur, skip gracieux hors session), le juge de confiance (digest
+non conforme → `BLOCKED` sans exécution ; seul le juge installé est lancé, jamais
+le `verify.py` du dépôt), la chaîne de confiance du runtime Python exécuté en
+root (liens symboliques, propriétaires non-root, modes inscriptibles, venv
+préexistant non fiable refusé, `verify_install_record` en refus/exécution), le
+preflight non privilégié (identité root réservée à l'installeur), et les juges
 I03/I05/I07.
 
 La validation Linux **réelle** (compte éphémère, scope systemd, verrou root,

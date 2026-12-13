@@ -3,9 +3,16 @@
 
 Installe (en root, via sudo) les objets de la méthode de référence C8 §7.4 :
 
-1. préconditions vérifiées (outils, cgroup2, sudoers.d, /run/lock, dépôt) ;
+1. préconditions vérifiées — **lecture seule, exécutables sans privilège**
+   (`preflight_checks` : outils, cgroup2, sudoers.d, /run/lock, dépôt ; la
+   vérification d'identité root n'est ajoutée que si l'appelant est déjà root,
+   cf. `--check`) ;
 2. runtime venv minimal root `/opt/sxag-c06/venv` (rich, PyYAML, typer —
-   versions épinglées identiques au venv du dépôt), lisible par tous ;
+   versions épinglées identiques au venv du dépôt), lisible par tous. Un venv
+   **préexistant n'est jamais réutilisé aveuglément** : sa chaîne de confiance
+   (`runtime_tree_trust` — aucun lien symbolique, `root:root`, non inscriptible
+   par un utilisateur) est vérifiée avant réutilisation ; doute => refus explicite
+   (`--rebuild-venv`). Le venv fraîchement créé est vérifié de même ;
 3. lanceur `/usr/local/sbin/sxag-c06-run` (0755 root:root, copie de
    `sxag/harness/c06_linux/launcher.py`) ;
 4. juge de confiance `/opt/sxag-c06/trusted/` (0755 root:root) : `verify.py`,
@@ -18,6 +25,12 @@ Installe (en root, via sudo) les objets de la méthode de référence C8 §7.4 :
 6. enregistrement d'installation `/etc/sxag/c06-install.json` (0600 root:root)
    avec empreintes du lanceur, du fragment sudoers et du juge de confiance,
    chemin du dépôt et runtime python.
+
+SXAG n'est **pas** installé globalement : `python3 -m sxag...` résout le paquet
+depuis la racine du dépôt courante. `sudo python3 -m ...installer` exécute donc
+le code de l'installeur **du checkout courant** avec les privilèges root — à
+lancer depuis un checkout connu. L'installeur ne dépend que de la bibliothèque
+standard ; les dépendances tiers du run vivent dans `/opt/sxag-c06/venv`.
 
 `--uninstall` retire le fragment sudoers, le lanceur, le juge de confiance et
 l'enregistrement (conservation documentée du venv runtime et du fichier de
@@ -83,10 +96,24 @@ def check(name: str, condition: bool, detail: str = "") -> dict:
     return {"name": name, "ok": bool(condition), "detail": detail}
 
 
-def preflight_checks(repo: Path) -> list:
-    """Préconditions de la méthode (C8 §7.4) — aucune n'est acquise d'office."""
+def preflight_checks(repo: Path, euid: int = None) -> list:
+    """Préconditions C8 §7.4 — **lecture seule, exécutables sans privilège**.
+
+    `euid` (défaut : euid courant) ne déclenche la vérification d'identité root
+    que si l'appelant est déjà root (cas de l'installateur `--check`, invoqué
+    avec sudo). Un preflight exécuté par le propriétaire **sans** root n'échoue
+    donc jamais uniquement à cause de `os.geteuid() != 0` : les vérifications
+    qui exigent réellement les privilèges (identité, puis écritures effectives
+    de l'installation) appartiennent à l'installateur, pas au preflight.
+
+    Tout ce qui est listé ici est vérifiable en lecture seule : outils du PATH,
+    répertoires système (`stat`), fichiers du dépôt.
+    """
+    if euid is None:
+        euid = os.geteuid()
     results = []
-    results.append(check("euid root", os.geteuid() == 0, "euid=%d" % os.geteuid()))
+    if euid == 0:
+        results.append(check("euid root", True, "euid=0"))
     for tool in REQUIRED_TOOLS:
         found = shutil.which(tool) is not None
         results.append(check("outil %s" % tool, found, found or "absent du PATH"))
@@ -114,10 +141,80 @@ def preflight_checks(repo: Path) -> list:
     return results
 
 
+def runtime_trust_entry(path) -> dict:
+    """Constat de confiance d'un chemin du runtime exécuté en root.
+
+    Un interpréteur Python exécuté en root doit être inattaquable par un
+    utilisateur non privilégié. Vérifié avec `lstat` (jamais `stat`, qui
+    suivrait un lien) : existence effective, absence de lien symbolique,
+    propriétaire `root:root`, non inscriptible par groupe/autres.
+    """
+    entry = {"path": str(path), "exists": False, "is_symlink": False, "ok": False,
+             "uid": None, "gid": None, "mode": None, "reason": ""}
+    try:
+        info = os.lstat(path)
+    except OSError as exc:
+        entry["reason"] = "illisible: %s" % exc
+        return entry
+    entry["exists"] = True
+    entry["is_symlink"] = stat.S_ISLNK(info.st_mode)
+    entry["uid"] = info.st_uid
+    entry["gid"] = info.st_gid
+    entry["mode"] = oct(info.st_mode & 0o777)
+    if entry["is_symlink"]:
+        entry["reason"] = "lien symbolique refusé"
+        return entry
+    if info.st_uid != 0 or info.st_gid != 0:
+        entry["reason"] = "propriétaire non-root (%s:%s)" % (info.st_uid, info.st_gid)
+        return entry
+    if info.st_mode & 0o022:
+        entry["reason"] = "inscriptible par groupe/autres (mode %s)" % entry["mode"]
+        return entry
+    entry["ok"] = True
+    return entry
+
+
+def runtime_tree_trust(venv=None) -> dict:
+    """Chaîne de confiance du runtime Python exécuté en root (réutilisé ou créé).
+
+    Chemins couverts : `/opt`, `RUNTIME_ROOT` (`/opt/sxag-c06`), le venv, son
+    `bin/` et son interpréteur `bin/python`. `all_ok` n'est vrai que si **chaque**
+    chemin passe `runtime_trust_entry` : un seul maillon douteux (lien
+    symbolique, propriétaire non-root, mode inscriptible, absence) rend le runtime
+    non fiable.
+    """
+    venv_dir = Path(venv) if venv else RUNTIME_VENV
+    paths = [Path("/opt"), RUNTIME_ROOT, venv_dir, venv_dir / "bin", venv_dir / "bin" / "python"]
+    entries = [runtime_trust_entry(path) for path in paths]
+    return {"paths": entries, "all_ok": all(entry["ok"] for entry in entries)}
+
+
+def runtime_trust_detail(report: dict) -> str:
+    return "; ".join("%s (%s)" % (entry["path"], entry["reason"])
+                     for entry in report["paths"] if not entry["ok"])
+
+
 def build_runtime_venv(rebuild: bool) -> str:
-    """Construit (ou réutilise) le venv runtime minimal, lisible par tous."""
+    """Construit (ou réutilise) le venv runtime minimal, lisible par tous.
+
+    Un venv **préexistant** n'est JAMAIS réutilisé aveuglément : sa chaîne de
+    confiance (`runtime_tree_trust`) est d'abord vérifiée — aucun lien symbolique,
+    propriété `root:root`, non inscriptible par un utilisateur. Un environnement
+    préexistant non fiable est refusé avec une erreur explicite (`--rebuild-venv`)
+    plutôt que d'exécuter en root un interpréteur non vérifié. Le venv
+    fraîchement créé est vérifié de la même façon (fail-closed).
+    """
+    if RUNTIME_VENV.is_symlink():
+        raise RuntimeError("le venv runtime est un lien symbolique: %s" % RUNTIME_VENV)
+    if RUNTIME_ROOT.is_symlink():
+        raise RuntimeError("le répertoire runtime est un lien symbolique: %s" % RUNTIME_ROOT)
     if RUNTIME_VENV.exists():
         if not rebuild:
+            trust = runtime_tree_trust()
+            if not trust["all_ok"]:
+                raise RuntimeError(
+                    "venv runtime préexistant non fiable: %s — relancer avec --rebuild-venv"
+                    % runtime_trust_detail(trust))
             rc = subprocess.run(
                 [str(RUNTIME_PYTHON), "-c", "import rich, yaml, typer"],
                 capture_output=True,
@@ -133,6 +230,9 @@ def build_runtime_venv(rebuild: bool) -> str:
     subprocess.run([str(RUNTIME_PYTHON), "-c",
                     "import rich, yaml, typer; print(rich.__version__)"], check=True)
     subprocess.run(["chmod", "-R", "a+rX", str(RUNTIME_ROOT)], check=True)
+    trust = runtime_tree_trust()
+    if not trust["all_ok"]:
+        raise RuntimeError("venv runtime créé non fiable: %s" % runtime_trust_detail(trust))
     return "construit (%s)" % pinned
 
 

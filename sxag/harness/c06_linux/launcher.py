@@ -9,8 +9,10 @@ sudoers ne le remplace (IC-T12).
 
 Orchestration (treize étapes, C8 §7.4 / plan C.2.2) :
 
-1. vérification de l'enregistrement d'installation et de l'empreinte du
-   lanceur ;
+1. vérification de l'enregistrement d'installation, de l'empreinte du lanceur
+   et de la **chaîne de confiance** du runtime Python exécuté en root
+   (interpréteur, venv, `/opt`, `/opt/sxag-c06`, juge de confiance : aucun lien
+   symbolique, `root:root`, non inscriptible par un utilisateur) ;
 2. verrou exclusif root (`flock(LOCK_EX|LOCK_NB)`, 0600) acquis avant le
    premier processus de test ; une seconde tentative est refusée (sonde
    exécutée pendant le run) ;
@@ -22,8 +24,12 @@ Orchestration (treize étapes, C8 §7.4 / plan C.2.2) :
 6. scans `/proc` du UID du run (début/pendant/fin) : aucun processus hors
    groupe ;
 7. audit root des bases SQLite sous le HOME du run ;
-8. fin vérifiée (groupe vide, aucun processus résiduel) puis suppression du
-   compte, du HOME et du répertoire ;
+8. barrière de suppression : preuve **positive** d'absence de processus — seul
+   `cgroup.procs == []` fait foi ; `None`, chemin absent ou `ControlGroup` non
+   vérifiable exigent une preuve indépendante de terminaison du scope systemd
+   (`systemctl show` : `inactive`/`failed`/`not-found`). Sans preuve, le compte
+   et le HOME sont conservés et le run est signalé `BLOCKED` (`userdel` n'est
+   jamais exécuté) ;
 9. juge final (`verify.py`, nonce éphémère par environnement) → verdict ;
 10. copie des preuves dans `sxag/evidence/lot-4b/<run_id>/` du dépôt,
     propriété rendue à l'utilisateur sudo ;
@@ -78,6 +84,14 @@ INSTALL_RECORD_PATH = "/etc/sxag/c06-install.json"
 # utilisateur n'est jamais exécuté en root.
 TRUSTED_DIR = "/opt/sxag-c06/trusted"
 TRUSTED_FILES = ("verify.py", "proof.py", "constants.py")
+# runtime Python exécuté en root (interprète du juge de confiance) : lui aussi
+# doit être inattaquable par un utilisateur non privilégié.
+RUNTIME_ROOT = "/opt/sxag-c06"
+RUNTIME_VENV = RUNTIME_ROOT + "/venv"
+RUNTIME_PYTHON = RUNTIME_VENV + "/bin/python"
+# chaîne des répertoires parents de /opt/sxag-c06/trusted : si l'un d'eux était
+# inscriptible par un utilisateur, l'arbre de confiance ne le serait plus.
+RUNTIME_PARENT_CHAIN = ("/opt", "/opt/sxag-c06")
 LOCK_PATH = "/run/lock/sxag-c06-run.lock"
 STAGING_ROOT = "/run/sxag-c06"
 HOME_BASE = "/home"
@@ -111,6 +125,81 @@ def sha256_file(path: Path) -> str:
         for chunk in iter(lambda: handle.read(65536), b""):
             digest.update(chunk)
     return digest.hexdigest()
+
+
+def runtime_trust_entry(path) -> dict:
+    """Constat de confiance d'un chemin exécuté en root (interprète, venv, répertoire).
+
+    Un interpréteur Python exécuté en root doit être inattaquable par un
+    utilisateur non privilégié. On vérifie, avec `lstat` (jamais `stat`, qui
+    suivrait un lien) :
+
+    - existence effective (absent => non établi, fail-closed) ;
+    - pas un lien symbolique (une redirection vers un arbre contrôlé par un
+      utilisateur invaliderait toute la chaîne) ;
+    - propriétaire `root:root` (uid 0, gid 0) ;
+    - non inscriptible par groupe/autres (`mode & 0o022 == 0`).
+
+    `expect` : `"file"` (régulier), `"dir"` ou `None` (les deux acceptés).
+    """
+    entry = {"path": str(path), "exists": False, "is_symlink": False, "ok": False,
+             "uid": None, "gid": None, "mode": None, "reason": ""}
+    try:
+        info = os.lstat(path)
+    except OSError as exc:
+        entry["reason"] = "illisible: %s" % exc
+        return entry
+    entry["exists"] = True
+    entry["is_symlink"] = stat.S_ISLNK(info.st_mode)
+    entry["uid"] = info.st_uid
+    entry["gid"] = info.st_gid
+    entry["mode"] = oct(info.st_mode & 0o777)
+    if entry["is_symlink"]:
+        entry["reason"] = "lien symbolique refusé"
+        return entry
+    if info.st_uid != 0 or info.st_gid != 0:
+        entry["reason"] = "propriétaire non-root (%s:%s)" % (info.st_uid, info.st_gid)
+        return entry
+    if info.st_mode & 0o022:
+        entry["reason"] = "inscriptible par groupe/autres (mode %s)" % entry["mode"]
+        return entry
+    entry["ok"] = True
+    return entry
+
+
+def runtime_trust_report(paths) -> dict:
+    """Rapport de confiance agrégé de la chaîne runtime exécutée en root.
+
+    `all_ok` est vrai seulement si **chaque** chemin passe `runtime_trust_entry`.
+    Tout doute (lien, propriétaire, mode, absence) rend le runtime non fiable :
+    le lanceur refuse (fail-closed) plutôt que d'exécuter un interpréteur non
+    vérifié en root.
+    """
+    entries = [runtime_trust_entry(path) for path in paths]
+    return {"paths": entries, "all_ok": all(entry["ok"] for entry in entries)}
+
+
+def runtime_trust_paths(runtime_python=None, runtime_venv=None, trusted_dir=None) -> list:
+    """Chemins du runtime Python exécuté en root + chaîne parente (dédupliqués).
+
+    Comprend l'interpréteur, le venv, les répertoires parents de
+    `/opt/sxag-c06/trusted` et le répertoire du juge de confiance lui-même.
+    """
+    raw = list(RUNTIME_PARENT_CHAIN)
+    raw.append(RUNTIME_ROOT)
+    if runtime_venv:
+        raw.append(runtime_venv)
+    if runtime_python:
+        raw.append(runtime_python)
+    if trusted_dir:
+        raw.append(trusted_dir)
+    seen, unique = set(), []
+    for item in raw:
+        key = str(item)
+        if key not in seen:
+            seen.add(key)
+            unique.append(item)
+    return unique
 
 
 def read_git_head_commit(repo_path: Path):
@@ -518,14 +607,29 @@ def verify_install_record(ctx: RunContext) -> dict:
     if not trusted_ok:
         raise RuntimeError("juge de confiance root-owned non établi (voir install_record.trusted): %s"
                            % trusted_dir)
+    # Runtime Python exécuté en root (interprète du juge) : chaîne de confiance
+    # complète — interpréteur, venv, répertoires parents de /opt/sxag-c06/trusted.
+    # Aucun lien symbolique, aucun chemin possédé ou inscriptible par un
+    # utilisateur non privilégié : sans cela, l'interpréteur root pourrait être
+    # substitué (LD_PRELOAD, PYTHONPATH, remplacement du binaire).
+    runtime_python = record.get("runtime_python", "")
+    runtime_venv = record.get("runtime_venv", "") or RUNTIME_VENV
+    runtime_paths = runtime_trust_paths(
+        runtime_python=runtime_python, runtime_venv=runtime_venv, trusted_dir=trusted_dir)
+    runtime_trust = runtime_trust_report(runtime_paths)
+    ctx.obs["install_record"]["runtime_trust"] = runtime_trust
+    if not runtime_trust["all_ok"]:
+        bad = [entry["path"] for entry in runtime_trust["paths"] if not entry["ok"]]
+        raise RuntimeError(
+            "chaîne du runtime Python non fiable (voir install_record.runtime_trust): %s"
+            % ", ".join(bad))
+    if not runtime_python or not os.access(runtime_python, os.X_OK):
+        raise RuntimeError("runtime python du run non exécutable: %r" % (runtime_python,))
     repo_path = Path(record.get("repo_path", ""))
     package_dir = repo_path / REPO_PACKAGE_DIR
     for name in DRIVER_FILES:
         if not (package_dir / name).is_file():
             raise RuntimeError("fichier du harnais absent du dépôt: %s" % (package_dir / name))
-    runtime_python = record.get("runtime_python", "")
-    if not runtime_python or not os.access(runtime_python, os.X_OK):
-        raise RuntimeError("runtime python du run non exécutable: %r" % (runtime_python,))
     return record
 
 
@@ -691,11 +795,24 @@ def safe_copy_file(src: Path, dst: Path) -> None:
 def safe_copy_tree(src: Path, dst: Path) -> int:
     """Copie récursive du dépôt refusant liens symboliques et fichiers spéciaux.
 
-    Remplace `shutil.copytree` (qui suit les liens par défaut) pour que le code
-    étapé en root ne puisse jamais contenir le contenu d'un lien pointant hors du
-    dépôt. Retourne le nombre de fichiers copiés.
+    La **racine** elle-même est vérifiée avec `lstat` : un répertoire de paquet
+    qui serait un lien symbolique (ou un chemin redirigeant hors du dépôt attendu)
+    est refusé avant toute lecture. Même règle pour chaque entrée et chaque
+    sous-répertoire (récursion). Remplace `shutil.copytree` (qui suit les liens
+    par défaut) pour que le code étapé en root ne puisse jamais contenir le
+    contenu d'un lien pointant hors du dépôt. Retourne le nombre de fichiers
+    copiés.
     """
     count = 0
+    # racine source : un paquet entier peut être un lien vers l'extérieur.
+    try:
+        root_info = os.lstat(src)
+    except OSError as exc:
+        raise RuntimeError("source du dépôt illisible: %s" % src) from exc
+    if stat.S_ISLNK(root_info.st_mode):
+        raise RuntimeError("répertoire source du dépôt en lien symbolique refusé: %s" % src)
+    if not stat.S_ISDIR(root_info.st_mode):
+        raise RuntimeError("source du dépôt non répertoire refusée: %s" % src)
     dst.mkdir(parents=True, exist_ok=True)
     os.chmod(dst, 0o755)
     for entry in sorted(src.iterdir()):
@@ -976,45 +1093,111 @@ def audit_databases(ctx: RunContext) -> None:
     ctx.flush()
 
 
-def deletion_barrier(ctx: RunContext) -> dict:
-    """Barrière de suppression : aucun processus du run ne subsiste avant userdel.
+def scope_finished(unit: str):
+    """Preuve indépendante que le scope systemd est terminé (cgroup disparu).
 
-    Vérifie **fraîchement** (relit le système, pas les observations périmées) :
+    Quand `cgroup.procs` n'est plus lisible (chemin sysfs absent après collecte
+    systemd), une preuve indépendante et fiable est exigée avant toute
+    suppression de compte :
 
-    - `cgroup.procs` du scope vide — le chemin sysfs réel est reconstruit depuis
-      `ControlGroup` (jamais deviné) ; si le sysfs a disparu, le scope est vidé et
-      collecté par systemd (cas normal en fin de run) ;
-    - aucun processus possédant le UID éphémère (scan `/proc` frais).
+    - `LoadState=not-found` — l'unité a été supprimée : aucun processus ne peut y
+      être attaché ;
+    - `ActiveState=inactive` / `failed` — tous les processus du scope sont arrêtés.
 
-    Retourne `{ok, cgroup_procs, uid_processes, detail}`. `ok=False` => ne jamais
-    `userdel` : conserver le compte et le HOME et signaler BLOCKED. Supprimer un
-    compte dont des processus tournent encore laisserait des processus orphelins
-    sans compte, ce qui serait pire.
+    Tout autre état — `active`, `activating`, `reloading`, valeur inattendue,
+    réponse inexploitable ou commande en échec — est traité comme **non terminé**
+    (fail-closed). Un état inconnu n'est jamais une preuve d'absence.
     """
-    result = {"ok": False, "cgroup_procs": None, "uid_processes": [], "detail": ""}
+    if not unit:
+        return False, "unité non établie : aucune preuve de terminaison"
+    rc, stdout, stderr = run_command(
+        ["systemctl", "show", unit, "-p", "ActiveState", "-p", "LoadState", "--value"],
+        timeout=20)
+    if rc != 0:
+        return False, "systemctl show échoué (rc=%s): %s" % (rc, stderr.strip()[:200])
+    lines = [line.strip().lower() for line in stdout.splitlines() if line.strip()]
+    if len(lines) < 2:
+        return False, "réponse systemctl inexploitable: %r" % stdout[:200]
+    active, loaded = lines[0], lines[1]
+    if loaded == "not-found":
+        return True, "LoadState=not-found (scope supprimé)"
+    if active in ("activating", "active", "reloading"):
+        return False, "ActiveState=%s (scope non terminé)" % active
+    if active in ("inactive", "failed"):
+        return True, "ActiveState=%s" % active
+    return False, "ActiveState=%r inattendu" % active
+
+
+def deletion_barrier(ctx: RunContext) -> dict:
+    """Barrière de suppression : preuve positive d'absence de processus avant userdel.
+
+    Règle stricte : **seul `cgroup.procs == []`** prouve que le cgroup est vide.
+    `None` (lecture impossible), un chemin absent ou un `ControlGroup` non
+    vérifiable ne prouvent **rien** : un état inconnu n'est jamais traité comme
+    une preuve d'absence de processus. Dans ces cas, une preuve indépendante et
+    fiable est exigée (le scope systemd terminé ou supprimé, cf.
+    `scope_finished`) ; sans elle, `ok=False` — le compte temporaire et son HOME
+    sont **conservés**, `userdel` n'est jamais exécuté et l'échec est consigné
+    (verdict `BLOCKED`).
+
+    Supprimer un compte dont des processus tournent encore laisserait des
+    processus orphelins sans compte, ce qui serait pire qu'un compte conservé.
+
+    Retourne `{ok, cgroup_procs, uid_processes, detail, scope_finished}`.
+    """
+    result = {"ok": False, "cgroup_procs": None, "uid_processes": [],
+              "detail": "", "scope_finished": None}
     uid = ctx.account_uid
-    # 1) cgroup.procs (chemin sysfs réel dérivé de ControlGroup)
+    # 0) l'identité du compte doit être établie : sans elle, aucune preuve n'est
+    #    possible (pas de scan UID, pas de corrélation au scope).
+    if uid is None or uid < 0:
+        result["detail"] = ("UID du compte non établi : aucune preuve d'absence "
+                            "de processus (FAIL-CLOSED)")
+        return result
     cgroup = ctx.obs.get("cgroup", {}) if isinstance(ctx.obs.get("cgroup"), dict) else {}
     cg = cgroup.get("control_group")
     sysfs = cgroup_sysfs_path(cg)
-    if sysfs is not None and sysfs.exists():
+    scope_evidence = None
+    if sysfs is None:
+        # ControlGroup absent/invalide : aucune corrélation possible avec un
+        # scope, donc aucune preuve de cgroup. Fail-closed.
+        result["detail"] = ("ControlGroup non vérifiable (%r) : aucune preuve "
+                            "d'absence de processus (FAIL-CLOSED)" % (cg,))
+        return result
+    if not sysfs.exists():
+        # cgroup disparu (collecté par systemd) : preuve indépendante exigée.
+        scope_evidence = "chemin sysfs absent (%s)" % sysfs
+    else:
         procs = read_cgroup_procs(sysfs)
+        if procs is None:
+            # Lecture impossible : None n'est PAS une preuve d'absence.
+            result["detail"] = ("lecture de cgroup.procs impossible (%s) : absence "
+                                "de processus NON établie (FAIL-CLOSED)" % sysfs)
+            return result
         result["cgroup_procs"] = procs
         if procs:
             result["detail"] = "cgroup.procs non vide: %r" % (procs,)
             return result
-    else:
-        # sysfs absent : scope vidé/collecté par systemd — on s'en fie du scan UID.
-        result["cgroup_procs"] = []
-    # 2) scan UID frais : aucun processus du compte éphémère
-    if uid is not None and uid >= 0:
-        entries = uid_processes(uid)
-        result["uid_processes"] = entries
-        if entries:
-            result["detail"] = "processus résiduels du UID %d: %r" % (uid, entries)
+        # procs == [] : preuve directe et suffisante que le cgroup est vide.
+    if scope_evidence is not None:
+        finished, detail = scope_finished(ctx.unit)
+        result["scope_finished"] = finished
+        if not finished:
+            result["detail"] = ("%s et scope non prouvé terminé : %s (FAIL-CLOSED)"
+                                % (scope_evidence, detail))
             return result
+        result["scope_finished_detail"] = detail
+        result["cgroup_procs"] = []
+    # scan UID frais : aucun processus possédant l'UID éphémère
+    entries = uid_processes(uid)
+    result["uid_processes"] = entries
+    if entries:
+        result["detail"] = "processus résiduels du UID %d: %r" % (uid, entries)
+        return result
     result["ok"] = True
-    result["detail"] = "barrière franchie : cgroup.procs vide, aucun processus du UID"
+    result["detail"] = ("barrière franchie : cgroup.procs vide"
+                        + (" et scope prouvé terminé" if scope_evidence else "")
+                        + ", aucun processus du UID")
     return result
 
 

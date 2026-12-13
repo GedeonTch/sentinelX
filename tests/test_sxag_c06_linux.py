@@ -16,9 +16,11 @@ import fcntl
 import hashlib
 import json
 import os
+import stat
 import subprocess
 import sys
 import tempfile
+import types
 import uuid
 from pathlib import Path
 
@@ -375,6 +377,15 @@ def test_protocol_constants_no_drift():
     assert launcher.TRUSTED_DIR == constants.TRUSTED_DIR
     assert launcher.TRUSTED_FILES == constants.TRUSTED_FILES
     assert verify.TRUSTED_FILES == constants.TRUSTED_FILES
+    # runtime Python exécuté en root : mêmes chemins côté lanceur, installeur et
+    # constantes partagées (une dérive ferait vérifier un autre arbre).
+    assert launcher.RUNTIME_ROOT == constants.RUNTIME_ROOT
+    assert launcher.RUNTIME_VENV == constants.RUNTIME_VENV
+    assert launcher.RUNTIME_PYTHON == constants.RUNTIME_PYTHON
+    from sxag.harness.c06_linux import installer
+    assert str(installer.RUNTIME_ROOT) == constants.RUNTIME_ROOT
+    assert str(installer.RUNTIME_VENV) == constants.RUNTIME_VENV
+    assert str(installer.RUNTIME_PYTHON) == constants.RUNTIME_PYTHON
 
     assert verify.CAP_EFF_ZERO == "0" * 16
     assert constants.RUNTIME_PACKAGES == (("rich", "15.0.0"), ("PyYAML", "6.0.3"), ("typer", "0.27.2"))
@@ -1239,7 +1250,9 @@ def test_deletion_barrier_blocks_on_residual_uid_processes(monkeypatch, tmp_path
     launcher, ctx = _make_run_ctx(monkeypatch, tmp_path)
     ctx.account_uid = 4321
     ctx.obs["cgroup"]["control_group"] = "/system.slice/c06-x.scope"
-    # sysfs absent (scope vidé) mais un processus du UID subsiste
+    # sysfs absent (scope vidé ET prouvé terminé) mais un processus du UID
+    # subsiste : le scan frais doit bloquer.
+    monkeypatch.setattr(launcher, "scope_finished", lambda unit: (True, "ActiveState=inactive"))
     monkeypatch.setattr(launcher, "uid_processes",
                         lambda uid: [{"pid": 9999, "uid": uid, "cmdline": "residual",
                                       "cgroup": "0::/system.slice/c06-x.scope"}])
@@ -1252,10 +1265,158 @@ def test_deletion_barrier_passes_when_clean(monkeypatch, tmp_path):
     launcher, ctx = _make_run_ctx(monkeypatch, tmp_path)
     ctx.account_uid = 4321
     ctx.obs["cgroup"]["control_group"] = "/system.slice/c06-x.scope"
+    # preuve directe : cgroup.procs == [] (le sysfs dérivé existe et est vide)
+    real_sysfs = Path("/sys/fs/cgroup/system.slice/c06-x.scope")
+    monkeypatch.setattr(launcher, "cgroup_sysfs_path", lambda cg: real_sysfs)
+    monkeypatch.setattr(Path, "exists", lambda self: True)
     monkeypatch.setattr(launcher, "uid_processes", lambda uid: [])
     monkeypatch.setattr(launcher, "read_cgroup_procs", lambda path: [])
     barrier = launcher.deletion_barrier(ctx)
     assert barrier["ok"] is True
+    # cgroup.procs == [] : la preuve est la liste vide, pas un état inconnu
+    assert barrier["cgroup_procs"] == []
+    assert barrier["detail"].startswith("barrière franchie : cgroup.procs vide")
+
+
+def test_deletion_barrier_blocks_when_cgroup_procs_unreadable(monkeypatch, tmp_path):
+    # None (lecture impossible) n'est PAS une preuve d'absence de processus :
+    # fail-closed, même si le scan UID est vide.
+    launcher, ctx = _make_run_ctx(monkeypatch, tmp_path)
+    ctx.account_uid = 4321
+    ctx.obs["cgroup"]["control_group"] = "/system.slice/c06-x.scope"
+    real_sysfs = Path("/sys/fs/cgroup/system.slice/c06-x.scope")
+    monkeypatch.setattr(launcher, "cgroup_sysfs_path", lambda cg: real_sysfs)
+    monkeypatch.setattr(Path, "exists", lambda self: True)
+    monkeypatch.setattr(launcher, "read_cgroup_procs", lambda path: None)
+    monkeypatch.setattr(launcher, "uid_processes", lambda uid: [])
+    monkeypatch.setattr(launcher, "scope_finished", lambda unit: (True, "prouvé"))
+    barrier = launcher.deletion_barrier(ctx)
+    assert barrier["ok"] is False
+    assert "impossible" in barrier["detail"]
+    assert "NON établie" in barrier["detail"]
+
+
+def test_deletion_barrier_blocks_when_control_group_unverifiable(monkeypatch, tmp_path):
+    # ControlGroup absent ou invalide : aucune corrélation possible avec un
+    # scope, donc aucune preuve — fail-closed même si le scan UID est vide.
+    launcher, ctx = _make_run_ctx(monkeypatch, tmp_path)
+    ctx.account_uid = 4321
+    ctx.obs["cgroup"]["control_group"] = None
+    ctx.unit = "c06-x.scope"
+    monkeypatch.setattr(launcher, "uid_processes", lambda uid: [])
+    monkeypatch.setattr(launcher, "scope_finished", lambda unit: (True, "prouvé"))
+    barrier = launcher.deletion_barrier(ctx)
+    assert barrier["ok"] is False
+    assert "non vérifiable" in barrier["detail"]
+    assert barrier["scope_finished"] is None  # aucune preuve de scope recherchée
+
+
+def test_deletion_barrier_blocks_when_control_group_is_root(monkeypatch, tmp_path):
+    # ControlGroup == "/" (racine cgroup v2) : chemin non dérivable, fail-closed.
+    launcher, ctx = _make_run_ctx(monkeypatch, tmp_path)
+    ctx.account_uid = 4321
+    ctx.obs["cgroup"]["control_group"] = "/"
+    monkeypatch.setattr(launcher, "uid_processes", lambda uid: [])
+    monkeypatch.setattr(launcher, "scope_finished", lambda unit: (True, "prouvé"))
+    barrier = launcher.deletion_barrier(ctx)
+    assert barrier["ok"] is False
+    assert "non vérifiable" in barrier["detail"]
+
+
+def test_deletion_barrier_blocks_when_uid_unknown(monkeypatch, tmp_path):
+    # UID du compte non établi : aucune preuve possible (ni scan, ni corrélation).
+    launcher, ctx = _make_run_ctx(monkeypatch, tmp_path)
+    ctx.account_uid = None
+    ctx.obs["cgroup"]["control_group"] = "/system.slice/c06-x.scope"
+    monkeypatch.setattr(launcher, "uid_processes", lambda uid: [])
+    monkeypatch.setattr(launcher, "read_cgroup_procs", lambda path: [])
+    barrier = launcher.deletion_barrier(ctx)
+    assert barrier["ok"] is False
+    assert "UID du compte non établi" in barrier["detail"]
+
+
+def test_deletion_barrier_blocks_when_scope_still_active(monkeypatch, tmp_path):
+    # cgroup disparu mais le scope est toujours actif : sans preuve de
+    # terminaison, le compte et le HOME sont conservés.
+    launcher, ctx = _make_run_ctx(monkeypatch, tmp_path)
+    ctx.account_uid = 4321
+    ctx.unit = "c06-x.scope"
+    ctx.obs["cgroup"]["control_group"] = "/system.slice/c06-x.scope"
+    real_sysfs = Path("/sys/fs/cgroup/system.slice/c06-x.scope")
+    monkeypatch.setattr(launcher, "cgroup_sysfs_path", lambda cg: real_sysfs)
+    monkeypatch.setattr(Path, "exists", lambda self: False)  # sysfs collecté
+    monkeypatch.setattr(launcher, "uid_processes", lambda uid: [])
+    monkeypatch.setattr(launcher, "scope_finished",
+                        lambda unit: (False, "ActiveState=active (scope non terminé)"))
+    barrier = launcher.deletion_barrier(ctx)
+    assert barrier["ok"] is False
+    assert "non prouvé terminé" in barrier["detail"]
+    assert "FAIL-CLOSED" in barrier["detail"]
+    assert barrier["scope_finished"] is False
+
+
+def test_deletion_barrier_passes_when_scope_finished_proven(monkeypatch, tmp_path):
+    # cgroup disparu, preuve indépendance vérifiable (scope supprimé/terminé)
+    # et scan UID vide : la barrière peut être franchie.
+    launcher, ctx = _make_run_ctx(monkeypatch, tmp_path)
+    ctx.account_uid = 4321
+    ctx.unit = "c06-x.scope"
+    ctx.obs["cgroup"]["control_group"] = "/system.slice/c06-x.scope"
+    real_sysfs = Path("/sys/fs/cgroup/system.slice/c06-x.scope")
+    monkeypatch.setattr(launcher, "cgroup_sysfs_path", lambda cg: real_sysfs)
+    monkeypatch.setattr(Path, "exists", lambda self: False)  # sysfs collecté
+    monkeypatch.setattr(launcher, "uid_processes", lambda uid: [])
+    monkeypatch.setattr(launcher, "scope_finished",
+                        lambda unit: (True, "LoadState=not-found (scope supprimé)"))
+    barrier = launcher.deletion_barrier(ctx)
+    assert barrier["ok"] is True
+    assert barrier["scope_finished"] is True
+    assert "scope prouvé terminé" in barrier["detail"]
+
+
+# --- scope_finished : preuve indépendante de terminaison (fail-closed) --------
+
+def _show_result(active: str, loaded: str, rc: int = 0) -> str:
+    return "%s\n%s" % (active, loaded)
+
+
+@pytest.mark.parametrize("active,loaded,expected", [
+    ("inactive", "loaded", True),    # tous les processus arrêtés
+    ("failed", "loaded", True),      # scope en échec : plus de processus
+    ("inactive", "not-found", True), # unité supprimée
+    ("active", "loaded", False),     # scope vivant
+    ("activating", "loaded", False), # démarrage en cours
+    ("reloading", "loaded", False),  # rechargement en cours
+])
+def test_scope_finished_interpretation(monkeypatch, active, loaded, expected):
+    launcher, _ = _make_run_ctx(monkeypatch, Path("/tmp/sxag-test-scope-fin"))
+    monkeypatch.setattr(launcher, "run_command",
+                        lambda args, timeout=60: (0, _show_result(active, loaded), ""))
+    finished, detail = launcher.scope_finished("c06-x.scope")
+    assert finished is expected
+
+
+def test_scope_finished_fails_closed_on_command_error(monkeypatch):
+    launcher, _ = _make_run_ctx(monkeypatch, Path("/tmp/sxag-test-scope-fin"))
+    monkeypatch.setattr(launcher, "run_command", lambda args, timeout=60: (1, "", "boom"))
+    finished, detail = launcher.scope_finished("c06-x.scope")
+    assert finished is False
+    assert "systemctl show échoué" in detail
+
+
+def test_scope_finished_fails_closed_on_unusable_answer(monkeypatch):
+    launcher, _ = _make_run_ctx(monkeypatch, Path("/tmp/sxag-test-scope-fin"))
+    monkeypatch.setattr(launcher, "run_command", lambda args, timeout=60: (0, "", ""))
+    finished, detail = launcher.scope_finished("c06-x.scope")
+    assert finished is False
+    assert "inexploitable" in detail
+
+
+def test_scope_finished_fails_closed_without_unit(monkeypatch):
+    launcher, _ = _make_run_ctx(monkeypatch, Path("/tmp/sxag-test-scope-fin"))
+    finished, detail = launcher.scope_finished("")
+    assert finished is False
+    assert "unité non établie" in detail
 
 
 def test_delete_account_refuses_when_barrier_fails(monkeypatch, tmp_path):
@@ -1321,6 +1482,12 @@ def test_cleanup_failed_run_deletes_when_barrier_passes(monkeypatch, tmp_path):
     ctx.home = tmp_path / "home-c06-x"
     ctx.home.mkdir()
     ctx.obs["cgroup"]["control_group"] = "/system.slice/c06-x.scope"
+    # preuve directe cgroup.procs == [] (sysfs dérivé réellement vidé) + scan UID
+    # vide. Le chemin sysfs est un vrai répertoire sous tmp_path : aucun mock de
+    # `Path.exists` (qui masquerait aussi l'existence réelle du HOME à supprimer).
+    sysfs_dir = tmp_path / "sysfs" / "system.slice" / "c06-x.scope"
+    sysfs_dir.mkdir(parents=True)
+    monkeypatch.setattr(launcher, "cgroup_sysfs_path", lambda cg: sysfs_dir)
     monkeypatch.setattr(launcher, "uid_processes", lambda uid: [])
     monkeypatch.setattr(launcher, "read_cgroup_procs", lambda path: [])
     commands = []
@@ -1339,7 +1506,6 @@ def test_cleanup_failed_run_deletes_when_barrier_passes(monkeypatch, tmp_path):
         return object()
 
     monkeypatch.setattr(launcher.pwd, "getpwnam", fake_getpwnam)
-    real_run = launcher.run_command
 
     def run_with_state(args, timeout=60):
         if "userdel" in args:
@@ -1353,6 +1519,37 @@ def test_cleanup_failed_run_deletes_when_barrier_passes(monkeypatch, tmp_path):
     assert ctx.obs["account"]["deleted_at"]
     assert ctx.obs["account"]["home_removed"] is True
     assert not ctx.home.exists()
+
+
+def test_cleanup_failed_run_keeps_account_without_scope_proof(monkeypatch, tmp_path):
+    # sysfs absent et échec de la preuve de terminaison du scope : aucun userdel,
+    # compte + HOME conservés, aucune annonce de succès.
+    launcher, ctx = _make_run_ctx(monkeypatch, tmp_path)
+    ctx.account_created = True
+    ctx.account_uid = 4321
+    ctx.unit = "c06-x.scope"
+    ctx.home = tmp_path / "home-c06-x"
+    ctx.home.mkdir()
+    ctx.obs["cgroup"]["control_group"] = "/system.slice/c06-x.scope"
+    monkeypatch.setattr(launcher, "uid_processes", lambda uid: [])
+    monkeypatch.setattr(launcher, "read_cgroup_procs", lambda path: [])
+    monkeypatch.setattr(launcher, "scope_finished",
+                        lambda unit: (False, "systemctl show échoué (rc=1)"))
+    commands = []
+
+    def fake_run(args, timeout=60):
+        commands.append(args)
+        return 0, "", ""
+
+    monkeypatch.setattr(launcher, "run_command", fake_run)
+    monkeypatch.setattr(launcher.pwd, "getpwnam", lambda name: object())
+    monkeypatch.setattr(launcher.time, "sleep", lambda _s: None)
+    launcher.cleanup_failed_run(ctx)
+    assert not any("userdel" in " ".join(args) for args in commands)
+    assert ctx.obs["account"]["deletion_barrier"]["ok"] is False
+    assert any("barrière non franchie" in e for e in ctx.obs["errors"])
+    assert ctx.home.exists()  # HOME conservé
+    assert "deleted_at" not in ctx.obs["account"]
 
 
 # ---------------------------------------------------------------------------
@@ -1645,3 +1842,360 @@ def test_bridge_evidence_ref_resolves_to_real_layout():
     ref = evidence_ref_from_proof(make_proof_doc("PASS"))
     assert ref.startswith("sxag/evidence/lot-4b/")
     assert ref.endswith("/c06-linux-proof.json#C06")
+
+# ---------------------------------------------------------------------------
+# Runtime Python exécuté en root (correctif sécurité 3) — la chaîne complète
+# (interpréteur, venv, /opt, /opt/sxag-c06, trusted) doit être inattaquable
+# par un utilisateur non privilégié : pas de symlink, root:root, non inscriptible.
+# ---------------------------------------------------------------------------
+
+class FakeRootStat:
+    """Stat factice root:root (les fichiers de test appartiennent à l'uid courant)."""
+
+    def __init__(self, st_mode: int):
+        self.st_mode = st_mode
+        self.st_uid = 0
+        self.st_gid = 0
+        self.st_ino = 1
+        self.st_dev = 1
+
+
+def _fake_lstat_root(real_lstat, mode_override=None):
+    """Envelope os.lstat qui masque tout en root:root, sauf les liens conservés."""
+
+    def fake_lstat(path):
+        info = real_lstat(path)
+        if stat.S_ISLNK(info.st_mode):
+            return info  # un lien reste un lien : il sera refusé
+        mode = info.st_mode
+        if mode_override is not None:
+            override = mode_override(path)
+            if override is not None:
+                mode = override
+        return FakeRootStat(mode)
+
+    return fake_lstat
+
+
+def test_runtime_trust_entry_rejects_symlink(tmp_path):
+    launcher = __import__("sxag.harness.c06_linux.launcher", fromlist=["launcher"])
+    target = tmp_path / "real-python"
+    target.write_text("P", encoding="utf-8")
+    link = tmp_path / "python-link"
+    link.symlink_to(target)
+    entry = launcher.runtime_trust_entry(link)
+    assert entry["ok"] is False
+    assert entry["is_symlink"] is True
+    assert "lien symbolique" in entry["reason"]
+
+
+def test_runtime_trust_entry_rejects_non_root_owner(tmp_path):
+    launcher = __import__("sxag.harness.c06_linux.launcher", fromlist=["launcher"])
+    path = tmp_path / "python"
+    path.write_text("P", encoding="utf-8")
+    entry = launcher.runtime_trust_entry(path)  # possédé par l'uid courant (non-root)
+    assert entry["ok"] is False
+    assert "propriétaire non-root" in entry["reason"]
+
+
+def test_runtime_trust_entry_rejects_non_root_writable(monkeypatch, tmp_path):
+    # En non-root, un fichier de test est d'abord non-root (raison « propriétaire
+    # non-root », vérifiée en premier) : on masque la propriété en root:root pour
+    # isoler le mode inscriptible, qui doit être refusé même pour root.
+    launcher = __import__("sxag.harness.c06_linux.launcher", fromlist=["launcher"])
+    path = tmp_path / "python"
+    path.write_text("P", encoding="utf-8")
+    monkeypatch.setattr(launcher.os, "lstat", _fake_lstat_root(
+        os.lstat, mode_override=lambda p: os.stat(p).st_mode | 0o022
+        if str(p) == str(path) else None))
+    entry = launcher.runtime_trust_entry(path)
+    assert entry["ok"] is False
+    assert entry["uid"] == 0  # propriété masquée : seul le mode est en cause
+    assert "inscriptible" in entry["reason"]
+
+
+def test_runtime_trust_entry_rejects_absent(tmp_path):
+    launcher = __import__("sxag.harness.c06_linux.launcher", fromlist=["launcher"])
+    entry = launcher.runtime_trust_entry(tmp_path / "absent")
+    assert entry["exists"] is False
+    assert entry["ok"] is False
+    assert "illisible" in entry["reason"]
+
+
+def test_runtime_trust_paths_covers_full_chain(tmp_path):
+    launcher = __import__("sxag.harness.c06_linux.launcher", fromlist=["launcher"])
+    paths = [str(p) for p in launcher.runtime_trust_paths(
+        runtime_python="/opt/sxag-c06/venv/bin/python",
+        runtime_venv="/opt/sxag-c06/venv",
+        trusted_dir="/opt/sxag-c06/trusted")]
+    # chaîne parente + répertoires runtime + interpréteur + juge de confiance
+    assert "/opt" in paths
+    assert "/opt/sxag-c06" in paths
+    assert "/opt/sxag-c06/venv" in paths
+    assert "/opt/sxag-c06/venv/bin/python" in paths
+    assert "/opt/sxag-c06/trusted" in paths
+    # dédoublonnage
+    assert len(paths) == len(set(paths))
+
+
+def _write_minimal_install_record(tmp_path, trusted_dir, runtime_python, runtime_venv):
+    """Enregistrement d'installation factice cohérent (lanceur/sudoers/juge)."""
+    launcher_file = tmp_path / "sxag-c06-run"
+    launcher_file.write_text("L", encoding="utf-8")
+    sudoers_file = tmp_path / "sudoers"
+    sudoers_file.write_text("S", encoding="utf-8")
+    digests = {}
+    # le trusted_dir est déjà peuplé par _make_trusted_dir (fichiers 0444, non
+    # réinscriptibles) : on recueille seulement les empreintes, sans réécrire.
+    for name in ("verify.py", "proof.py", "constants.py"):
+        digests[name] = _launcher_sha256(trusted_dir / name)
+    record = {
+        "magic": "sxag-c06-install-record-v1",
+        "version": 1,
+        "launcher_path": str(launcher_file),
+        "launcher_sha256": _launcher_sha256(launcher_file),
+        "sudoers_path": str(sudoers_file),
+        "sudoers_sha256": _launcher_sha256(sudoers_file),
+        "trusted_dir": str(trusted_dir),
+        "trusted_sha256": digests,
+        "repo_path": str(tmp_path),
+        "runtime_python": str(runtime_python),
+        "runtime_venv": str(runtime_venv),
+    }
+    return record, launcher_file, sudoers_file
+
+
+def _launcher_sha256(path):
+    import hashlib
+    digest = hashlib.sha256()
+    with open(path, "rb") as handle:
+        for chunk in iter(lambda: handle.read(65536), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _make_trusted_dir(tmp_path):
+    trusted_dir = tmp_path / "trusted"
+    trusted_dir.mkdir()
+    os.chmod(trusted_dir, 0o755)  # comme l'installeur (umask 002 créerait 0o775)
+    digests = {}
+    for name in ("verify.py", "proof.py", "constants.py"):
+        f = trusted_dir / name
+        f.write_text("x", encoding="utf-8")
+        os.chmod(f, 0o444)
+        digests[name] = _launcher_sha256(f)
+    return trusted_dir, digests
+
+
+def _make_runtime_tree(tmp_path, as_symlink=False):
+    runtime_root = tmp_path / "opt" / "sxag-c06"
+    runtime_venv = runtime_root / "venv"
+    (runtime_venv / "bin").mkdir(parents=True)
+    for directory in (runtime_root, runtime_venv, runtime_venv / "bin"):
+        os.chmod(directory, 0o755)
+    real_python = runtime_venv / "bin" / "python-real"
+    real_python.write_text("P", encoding="utf-8")
+    os.chmod(real_python, 0o755)
+    if as_symlink:
+        python_path = runtime_venv / "bin" / "python"
+        python_path.symlink_to(real_python)
+    else:
+        python_path = real_python
+    return runtime_root, runtime_venv, python_path
+
+
+def test_verify_install_record_blocks_untrusted_runtime(monkeypatch, tmp_path):
+    # L'interpréteur du juge est un LIEN SYMBOLE : substitution possible, la
+    # chaîne de confiance est rompue => refus (fail-closed), jamais d'exécution.
+    launcher, ctx = _make_run_ctx(monkeypatch, tmp_path)
+    trusted_dir, digests = _make_trusted_dir(tmp_path)
+    runtime_root, runtime_venv, python_path = _make_runtime_tree(tmp_path, as_symlink=True)
+    record, launcher_file, sudoers_file = _write_minimal_install_record(
+        tmp_path, trusted_dir, python_path, runtime_venv)
+    record_path = tmp_path / "c06-install.json"
+    record_path.write_text(json.dumps(record), encoding="utf-8")
+    # les fichiers factices appartiennent à l'uid courant : on masque en root:root
+    # (sauf les liens, conservés) pour isoler la seule anomalie recherchée.
+    monkeypatch.setattr(launcher.os, "lstat",
+                        _fake_lstat_root(os.lstat))
+    monkeypatch.setattr(launcher, "INSTALL_RECORD_PATH", str(record_path))
+    monkeypatch.setattr(launcher, "LAUNCHER_PATH", str(launcher_file))
+    monkeypatch.setattr(launcher, "SUDOERS_PATH", str(sudoers_file))
+    monkeypatch.setattr(launcher, "RUNTIME_PARENT_CHAIN", (str(trusted_dir), str(runtime_root)))
+    monkeypatch.setattr(launcher, "RUNTIME_ROOT", str(runtime_root))
+    with pytest.raises(RuntimeError, match="runtime Python non fiable"):
+        launcher.verify_install_record(ctx)
+    trust = ctx.obs["install_record"]["runtime_trust"]
+    assert trust["all_ok"] is False
+    bad = [entry for entry in trust["paths"] if not entry["ok"]]
+    assert any(str(python_path) in entry["path"] for entry in bad)
+
+
+def test_verify_install_record_accepts_trusted_runtime(monkeypatch, tmp_path):
+    # Chaîne complète root-owned, aucun lien, aucun mode inscriptible : le run
+    # peut continuer (le record est renvoyé, exécutable).
+    launcher, ctx = _make_run_ctx(monkeypatch, tmp_path)
+    trusted_dir, digests = _make_trusted_dir(tmp_path)
+    runtime_root, runtime_venv, py = _make_runtime_tree(tmp_path, as_symlink=False)
+    record, launcher_file, sudoers_file = _write_minimal_install_record(
+        tmp_path, trusted_dir, py, runtime_venv)
+    # fichiers du harnais attendus dans le "dépôt"
+    package_dir = tmp_path / launcher.REPO_PACKAGE_DIR
+    package_dir.mkdir(parents=True)
+    for name in launcher.DRIVER_FILES:
+        (package_dir / name).write_text("x", encoding="utf-8")
+    record_path = tmp_path / "c06-install.json"
+    record_path.write_text(json.dumps(record), encoding="utf-8")
+    monkeypatch.setattr(launcher.os, "lstat", _fake_lstat_root(os.lstat))
+    monkeypatch.setattr(launcher, "INSTALL_RECORD_PATH", str(record_path))
+    monkeypatch.setattr(launcher, "LAUNCHER_PATH", str(launcher_file))
+    monkeypatch.setattr(launcher, "SUDOERS_PATH", str(sudoers_file))
+    monkeypatch.setattr(launcher, "RUNTIME_PARENT_CHAIN", (str(trusted_dir), str(runtime_root)))
+    monkeypatch.setattr(launcher, "RUNTIME_ROOT", str(runtime_root))
+    returned = launcher.verify_install_record(ctx)
+    assert ctx.obs["install_record"]["runtime_trust"]["all_ok"] is True
+    assert returned["runtime_python"] == str(py)
+
+
+# --- installeur : refus d'un venv runtime préexistant non fiable --------------
+
+def _installer_module():
+    from sxag.harness.c06_linux import installer
+    return installer
+
+
+def test_runtime_tree_trust_flags_dangerous_modes(tmp_path):
+    installer = _installer_module()
+    venv_root = tmp_path / "sxag-c06"
+    venv = venv_root / "venv"
+    (venv / "bin").mkdir(parents=True)
+    (venv / "bin" / "python").write_text("P", encoding="utf-8")
+    report = installer.runtime_tree_trust(venv)
+    # /opt est root:root réel ; le venv de test appartient à l'uid courant
+    offenders = [e for e in report["paths"] if not e["ok"]]
+    assert any("propriétaire non-root" in e["reason"] for e in offenders)
+    assert report["all_ok"] is False
+
+
+def test_build_runtime_venv_refuses_symlinked_venv(monkeypatch, tmp_path):
+    installer = _installer_module()
+    venv_root = tmp_path / "sxag-c06"
+    venv_root.mkdir()
+    monkeypatch.setattr(installer, "RUNTIME_ROOT", venv_root)
+    monkeypatch.setattr(installer, "RUNTIME_VENV", venv_root / "venv-link")
+    (venv_root / "venv-link").symlink_to(tmp_path / "ailleurs")
+    with pytest.raises(RuntimeError, match="lien symbolique"):
+        installer.build_runtime_venv(False)
+
+
+def test_build_runtime_venv_refuses_non_root_writable_preexisting(monkeypatch, tmp_path):
+    installer = _installer_module()
+    venv_root = tmp_path / "sxag-c06"
+    venv = venv_root / "venv"
+    (venv / "bin").mkdir(parents=True)
+    (venv / "bin" / "python").write_text("P", encoding="utf-8")
+    os.chmod(venv, 0o777)  # inscriptible par tous : un utilisateur pourrait y substituer python
+    monkeypatch.setattr(installer, "RUNTIME_ROOT", venv_root)
+    monkeypatch.setattr(installer, "RUNTIME_VENV", venv)
+    monkeypatch.setattr(installer, "RUNTIME_PYTHON", venv / "bin" / "python")
+    monkeypatch.setattr(installer.os, "lstat", _fake_lstat_root(
+        os.lstat, mode_override=lambda path: os.stat(path).st_mode | 0o022
+        if str(path) == str(venv) else None))
+    with pytest.raises(RuntimeError, match="préexistant non fiable"):
+        installer.build_runtime_venv(False)
+
+
+def test_build_runtime_venv_reuses_only_trusted_preexisting(monkeypatch, tmp_path):
+    installer = _installer_module()
+    venv_root = tmp_path / "sxag-c06"
+    venv = venv_root / "venv"
+    (venv / "bin").mkdir(parents=True)
+    for directory in (venv_root, venv, venv / "bin"):
+        os.chmod(directory, 0o755)
+    (venv / "bin" / "python").write_text("P", encoding="utf-8")
+    os.chmod(venv / "bin" / "python", 0o555)
+    monkeypatch.setattr(installer, "RUNTIME_ROOT", venv_root)
+    monkeypatch.setattr(installer, "RUNTIME_VENV", venv)
+    monkeypatch.setattr(installer, "RUNTIME_PYTHON", venv / "bin" / "python")
+    monkeypatch.setattr(installer.os, "lstat", _fake_lstat_root(os.lstat))
+    calls = []
+
+    def fake_run(args, **kwargs):
+        calls.append(args)
+        return types.SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(installer.subprocess, "run", fake_run)
+    state = installer.build_runtime_venv(False)
+    assert state == "réutilisé"
+    # l'import de contrôle a bien été exécuté sur l'interpréteur vérifié
+    assert any("import rich, yaml, typer" in " ".join(str(a) for a in call) for call in calls)
+
+
+# ---------------------------------------------------------------------------
+# Étape du code sûre (racine de paquet en lien symbolique) — correctif 4.
+# ---------------------------------------------------------------------------
+
+def test_stage_code_rejects_symlink_package_root(monkeypatch, tmp_path):
+    # Le répertoire racine d'un paquet étapé (sentinel) est lui-même un lien
+    # symbolique vers un répertoire extérieur au dépôt : refus avant toute
+    # lecture, aucun octet de l'extérieur n'est copié.
+    launcher, ctx = _make_run_ctx(monkeypatch, tmp_path)
+    monkeypatch.setattr(launcher.os, "chown", lambda *a, **k: None)
+    repo = tmp_path / "repo"
+    repo.mkdir(parents=True)
+    outside = tmp_path / "outside-sentinel"
+    outside.mkdir()
+    (outside / "evil.py").write_text("EVIL = 1\n", encoding="utf-8")
+    (repo / "sentinel").symlink_to(outside, target_is_directory=True)
+    for package in launcher.STAGED_PACKAGES:
+        if package != "sentinel":
+            (repo / package).mkdir(parents=True)
+    pkg = repo / launcher.REPO_PACKAGE_DIR
+    pkg.mkdir(parents=True)
+    for name in launcher.DRIVER_FILES:
+        (pkg / name).write_text("x\n", encoding="utf-8")
+    record = {"repo_path": str(repo)}
+    ctx.account_uid = os.geteuid()
+    ctx.account_gid = os.getegid()
+    with pytest.raises(RuntimeError, match="lien symbolique"):
+        launcher.stage_code(ctx, record)
+    # rien n'a été étapé depuis l'extérieur (ni le paquet, ni son contenu)
+    assert not (ctx.code_dir / "sentinel").exists()
+    assert not (ctx.code_dir / "sentinel" / "evil.py").exists()
+
+
+# ---------------------------------------------------------------------------
+# Preflight non privilégié (correctif 5) — la vérification d'identité root
+# appartient à l'installateur ; un preflight sans root n'échoue pas à cause de
+# geteuid != 0.
+# ---------------------------------------------------------------------------
+
+class _Args:
+    def __init__(self, repo=None):
+        self.repo = repo
+
+
+def test_preflight_checks_root_identity_only_when_root():
+    installer = _installer_module()
+    unprivileged = installer.preflight_checks(REPO_ROOT, euid=1000)
+    assert not any(item["name"] == "euid root" for item in unprivileged)
+    root = installer.preflight_checks(REPO_ROOT, euid=0)
+    identity = [item for item in root if item["name"] == "euid root"]
+    assert len(identity) == 1 and identity[0]["ok"] is True
+
+
+def test_runner_preflight_succeeds_without_root(monkeypatch, capsys):
+    from sxag.harness.c06_linux import runner
+    # toutes les préconditions en lecture seule sont satisfaites ; le runner
+    # détient sa propre référence à preflight_checks (import depuis installer).
+    monkeypatch.setattr(runner, "preflight_checks", lambda repo, euid=None: [])
+    monkeypatch.setattr(runner.os, "geteuid", lambda: 1000)
+    code = runner.cmd_preflight(_Args(repo="/tmp"))
+    captured = capsys.readouterr().out
+    assert code == 0
+    payload = json.loads(captured)
+    assert payload["check"] == "ok"
+    assert payload["mode"] == "non-root"
+    # les commandes root sont documentées, pas exécutées
+    assert payload["root_commands"]["install"].startswith("sudo ")
+    assert payload["root_commands"]["run"] == "sudo /usr/local/sbin/sxag-c06-run"
