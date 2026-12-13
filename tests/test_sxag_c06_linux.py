@@ -1675,27 +1675,34 @@ def test_run_judge_executes_only_installed_trusted_judge(monkeypatch, tmp_path):
     for name in launcher.TRUSTED_FILES:
         fpath = trusted_dir / name
         fpath.write_text("# juge %s\n" % name, encoding="utf-8")
+        os.chmod(fpath, 0o444)  # juge installé : root-owned, non inscriptible
         digests[name] = launcher.sha256_file(fpath)
     # un verify.py DU DÉPÔT piégé ne doit jamais être utilisé
     repo = tmp_path / "repo"
     (repo / launcher.REPO_PACKAGE_DIR).mkdir(parents=True)
     (repo / launcher.REPO_PACKAGE_DIR / "verify.py").write_text("# dépôt piégé\n", encoding="utf-8")
+    # venv runtime factice (contrôlé récursivement par run_judge avant exécution)
+    venv = tmp_path / "opt" / "sxag-c06" / "venv"
+    (venv / "bin").mkdir(parents=True)
+    python_file = venv / "bin" / "python"
+    python_file.write_text("P", encoding="utf-8")
     record = {
         "trusted_dir": str(trusted_dir),
         "trusted_sha256": digests,
         "runtime_python": sys.executable,
+        "runtime_venv": str(venv),
         "repo_path": str(repo),
     }
 
-    # stat factice root-owned non inscriptible + digests conformes
-    class FakeStat:
-        st_mode = 0o100444  # S_ISREG + 0444
-        st_uid = 0
-        st_gid = 0
-        st_ino = 1
-        st_dev = 1
+    # venv runtime factice : bin/ 0755, bin/python fichier régulier 0555 —
+    # la re-vérification récursive (TOCTOU) de run_judge doit le déclarer fiable
+    for directory in (tmp_path / "opt", tmp_path / "opt" / "sxag-c06",
+                      venv, venv / "bin"):
+        os.chmod(directory, 0o755)
+    os.chmod(python_file, 0o555)
 
-    monkeypatch.setattr(launcher.os, "lstat", lambda path: FakeStat())
+    # lstat factice root-owned non inscriptible (liens conservés) + digests conformes
+    monkeypatch.setattr(launcher.os, "lstat", _fake_lstat_root(os.lstat))
     monkeypatch.setattr(launcher, "sha256_file", lambda path: digests[path.name])
 
     captured = {}
@@ -1988,19 +1995,21 @@ def _make_trusted_dir(tmp_path):
 
 
 def _make_runtime_tree(tmp_path, as_symlink=False):
+    """Arbre runtime factice : bin/python régulier 0555 (ou lien si as_symlink)."""
     runtime_root = tmp_path / "opt" / "sxag-c06"
     runtime_venv = runtime_root / "venv"
     (runtime_venv / "bin").mkdir(parents=True)
     for directory in (runtime_root, runtime_venv, runtime_venv / "bin"):
         os.chmod(directory, 0o755)
-    real_python = runtime_venv / "bin" / "python-real"
-    real_python.write_text("P", encoding="utf-8")
-    os.chmod(real_python, 0o755)
+    python_path = runtime_venv / "bin" / "python"
     if as_symlink:
-        python_path = runtime_venv / "bin" / "python"
+        real_python = runtime_venv / "bin" / "python-real"
+        real_python.write_text("P", encoding="utf-8")
+        os.chmod(real_python, 0o755)
         python_path.symlink_to(real_python)
     else:
-        python_path = real_python
+        python_path.write_text("P", encoding="utf-8")
+        os.chmod(python_path, 0o755)
     return runtime_root, runtime_venv, python_path
 
 
@@ -2129,6 +2138,241 @@ def test_build_runtime_venv_reuses_only_trusted_preexisting(monkeypatch, tmp_pat
     assert state == "réutilisé"
     # l'import de contrôle a bien été exécuté sur l'interpréteur vérifié
     assert any("import rich, yaml, typer" in " ".join(str(a) for a in call) for call in calls)
+
+
+# ---------------------------------------------------------------------------
+# Vérification récursive de l'arbre du venv (site-packages inclus) — correctif
+# Lot 4B C06 runtime root : aucun lien, aucun fichier spécial, tout root:root,
+# aucun droit d'écriture groupe/autres, interpréteur régulier + exécutable.
+# ---------------------------------------------------------------------------
+
+def _make_mini_venv(tmp_path):
+    """Venv factice minimal : bin/python régulier, site-packages peuplé."""
+    venv = tmp_path / "opt" / "sxag-c06" / "venv"
+    (venv / "bin").mkdir(parents=True)
+    site = venv / "lib" / "python3.12" / "site-packages"
+    site.mkdir(parents=True)
+    dep = site / "dep_mod.py"
+    dep.write_text("VALUE = 1\n", encoding="utf-8")
+    python = venv / "bin" / "python"
+    python.write_text("P", encoding="utf-8")
+    for directory in (tmp_path / "opt", tmp_path / "opt" / "sxag-c06",
+                      venv, venv / "bin", venv / "lib", venv / "lib" / "python3.12", site):
+        os.chmod(directory, 0o755)
+    os.chmod(python, 0o555)
+    os.chmod(dep, 0o444)
+    return venv, python, dep
+
+
+def test_venv_tree_trust_flags_site_packages_symlink(tmp_path):
+    # Un lien symbolique dans site-packages (module détourné vers l'extérieur)
+    # doit être détecté par la vérification récursive.
+    installer = _installer_module()
+    venv, python, dep = _make_mini_venv(tmp_path)
+    evil = tmp_path / "outside"
+    evil.mkdir()
+    (venv / "lib" / "python3.12" / "site-packages" / "backdoor.py").symlink_to(evil)
+    report = installer.venv_tree_trust(venv)
+    assert report["all_ok"] is False
+    assert report["links"] == 1
+    assert any("backdoor.py" in b["path"] and "lien symbolique" in b["reason"]
+               for b in report["bad"])
+
+
+def test_venv_tree_trust_rejects_group_writable_dep_file(monkeypatch, tmp_path):
+    # Un fichier de dépendance inscriptible par groupe/autres (mode & 0o022 != 0)
+    # est refusé, même root-owned : il pourrait être réécrit avant l'exécution root.
+    installer = _installer_module()
+    venv, python, dep = _make_mini_venv(tmp_path)
+    dep_mode = os.lstat(dep).st_mode | 0o020  # +w groupe, root:root simulé
+    monkeypatch.setattr(installer.os, "lstat", _fake_lstat_root(
+        os.lstat, mode_override=lambda path: dep_mode if str(path) == str(dep) else None))
+    report = installer.venv_tree_trust(venv)
+    assert report["all_ok"] is False
+    assert any("inscriptible par groupe/autres" in b["reason"] for b in report["bad"])
+
+
+def test_venv_tree_trust_rejects_non_root_owned_dep_dir(tmp_path):
+    # Propriété réelle (sans masque) : l'uid courant est non-root, donc un
+    # répertoire de dépendances possédé par cet utilisateur doit être refusé.
+    installer = _installer_module()
+    venv, python, dep = _make_mini_venv(tmp_path)
+    report = installer.venv_tree_trust(venv)
+    assert report["all_ok"] is False
+    assert any("propriétaire non-root" in b["reason"] for b in report["bad"])
+
+
+def test_venv_tree_trust_rejects_interpreter_replaced_by_symlink(tmp_path):
+    # bin/python remplacé par un lien symbolique : refus explicite « interpréteur ».
+    installer = _installer_module()
+    venv, python, dep = _make_mini_venv(tmp_path)
+    python.unlink()
+    python.symlink_to("/usr/bin/python3")
+    report = installer.venv_tree_trust(venv)
+    assert report["all_ok"] is False
+    assert report["links"] >= 1
+    assert any("interpréteur" in b["reason"] for b in report["bad"])
+
+
+def test_build_runtime_venv_refuses_preexisting_venv_with_site_packages_symlink(
+        monkeypatch, tmp_path):
+    # Réutilisation d'un venv préexistant dont site-packages contient un lien :
+    # refus fail-closed (jamais réutilisé, jamais exécuté en root tel quel).
+    installer = _installer_module()
+    venv_root = tmp_path / "sxag-c06"
+    venv, python, dep = _make_mini_venv(tmp_path)
+    venv_root_dir = tmp_path / "opt" / "sxag-c06"
+    (venv / "lib" / "python3.12" / "site-packages" / "sneak.py").symlink_to(dep)
+    monkeypatch.setattr(installer, "RUNTIME_ROOT", venv_root_dir)
+    monkeypatch.setattr(installer, "RUNTIME_VENV", venv)
+    monkeypatch.setattr(installer, "RUNTIME_PYTHON", python)
+    monkeypatch.setattr(installer.os, "lstat", _fake_lstat_root(os.lstat))
+    with pytest.raises(RuntimeError, match="préexistant non fiable"):
+        installer.build_runtime_venv(False)
+
+
+def test_verify_install_record_refuses_runtime_altered_after_install(
+        monkeypatch, tmp_path):
+    # Un runtime fiable À L'INSTALLATION puis altéré (symlink ajouté dans
+    # site-packages) est refusé par le lanceur à l'étape 0 : fail-closed.
+    launcher_mod, ctx = _make_run_ctx(monkeypatch, tmp_path)
+    trusted_dir, digests = _make_trusted_dir(tmp_path)
+    runtime_root, runtime_venv, py = _make_runtime_tree(tmp_path, as_symlink=False)
+    # site-packages peuplé (le venv factice de _make_runtime_tree n'en a pas)
+    site = runtime_venv / "lib" / "python3.12" / "site-packages"
+    site.mkdir(parents=True)
+    dep = site / "dep_mod.py"
+    dep.write_text("VALUE = 1\n", encoding="utf-8")
+    os.chmod(dep, 0o444)
+    record, launcher_file, sudoers_file = _write_minimal_install_record(
+        tmp_path, trusted_dir, py, runtime_venv)
+    package_dir = tmp_path / launcher_mod.REPO_PACKAGE_DIR
+    package_dir.mkdir(parents=True)
+    for name in launcher_mod.DRIVER_FILES:
+        (package_dir / name).write_text("x", encoding="utf-8")
+    record_path = tmp_path / "c06-install.json"
+    record_path.write_text(json.dumps(record), encoding="utf-8")
+    monkeypatch.setattr(launcher_mod.os, "lstat", _fake_lstat_root(os.lstat))
+    monkeypatch.setattr(launcher_mod, "INSTALL_RECORD_PATH", str(record_path))
+    monkeypatch.setattr(launcher_mod, "LAUNCHER_PATH", str(launcher_file))
+    monkeypatch.setattr(launcher_mod, "SUDOERS_PATH", str(sudoers_file))
+    monkeypatch.setattr(launcher_mod, "RUNTIME_PARENT_CHAIN", (str(trusted_dir), str(runtime_root)))
+    monkeypatch.setattr(launcher_mod, "RUNTIME_ROOT", str(runtime_root))
+    # le record est écrit : le runtime est ALTÉRÉ APRÈS INSTALLATION
+    (site / "backdoor.py").symlink_to(dep)
+    with pytest.raises(RuntimeError, match="runtime Python non fiable"):
+        launcher_mod.verify_install_record(ctx)
+    venv_trust = ctx.obs["install_record"]["venv_tree_trust"]
+    assert venv_trust["all_ok"] is False
+    assert any("backdoor.py" in b["path"] for b in venv_trust["bad"])
+
+
+def test_run_judge_blocked_when_runtime_altered(monkeypatch, tmp_path):
+    # Runtime altéré entre l'étape 0 et l'exécution du juge (fenêtre TOCTOU) :
+    # la re-vérification récursive de run_judge renvoie BLOCKED SANS exécuter
+    # l'interpréteur concerné (subprocess est surveillé : jamais appelé).
+    launcher_mod, ctx = _make_run_ctx(monkeypatch, tmp_path)
+    ctx.nonce = "n" * 64
+    trusted_dir = tmp_path / "trusted"
+    trusted_dir.mkdir()
+    os.chmod(trusted_dir, 0o755)
+    digests = {}
+    for name in launcher_mod.TRUSTED_FILES:
+        fpath = trusted_dir / name
+        fpath.write_text("# juge %s\n" % name, encoding="utf-8")
+        os.chmod(fpath, 0o444)
+        digests[name] = launcher_mod.sha256_file(fpath)
+    venv = tmp_path / "opt" / "sxag-c06" / "venv"
+    (venv / "bin").mkdir(parents=True)
+    site = venv / "lib" / "python3.12" / "site-packages"
+    site.mkdir(parents=True)
+    dep = site / "dep_mod.py"
+    dep.write_text("VALUE = 1\n", encoding="utf-8")
+    python_file = venv / "bin" / "python"
+    python_file.write_text("P", encoding="utf-8")
+    for directory in (tmp_path / "opt", tmp_path / "opt" / "sxag-c06",
+                      venv, venv / "bin", venv / "lib", venv / "lib" / "python3.12", site):
+        os.chmod(directory, 0o755)
+    os.chmod(python_file, 0o555)
+    os.chmod(dep, 0o444)
+    record = {
+        "trusted_dir": str(trusted_dir),
+        "trusted_sha256": digests,
+        "runtime_python": str(python_file),
+        "runtime_venv": str(venv),
+        "repo_path": str(tmp_path),
+    }
+    # ALTÉRATION après installation : dépendance inscriptible par groupe
+    os.chmod(dep, 0o664)
+    monkeypatch.setattr(launcher_mod.os, "lstat", _fake_lstat_root(os.lstat))
+    monkeypatch.setattr(launcher_mod, "sha256_file", lambda path: digests[path.name])
+    executed = []
+
+    def must_not_run(args, **kwargs):
+        executed.append(args)
+        raise AssertionError("l'interpréteur du runtime altéré a été exécuté")
+
+    monkeypatch.setattr(launcher_mod.subprocess, "run", must_not_run)
+    code = launcher_mod.run_judge(ctx, record)
+    assert code == launcher_mod.VERDICT_CODES["BLOCKED"]
+    assert not executed, "l'interpréteur du runtime altéré a été exécuté"
+    recheck = ctx.obs["run_judge_runtime_recheck"]
+    assert recheck["all_ok"] is False
+    assert any("inscriptible" in b["reason"] for b in recheck["bad"])
+
+
+def test_real_venv_copies_creation_meets_trust_contract(monkeypatch, tmp_path):
+    # VÉRITABLE venv créé avec `python3 -m venv --copies` (vrai interpréteur) :
+    # bin/python régulier + exécutable + jamais un lien, l'interpréteur démarre,
+    # une dépendance déposée dans site-packages s'importe, et l'arbre complet
+    # satisfait le contrôle récursif (propriété root simulée : environnement
+    # de test non-root, conformément à l'autorisation).
+    installer = _installer_module()
+    venv = tmp_path / "venv-copies"
+    proc = subprocess.run(
+        [sys.executable, "-m", "venv", "--copies", str(venv)],
+        capture_output=True, timeout=180)
+    assert proc.returncode == 0, proc.stderr.decode(errors="replace")
+    python = venv / "bin" / "python"
+    # lstat réel : fichier régulier, PAS un lien, exécutable
+    info = os.lstat(python)
+    assert stat.S_ISREG(info.st_mode)
+    assert not stat.S_ISLNK(info.st_mode)
+    assert info.st_mode & 0o111
+    # l'interpréteur démarre réellement
+    start = subprocess.run(
+        [str(python), "-c", "import sys; print(sys.prefix)"],
+        capture_output=True, text=True, timeout=60)
+    assert start.returncode == 0
+    assert start.stdout.strip() == str(venv)
+    # dépendance de test déposée dans site-packages (sans réseau) : import réel OK
+    libdir = next(venv.glob("lib/python3.*/site-packages"))
+    dep = libdir / "sxag_test_dep.py"
+    dep.write_text("OK = 42\n", encoding="utf-8")
+    import_check = subprocess.run(
+        [str(python), "-c", "import sxag_test_dep; print(sxag_test_dep.OK)"],
+        capture_output=True, text=True, timeout=60)
+    assert import_check.returncode == 0
+    assert import_check.stdout.strip() == "42"
+    # conformité de structure : lecture universelle, aucune écriture
+    # groupe/autres (l'installeur fait `chmod -R a+rX,go-w`)
+    subprocess.run(["chmod", "-R", "a+rX,go-w", str(venv)], check=True)
+    # Debian/Ubuntu : `venv` laisse un lien lib64 -> lib même avec --copies ;
+    # l'installeur le retire (retrait ciblé) pour satisfaire son propre contrat.
+    if os.path.islink(venv / "lib64"):
+        assert os.readlink(venv / "lib64") == "lib"
+        installer.remove_venv_lib64(venv)
+        assert not (venv / "lib64").exists() and not (venv / "lib64").is_symlink()
+    # contrôle récursif complet : propriété root simulée (test non-root),
+    # tout le reste (liens, spéciaux, modes, interpréteur) vérifié pour de vrai
+    monkeypatch.setattr(installer.os, "lstat", _fake_lstat_root(os.lstat))
+    report = installer.venv_tree_trust(venv)
+    assert report["links"] == 0, report["bad"][:5]
+    assert report["specials"] == 0
+    assert report["files"] > 0 and report["dirs"] > 0
+    assert report["all_ok"] is True, report["bad"][:5]
+    # site-packages est bien couvert : la dépendance de test y est comptée
+    assert report["files"] >= 2  # bin/python + sxag_test_dep.py + stdlib du venv
 
 
 # ---------------------------------------------------------------------------

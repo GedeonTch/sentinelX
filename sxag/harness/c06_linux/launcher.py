@@ -202,6 +202,77 @@ def runtime_trust_paths(runtime_python=None, runtime_venv=None, trusted_dir=None
     return unique
 
 
+def venv_tree_trust(venv, python_rel="bin/python") -> dict:
+    """Vérification RÉCURSIVE de tout l'arbre du venv exécuté en root.
+
+    Autonome (bibliothèque standard seule — le lanceur installé ne dépend d'aucun
+    import depuis le dépôt utilisateur). Chaque entrée de l'arbre (racine
+    comprise, `site-packages` inclus) est examinée avec `os.lstat` — jamais
+    `os.stat`, qui suivrait un lien — et `os.walk(followlinks=False)` ne descend
+    jamais dans un lien :
+
+    - aucun lien symbolique (où que ce soit, y compris `bin/python`) ;
+    - aucun fichier spécial (fifo, socket, périphérique) ;
+    - tout fichier/répertoire possédé par `root:root` ;
+    - aucun droit d'écriture pour groupe ou autres (`mode & 0o022 == 0`) ;
+    - l'interpréteur `bin/python` est un fichier régulier ET exécutable.
+
+    Retourne `{venv, all_ok, bad[], files, dirs, links, specials}`. Le moindre
+    doute rend `all_ok` faux (fail-closed) : un composant Python modifiable par
+    un utilisateur non privilégié ne doit jamais être exécuté en root.
+    """
+    venv = Path(venv)
+    bad = []
+    counters = {"files": 0, "dirs": 0, "links": 0, "specials": 0}
+
+    def check_entry(path: Path) -> None:
+        try:
+            info = os.lstat(path)
+        except OSError as exc:
+            bad.append({"path": str(path), "ok": False, "reason": "illisible: %s" % exc})
+            return
+        mode = info.st_mode
+        if stat.S_ISLNK(mode):
+            counters["links"] += 1
+            bad.append({"path": str(path), "ok": False, "reason": "lien symbolique refusé"})
+            return
+        if stat.S_ISDIR(mode):
+            counters["dirs"] += 1
+        elif stat.S_ISREG(mode):
+            counters["files"] += 1
+        else:
+            counters["specials"] += 1
+            bad.append({"path": str(path), "ok": False, "reason": "fichier spécial refusé"})
+            return
+        if info.st_uid != 0 or info.st_gid != 0:
+            bad.append({"path": str(path), "ok": False,
+                        "reason": "propriétaire non-root (%s:%s)" % (info.st_uid, info.st_gid)})
+            return
+        if mode & 0o022:
+            bad.append({"path": str(path), "ok": False,
+                        "reason": "inscriptible par groupe/autres (mode %s)" % oct(mode & 0o777)})
+            return
+
+    check_entry(venv)
+    for dirpath, dirnames, filenames in os.walk(venv, followlinks=False):
+        for name in dirnames:
+            check_entry(Path(dirpath) / name)
+        for name in filenames:
+            check_entry(Path(dirpath) / name)
+    py = venv / python_rel
+    try:
+        info = os.lstat(py)
+        if stat.S_ISLNK(info.st_mode):
+            bad.append({"path": str(py), "ok": False, "reason": "interpréteur = lien symbolique"})
+        elif not stat.S_ISREG(info.st_mode):
+            bad.append({"path": str(py), "ok": False, "reason": "interpréteur non régulier"})
+        elif not (info.st_mode & 0o111):
+            bad.append({"path": str(py), "ok": False, "reason": "interpréteur non exécutable"})
+    except OSError as exc:
+        bad.append({"path": str(py), "ok": False, "reason": "interpréteur illisible: %s" % exc})
+    return {"venv": str(venv), "all_ok": not bad, "bad": bad, **counters}
+
+
 def read_git_head_commit(repo_path: Path):
     """Lit le SHA du HEAD directement depuis les métadonnées `.git` (sans git).
 
@@ -607,22 +678,29 @@ def verify_install_record(ctx: RunContext) -> dict:
     if not trusted_ok:
         raise RuntimeError("juge de confiance root-owned non établi (voir install_record.trusted): %s"
                            % trusted_dir)
-    # Runtime Python exécuté en root (interprète du juge) : chaîne de confiance
-    # complète — interpréteur, venv, répertoires parents de /opt/sxag-c06/trusted.
-    # Aucun lien symbolique, aucun chemin possédé ou inscriptible par un
-    # utilisateur non privilégié : sans cela, l'interpréteur root pourrait être
-    # substitué (LD_PRELOAD, PYTHONPATH, remplacement du binaire).
+    # Runtime Python exécuté en root (interprète du juge) : confiance complète —
+    # chaîne des répertoires parents (interpréteur, venv, /opt, /opt/sxag-c06,
+    # /opt/sxag-c06/trusted) ET arbre récursif entier du venv (site-packages
+    # inclus). Aucun lien symbolique, aucun fichier spécial, tout root:root, aucun
+    # droit d'écriture groupe/autres, interpréteur régulier et exécutable : sans
+    # cela, un composant Python modifiable par un utilisateur non privilégié
+    # pourrait être exécuté en root (substitution de l'interpréteur, injection de
+    # modules depuis site-packages, LD_PRELOAD…).
     runtime_python = record.get("runtime_python", "")
     runtime_venv = record.get("runtime_venv", "") or RUNTIME_VENV
     runtime_paths = runtime_trust_paths(
         runtime_python=runtime_python, runtime_venv=runtime_venv, trusted_dir=trusted_dir)
     runtime_trust = runtime_trust_report(runtime_paths)
+    venv_trust = venv_tree_trust(runtime_venv)
     ctx.obs["install_record"]["runtime_trust"] = runtime_trust
-    if not runtime_trust["all_ok"]:
-        bad = [entry["path"] for entry in runtime_trust["paths"] if not entry["ok"]]
+    ctx.obs["install_record"]["venv_tree_trust"] = venv_trust
+    if not runtime_trust["all_ok"] or not venv_trust["all_ok"]:
+        bad_chain = [entry["path"] for entry in runtime_trust["paths"] if not entry["ok"]]
+        bad_venv = ["%s (%s)" % (b["path"], b["reason"]) for b in venv_trust["bad"][:5]]
         raise RuntimeError(
-            "chaîne du runtime Python non fiable (voir install_record.runtime_trust): %s"
-            % ", ".join(bad))
+            "runtime Python non fiable (chaîne: %s ; arbre venv: %s) — voir "
+            "install_record.runtime_trust / venv_tree_trust"
+            % (", ".join(bad_chain) or "ok", ", ".join(bad_venv) or "ok"))
     if not runtime_python or not os.access(runtime_python, os.X_OK):
         raise RuntimeError("runtime python du run non exécutable: %r" % (runtime_python,))
     repo_path = Path(record.get("repo_path", ""))
@@ -1376,6 +1454,18 @@ def run_judge(ctx: RunContext, record: dict) -> int:
         if not ok:
             ctx.note_error("juge de confiance non conforme avant exécution: %s" % fpath)
             return VERDICT_CODES["BLOCKED"]
+    # Re-vérification récursive de tout l'arbre du runtime (site-packages inclus)
+    # juste avant d'exécuter l'interpréteur en root : ferme la fenêtre TOCTOU entre
+    # l'étape 0 et l'exécution du juge. Un runtime altéré => BLOCKED, sans
+    # exécuter l'interpréteur concerné en root.
+    runtime_venv = record.get("runtime_venv") or RUNTIME_VENV
+    venv_recheck = venv_tree_trust(runtime_venv)
+    ctx.obs["run_judge_runtime_recheck"] = venv_recheck
+    if not venv_recheck["all_ok"]:
+        ctx.note_error("runtime Python non fiable avant exécution du juge: %s"
+                       % "; ".join("%s (%s)" % (b["path"], b["reason"])
+                                   for b in venv_recheck["bad"][:5]))
+        return VERDICT_CODES["BLOCKED"]
     verify_script = trusted_dir / "verify.py"
     env = dict(os.environ)
     env["SXAG_C06_NONCE"] = ctx.nonce or ""

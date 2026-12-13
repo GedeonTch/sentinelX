@@ -175,8 +175,14 @@ appartient à l'installateur (`sudo .../installer --check`).
 ### Opérations effectuées / non effectuées par l'installation
 
 **Effectuées (toutes en root)** : construction ou réutilisation **vérifiée** du
-venv runtime `/opt/sxag-c06/venv` (chaîne de confiance : pas de lien
-symbolique, `root:root`, non inscriptible par un utilisateur) ; installation du
+venv runtime `/opt/sxag-c06/venv` — chaîne de confiance (pas de lien
+symbolique, `root:root`, non inscriptible par un utilisateur) **et** contrôle
+récursif de tout l'arbre du venv (`site-packages` inclus : aucun lien, aucun
+fichier spécial, tout `root:root`, aucun droit d'écriture groupe/autres,
+interpréteur régulier et exécutable) ; création avec `python -m venv --copies`
+(l'interpréteur du venv est une copie réelle, jamais un lien) puis retrait du
+lien `lib64 -> lib` que `venv` laisse sur Debian/Ubuntu et
+`chmod -R a+rX,go-w` ; installation du
 juge de confiance `/opt/sxag-c06/trusted/` (0444 root:root, empreintes
 SHA-256 consignées) ; copie du lanceur `/usr/local/sbin/sxag-c06-run` (0755) ;
 écriture du fragment sudoers `/etc/sudoers.d/sxag-c06` (0440, validé `visudo`) ;
@@ -245,8 +251,14 @@ non conforme → `BLOCKED` sans exécution ; seul le juge installé est lancé, 
 le `verify.py` du dépôt), la chaîne de confiance du runtime Python exécuté en
 root (liens symboliques, propriétaires non-root, modes inscriptibles, venv
 préexistant non fiable refusé, `verify_install_record` en refus/exécution), le
+contrôle récursif de tout l'arbre du venv (lien dans `site-packages`, dépendance
+inscriptible, répertoire non-root, interpréteur remplacé par un lien, runtime
+altéré après installation refusé à l'étape 0 comme à l'exécution du juge —
+`BLOCKED` sans exécuter l'interpréteur), le
 preflight non privilégié (identité root réservée à l'installeur), et les juges
-I03/I05/I07.
+I03/I05/I07. Un véritable venv créé par `python3 -m venv --copies` satisfait le
+contrôle récursif (test réel : `bin/python` régulier exécutable, imports OK,
+`links == 0` après retrait `lib64`).
 
 La validation Linux **réelle** (compte éphémère, scope systemd, verrou root,
 cgroup) s'exécute sur la machine pilote via `sudo /usr/local/sbin/sxag-c06-run` ;

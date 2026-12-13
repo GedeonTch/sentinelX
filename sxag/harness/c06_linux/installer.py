@@ -174,35 +174,133 @@ def runtime_trust_entry(path) -> dict:
     return entry
 
 
-def runtime_tree_trust(venv=None) -> dict:
-    """Chaîne de confiance du runtime Python exécuté en root (réutilisé ou créé).
+def venv_tree_trust(venv, python_rel="bin/python") -> dict:
+    """Vérification RÉCURSIVE de tout l'arbre du venv exécuté en root.
 
-    Chemins couverts : `/opt`, `RUNTIME_ROOT` (`/opt/sxag-c06`), le venv, son
-    `bin/` et son interpréteur `bin/python`. `all_ok` n'est vrai que si **chaque**
-    chemin passe `runtime_trust_entry` : un seul maillon douteux (lien
-    symbolique, propriétaire non-root, mode inscriptible, absence) rend le runtime
-    non fiable.
+    Chaque entrée de l'arbre (racine comprise, `site-packages` inclus) est
+    examinée avec `os.lstat` — jamais `os.stat`, qui suivrait un lien — et
+    `os.walk(followlinks=False)` ne descend jamais dans un lien :
+
+    - aucun lien symbolique (où que ce soit, y compris `bin/python`) ;
+    - aucun fichier spécial (fifo, socket, périphérique) ;
+    - tout fichier/répertoire possédé par `root:root` ;
+    - aucun droit d'écriture pour groupe ou autres (`mode & 0o022 == 0`) ;
+    - l'interpréteur `bin/python` est un fichier régulier ET exécutable.
+
+    Retourne `{venv, all_ok, bad[], files, dirs, links, specials}`. Le moindre
+    doute rend `all_ok` faux (fail-closed) : un composant Python modifiable par
+    un utilisateur non privilégié ne doit jamais pouvoir être exécuté en root.
+    """
+    venv = Path(venv)
+    bad = []
+    counters = {"files": 0, "dirs": 0, "links": 0, "specials": 0}
+
+    def check_entry(path: Path) -> None:
+        try:
+            info = os.lstat(path)
+        except OSError as exc:
+            bad.append({"path": str(path), "ok": False, "reason": "illisible: %s" % exc})
+            return
+        mode = info.st_mode
+        if stat.S_ISLNK(mode):
+            counters["links"] += 1
+            bad.append({"path": str(path), "ok": False, "reason": "lien symbolique refusé"})
+            return
+        if stat.S_ISDIR(mode):
+            counters["dirs"] += 1
+        elif stat.S_ISREG(mode):
+            counters["files"] += 1
+        else:
+            counters["specials"] += 1
+            bad.append({"path": str(path), "ok": False, "reason": "fichier spécial refusé"})
+            return
+        if info.st_uid != 0 or info.st_gid != 0:
+            bad.append({"path": str(path), "ok": False,
+                        "reason": "propriétaire non-root (%s:%s)" % (info.st_uid, info.st_gid)})
+            return
+        if mode & 0o022:
+            bad.append({"path": str(path), "ok": False,
+                        "reason": "inscriptible par groupe/autres (mode %s)" % oct(mode & 0o777)})
+            return
+
+    check_entry(venv)
+    for dirpath, dirnames, filenames in os.walk(venv, followlinks=False):
+        for name in dirnames:
+            check_entry(Path(dirpath) / name)
+        for name in filenames:
+            check_entry(Path(dirpath) / name)
+    # contrainte supplémentaire sur l'interpréteur : régulier ET exécutable
+    py = venv / python_rel
+    try:
+        info = os.lstat(py)
+        if stat.S_ISLNK(info.st_mode):
+            bad.append({"path": str(py), "ok": False, "reason": "interpréteur = lien symbolique"})
+        elif not stat.S_ISREG(info.st_mode):
+            bad.append({"path": str(py), "ok": False, "reason": "interpréteur non régulier"})
+        elif not (info.st_mode & 0o111):
+            bad.append({"path": str(py), "ok": False, "reason": "interpréteur non exécutable"})
+    except OSError as exc:
+        bad.append({"path": str(py), "ok": False, "reason": "interpréteur illisible: %s" % exc})
+    return {"venv": str(venv), "all_ok": not bad, "bad": bad, **counters}
+
+
+def runtime_tree_trust(venv=None) -> dict:
+    """Confiance complète du runtime Python exécuté en root.
+
+    Deux niveaux, tous deux fail-closed :
+    - la chaîne des répertoires parents (`/opt`, `/opt/sxag-c06`, le venv) via
+      `runtime_trust_entry` ;
+    - **l'arbre entier du venv** (site-packages inclus) via `venv_tree_trust`.
     """
     venv_dir = Path(venv) if venv else RUNTIME_VENV
-    paths = [Path("/opt"), RUNTIME_ROOT, venv_dir, venv_dir / "bin", venv_dir / "bin" / "python"]
-    entries = [runtime_trust_entry(path) for path in paths]
-    return {"paths": entries, "all_ok": all(entry["ok"] for entry in entries)}
+    chain = [runtime_trust_entry(p) for p in (Path("/opt"), RUNTIME_ROOT, venv_dir)]
+    tree = venv_tree_trust(venv_dir)
+    all_ok = all(entry["ok"] for entry in chain) and tree["all_ok"]
+    return {"paths": chain, "tree": tree, "all_ok": all_ok}
 
 
 def runtime_trust_detail(report: dict) -> str:
-    return "; ".join("%s (%s)" % (entry["path"], entry["reason"])
-                     for entry in report["paths"] if not entry["ok"])
+    parts = ["%s (%s)" % (entry["path"], entry["reason"])
+             for entry in report.get("paths", []) if not entry["ok"]]
+    tree = report.get("tree") or {}
+    parts += ["%s (%s)" % (b["path"], b["reason"]) for b in tree.get("bad", [])[:10]]
+    return "; ".join(parts) if parts else "aucune anomalie"
+
+
+def remove_venv_lib64(venv) -> None:
+    """Retire le lien `lib64 -> lib` créé par `venv` sur Debian/Ubuntu.
+
+    Même avec `--copies`, `python -m venv` crée ce lien symbolique de
+    redondance multi-arch (sur Debian/Ubuntu) ; le contrat de confiance refuse
+    tout lien dans l'arbre du venv exécuté en root. Le lien est inutile au
+    fonctionnement du venv (`lib` suffit ; vérifié : imports + pip OK après
+    retrait). Retrait **strictement ciblé** : uniquement `<venv>/lib64` et
+    seulement si c'est un lien symbolique pointant vers `lib` — jamais une
+    suppression récursive ni une suppression de répertoire réel.
+    """
+    link = Path(venv) / "lib64"
+    try:
+        info = os.lstat(link)
+    except OSError:
+        return  # absent (autres distributions) : rien à faire
+    if stat.S_ISLNK(info.st_mode):
+        target = os.readlink(link)
+        if target == "lib":
+            link.unlink()
 
 
 def build_runtime_venv(rebuild: bool) -> str:
     """Construit (ou réutilise) le venv runtime minimal, lisible par tous.
 
-    Un venv **préexistant** n'est JAMAIS réutilisé aveuglément : sa chaîne de
-    confiance (`runtime_tree_trust`) est d'abord vérifiée — aucun lien symbolique,
-    propriété `root:root`, non inscriptible par un utilisateur. Un environnement
-    préexistant non fiable est refusé avec une erreur explicite (`--rebuild-venv`)
-    plutôt que d'exécuter en root un interpréteur non vérifié. Le venv
-    fraîchement créé est vérifié de la même façon (fail-closed).
+    - création avec `python -m venv --copies` : l'interpréteur du venv est une
+      **copie réelle**, jamais un lien symbolique (le contrôle de confiance
+      refuse les liens — on ne désactive pas le contrôle, on corrige la création) ;
+    - `chmod -R a+rX,go-w` : lecture universelle, **aucun** droit d'écriture pour
+      groupe/autres (même avec un umask permissif de l'appelant) ;
+    - vérification récursive de tout l'arbre (`runtime_tree_trust`) après
+      création, et avant toute réutilisation d'un venv préexistant — un
+      environnement non fiable est refusé explicitement (`--rebuild-venv`),
+      jamais exécuté en root tel quel (fail-closed).
     """
     if RUNTIME_VENV.is_symlink():
         raise RuntimeError("le venv runtime est un lien symbolique: %s" % RUNTIME_VENV)
@@ -224,12 +322,16 @@ def build_runtime_venv(rebuild: bool) -> str:
             raise RuntimeError("venv runtime existant invalide — relancer avec --rebuild-venv")
         shutil.rmtree(RUNTIME_VENV)
     RUNTIME_ROOT.mkdir(parents=True, exist_ok=True)
-    subprocess.run([sys.executable, "-m", "venv", str(RUNTIME_VENV)], check=True)
+    # --copies : bin/python est un fichier régulier copié, pas un lien vers
+    # l'interpréteur système (les liens sont refusés par le contrôle de confiance).
+    subprocess.run([sys.executable, "-m", "venv", "--copies", str(RUNTIME_VENV)], check=True)
+    remove_venv_lib64(RUNTIME_VENV)
     pinned = " ".join("%s==%s" % pair for pair in RUNTIME_PACKAGES)
     subprocess.run([str(RUNTIME_PYTHON), "-m", "pip", "install", "-q", pinned], check=True)
     subprocess.run([str(RUNTIME_PYTHON), "-c",
                     "import rich, yaml, typer; print(rich.__version__)"], check=True)
-    subprocess.run(["chmod", "-R", "a+rX", str(RUNTIME_ROOT)], check=True)
+    # lecture universelle, AUCUNE écriture groupe/autres (même si umask=002)
+    subprocess.run(["chmod", "-R", "a+rX,go-w", str(RUNTIME_ROOT)], check=True)
     trust = runtime_tree_trust()
     if not trust["all_ok"]:
         raise RuntimeError("venv runtime créé non fiable: %s" % runtime_trust_detail(trust))
