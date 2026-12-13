@@ -2196,6 +2196,63 @@ def test_build_runtime_venv_pip_specs_are_distinct_argv(monkeypatch, tmp_path):
     assert not any(str(a) == concatenated for a in pip_args)
 
 
+def test_build_runtime_venv_import_probe_checks_real_versions(monkeypatch, tmp_path):
+    # Non-régression (2e incident réel 2026-12-13) : la sonde d'import ne doit
+    # plus dépendre de `rich.__version__` (attribut supprimé dans rich 15.0.0)
+    # mais vérifier les versions réelles via importlib.metadata, avec les noms
+    # de distribution PyPI, et échouer explicitement si une version diffère.
+    installer = _installer_module()
+    venv_root = tmp_path / "sxag-c06"
+    venv = venv_root / "venv"
+    (venv / "bin").mkdir(parents=True)
+    for directory in (venv_root, venv, venv / "bin"):
+        os.chmod(directory, 0o755)
+    python = venv / "bin" / "python"
+    python.write_text("P", encoding="utf-8")
+    os.chmod(python, 0o555)
+    monkeypatch.setattr(installer, "RUNTIME_ROOT", venv_root)
+    monkeypatch.setattr(installer, "RUNTIME_VENV", venv)
+    monkeypatch.setattr(installer, "RUNTIME_PYTHON", python)
+    monkeypatch.setattr(installer.shutil, "rmtree", lambda *a, **k: None)
+    fake_lstat = _fake_lstat_root(os.lstat)
+
+    def fake_lstat_flex(path, **kwargs):
+        return fake_lstat(path)
+
+    monkeypatch.setattr(installer.os, "lstat", fake_lstat_flex)
+    captured = []
+
+    def fake_run(args, **kwargs):
+        captured.append(args)
+        return types.SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(installer.subprocess, "run", fake_run)
+    installer.build_runtime_venv(True)
+    probe_calls = [args for args in captured if len(args) == 3 and args[:2]
+                   == [str(python), "-c"]]
+    assert len(probe_calls) == 1, captured
+    probe = probe_calls[0][2]
+    # 1) plus aucun recours à l'attribut supprimé
+    assert "__version__" not in probe
+    # 2) les trois MODULES réels sont importés (pas les noms de distribution)
+    assert "import rich" in probe and "import yaml" in probe and "import typer" in probe
+    assert "import PyYAML" not in probe  # PyYAML n'est pas un module importable
+    # 3) versions vérifiées via importlib.metadata, avec les noms de distribution
+    assert "importlib.metadata" in probe
+    assert "_md.version('rich'), '15.0.0'" in probe
+    assert "_md.version('PyYAML'), '6.0.3'" in probe
+    assert "_md.version('typer'), '0.27.2'" in probe
+    # 4) échec explicite si une version ne correspond pas
+    assert "raise SystemExit" in probe
+    # 5) le triplets module/distribution/version sont cohérents
+    dists = installer._runtime_distributions()
+    assert dists == [("rich", "rich", "15.0.0"),
+                     ("yaml", "PyYAML", "6.0.3"),
+                     ("typer", "typer", "0.27.2")]
+    # 6) la sonde générée est un code Python valide
+    compile(probe, "<sonde>", "exec")
+
+
 # ---------------------------------------------------------------------------
 # Vérification récursive de l'arbre du venv (site-packages inclus) — correctif
 # Lot 4B C06 runtime root : aucun lien, aucun fichier spécial, tout root:root,

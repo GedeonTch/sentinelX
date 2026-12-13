@@ -267,6 +267,18 @@ def runtime_trust_detail(report: dict) -> str:
     return "; ".join(parts) if parts else "aucune anomalie"
 
 
+def _runtime_distributions():
+    """Triplets (module importé, distribution PyPI, version épinglée) du runtime.
+
+    Le nom de distribution peut différer du module importé (`yaml` s'importe,
+    la distribution PyPI est `PyYAML`) : la vérification de version interroge
+    `importlib.metadata` avec le nom de distribution réel, l'import se fait
+    avec le nom de module réel.
+    """
+    module_of = {"rich": "rich", "PyYAML": "yaml", "typer": "typer"}
+    return [(module_of[dist], dist, version) for dist, version in RUNTIME_PACKAGES]
+
+
 def remove_venv_lib64(venv) -> None:
     """Retire le lien `lib64 -> lib` créé par `venv` sur Debian/Ubuntu.
 
@@ -334,8 +346,29 @@ def build_runtime_venv(rebuild: bool) -> str:
         [str(RUNTIME_PYTHON), "-m", "pip", "install", "-q", *specs],
         check=True,
     )
-    subprocess.run([str(RUNTIME_PYTHON), "-c",
-                    "import rich, yaml, typer; print(rich.__version__)"], check=True)
+    # Sonde d'import : dépendances importables ET versions réellement
+    # installées conformes aux exigences épinglées. Fondée sur
+    # importlib.metadata (rich 15.0.0 n'expose plus __version__ — défaut
+    # révélé par la validation réelle du 2026-12-13). Échec explicite si une
+    # dépendance manque ou si une version diffère.
+    import_lines = "; ".join("import %s" % mod
+                             for mod, _, _ in _runtime_distributions())
+    summary = ", ".join("%s==%s" % (mod, version)
+                        for mod, _, version in _runtime_distributions())
+    check_lines = [
+        "import importlib.metadata as _md",
+        import_lines,
+    ]
+    for mod, dist, version in _runtime_distributions():
+        check_lines.append(
+            "_ok(%r, _md.version(%r), %r)" % (mod, dist, version))
+    probe = "\n".join(
+        ["def _ok(_mod, _got, _want):",
+         "    if _got != _want:",
+         "         raise SystemExit('version %s: %s != %s' % (_mod, _got, _want))"]
+        + check_lines
+        + ["print(%r)" % ("sonde OK: " + summary)])
+    subprocess.run([str(RUNTIME_PYTHON), "-c", probe], check=True)
     # lecture universelle, AUCUNE écriture groupe/autres (même si umask=002)
     subprocess.run(["chmod", "-R", "a+rX,go-w", str(RUNTIME_ROOT)], check=True)
     trust = runtime_tree_trust()
