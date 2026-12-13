@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import copy
+import json
+import os
+from pathlib import Path
 
 import pytest
 
@@ -13,6 +16,7 @@ from sxag.harness.result import (
     tuple_ref,
     validate_na_exceptions,
 )
+from sxag.harness.runner import build_document
 from sxag.registry.canonical import BlockedError
 from sxag.registry.runresult import (
     NA_EXCEPTION_MEMBERS,
@@ -277,3 +281,81 @@ def test_missing_refusal_member_rejected():
     del doc["refusals"][0]["fixture_ref"]
     with pytest.raises(BlockedError):
         validate_run_result(doc)
+
+
+# --- Traçabilité du run : R1 (limitation C09) et R4 (evidence_ref reel) ---
+
+
+def test_run_result_declares_the_c09_proof_verification_limit():
+    """R2 : la preuve C09 persistee n'est pas authentifiable par un tiers."""
+    result = build_document(date="2026-12-13")
+    limitations = result["document"]["limitations"]
+    assert any(
+        "C09" in limitation and "nonce" in limitation and "tiers" in limitation
+        for limitation in limitations
+    )
+
+
+def test_evidence_ref_default_lands_inside_the_repository(tmp_path):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    result = build_document(repo_root=repo, date="2026-12-13")
+    doc = result["document"]
+    assert doc["run_id"]
+    assert doc["evidence_ref"] == "sxag/evidence/lot-4a/%s" % doc["run_id"]
+    assert result["evidence_dir"] == repo / "sxag/evidence/lot-4a" / doc["run_id"]
+    assert all(
+        row["evidence_ref"] == doc["evidence_ref"] + "/run-result.json#" + row["id"]
+        for row in doc["controls"] + doc["refusals"]
+    )
+
+
+def test_evidence_ref_follows_a_custom_out_inside_the_repository(tmp_path):
+    repo = tmp_path / "repo"
+    (repo / "sxag/evidence/lot-4a").mkdir(parents=True)
+    result = build_document(
+        repo_root=repo, evidence_dir=repo / "sxag/evidence/lot-4a/custom", date="2026-12-13"
+    )
+    doc = result["document"]
+    assert doc["evidence_ref"] == "sxag/evidence/lot-4a/custom"
+    assert result["evidence_dir"] == repo / "sxag/evidence/lot-4a/custom"
+
+
+def test_evidence_ref_is_absolute_for_a_directory_outside_the_repository(tmp_path):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    outside = tmp_path / "outside-evidence"
+    result = build_document(repo_root=repo, evidence_dir=outside, date="2026-12-13")
+    doc = result["document"]
+    assert doc["evidence_ref"] == str(outside.resolve())
+    assert result["evidence_dir"] == outside
+
+
+def test_runner_writes_where_the_run_result_points(tmp_path, monkeypatch):
+    """R4 : le RunResult pointe vers le repertoire reellement ecrit."""
+    if os.environ.get("SXAG_C09_RUN_ID"):
+        pytest.skip("deja dans un lancement C09 instrumente")
+    from sxag.harness.runner import run_and_write
+
+    repo_root = Path(__file__).resolve().parents[1]
+    out = tmp_path / "out-evidence"
+    previous = os.umask(0o022)
+    try:
+        result = run_and_write(
+            repo_root=repo_root, out=out, actor_ref="agent:probe-traceability"
+        )
+    finally:
+        os.umask(previous)
+    doc = result["document"]
+    assert result["written_to"] == str(out)
+    assert (out / "run-result.json").is_file()
+    assert doc["evidence_ref"] == str(out.resolve())
+    assert all(
+        row["evidence_ref"] == doc["evidence_ref"] + "/run-result.json#" + row["id"]
+        for row in doc["controls"] + doc["refusals"]
+    )
+    proof = json.loads((out / "c09-proof.json").read_text(encoding="utf-8"))
+    assert proof["payload"]["run_id"] == doc["run_id"]
+    log = (out / "execution-log.txt").read_text(encoding="utf-8")
+    assert log.splitlines()[0] == "run_id=%s" % doc["run_id"]
+    assert "nonce" not in proof["payload"]

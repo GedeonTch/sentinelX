@@ -410,3 +410,84 @@ def test_real_launch_fails_with_failing_target(tmp_path, monkeypatch):
     )
     assert evidence["returncode"] != 0
     assert row["result"] == "FAIL"
+
+
+def test_single_run_id_reaches_child_proof_and_run_result(tmp_path, monkeypatch):
+    """R1/R2/R4 : un seul run_id, du lancement a la preuve et au RunResult."""
+    if os.environ.get(c09_probe.RUN_ID_ENV):
+        pytest.skip("deja dans un lancement C09 instrumente")
+    repo_root = Path(__file__).resolve().parents[1]
+    workspace = tmp_path / "workspace"
+    (workspace / "tests").mkdir(parents=True)
+    (workspace / "tests" / "test_probe_target.py").write_text(
+        "def test_ok():\n    assert True\n", encoding="utf-8"
+    )
+    # Cible simulee : evite un lancement imbrique de la suite reelle.
+    monkeypatch.setattr(c09_isolation, "TARGETED_TESTS", ("tests/test_probe_target.py",))
+    monkeypatch.setenv("PYTHONPATH", str(repo_root))
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    from sxag.harness.runner import build_document, launch_targeted_pytest, write_evidence
+
+    run_id = "11111111-2222-4333-8444-555555555555"
+    evidence_dir = tmp_path / "evidence"  # hors du depot -> chemin absolu
+    launch = {
+        "run_id": run_id,
+        "nonce": None,
+        "launcher_pid": os.getpid(),
+        "executable": sys.executable,
+        "prefix": sys.prefix,
+        "home": str(home),
+        "cwd": str(workspace),
+    }
+    # umask 022 pendant tout le run, comme `run_and_write` (C09).
+    previous = os.umask(0o022)
+    try:
+        evidence = launch_targeted_pytest(workspace, run_id, str(home))
+        launch["nonce"] = evidence["nonce"]
+        result = build_document(
+            repo_root=workspace,
+            run_id=run_id,
+            evidence_dir=evidence_dir,
+            pytest_result=evidence,
+            venv_active=True,
+            launch=launch,
+            actor_ref="agent:probe-traceability",
+        )
+    finally:
+        os.umask(previous)
+    doc = result["document"]
+
+    # R1 : un identifiant unique, du lancement a la preuve et au RunResult.
+    assert evidence["proof"]["payload"]["run_id"] == run_id
+    assert doc["run_id"] == run_id
+    assert result["log"][0] == "run_id=%s" % run_id
+    assert result["evidence_dir"] == evidence_dir
+    assert doc["evidence_ref"].endswith("/evidence")
+
+    # R1 : la preuve C09 est bien celle du lancement de CE run.
+    c09 = next(row for row in doc["controls"] if row["id"] == "C09")
+    assert c09["result"] == "PASS"
+
+    # R4 : la reference designe le repertoire reellement ecrit (hors depot).
+    assert doc["evidence_ref"] == str(evidence_dir.resolve())
+    assert all(
+        row["evidence_ref"] == doc["evidence_ref"] + "/run-result.json#" + row["id"]
+        for row in doc["controls"] + doc["refusals"]
+    )
+
+    # R2 : la limite de verifiabilite tierce est declaree.
+    assert any(
+        "C09" in limit and "nonce" in limit and "tiers" in limit
+        for limit in doc["limitations"]
+    )
+
+    # R2 : le nonce n'est persiste nulle part.
+    write_evidence(evidence_dir, doc, result["log"], result["fixtures"],
+                   c09_proof=evidence["proof"])
+    assert set(evidence["proof"]) == {"payload", "mac"}
+    assert "nonce" not in evidence["proof"]["payload"]
+    for path in sorted(evidence_dir.iterdir()):
+        assert evidence["nonce"] not in path.read_text(encoding="utf-8")
+    assert not any("nonce" in path.name for path in evidence_dir.iterdir())
