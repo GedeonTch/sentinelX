@@ -8,16 +8,20 @@ Installe (en root, via sudo) les objets de la méthode de référence C8 §7.4 :
    versions épinglées identiques au venv du dépôt), lisible par tous ;
 3. lanceur `/usr/local/sbin/sxag-c06-run` (0755 root:root, copie de
    `sxag/harness/c06_linux/launcher.py`) ;
-4. règle d'élévation étroite `/etc/sudoers.d/sxag-c06` (0440 root:root) :
+4. juge de confiance `/opt/sxag-c06/trusted/` (0755 root:root) : `verify.py`,
+   `proof.py`, `constants.py` en 0444 root:root — code Python exécuté en root à
+   chaque run, installé hors du dépôt utilisateur et vérifié par empreinte
+   SHA-256 avant chaque run (le code du dépôt n'est jamais exécuté en root) ;
+5. règle d'élévation étroite `/etc/sudoers.d/sxag-c06` (0440 root:root) :
    une seule règle visant le lanceur, sans NOPASSWD — le mot de passe sudo est
    saisi par l'utilisateur dans son terminal et n'est jamais consigné ;
-5. enregistrement d'installation `/etc/sxag/c06-install.json` (0600 root:root)
-   avec empreintes du lanceur et du fragment sudoers, chemin du dépôt et
-   runtime python.
+6. enregistrement d'installation `/etc/sxag/c06-install.json` (0600 root:root)
+   avec empreintes du lanceur, du fragment sudoers et du juge de confiance,
+   chemin du dépôt et runtime python.
 
-`--uninstall` retire le fragment sudoers, le lanceur et l'enregistrement
-(conservation documentée du venv runtime et du fichier de verrou).
-`--check` exécute les préconditions sans rien installer.
+`--uninstall` retire le fragment sudoers, le lanceur, le juge de confiance et
+l'enregistrement (conservation documentée du venv runtime et du fichier de
+verrou). `--check` exécute les préconditions sans rien installer.
 
 Aucun mot de passe utilisateur n'est demandé, lu ou consigné. Aucune règle
 sudoers large ou permanente n'est écrite. Python 3.11+.
@@ -33,6 +37,7 @@ import json
 import os
 import pwd
 import shutil
+import stat
 import subprocess
 import sys
 from pathlib import Path
@@ -46,6 +51,10 @@ INSTALL_RECORD_DIR = Path("/etc/sxag")
 RUNTIME_ROOT = Path("/opt/sxag-c06")
 RUNTIME_VENV = RUNTIME_ROOT / "venv"
 RUNTIME_PYTHON = RUNTIME_VENV / "bin" / "python"
+# juge de confiance : code Python exécuté en root, installé root-owned et vérifié
+# par empreinte avant chaque run (jamais le code du dépôt utilisateur).
+TRUSTED_DIR = RUNTIME_ROOT / "trusted"
+TRUSTED_FILES = ("verify.py", "proof.py", "constants.py")
 LOCK_PATH = Path("/run/lock/sxag-c06-run.lock")
 NOLOGIN = Path("/usr/sbin/nologin")
 INSTALL_RECORD_MAGIC = "sxag-c06-install-record-v1"
@@ -137,6 +146,41 @@ def install_launcher(repo: Path) -> str:
     return sha256_file(LAUNCHER_PATH)
 
 
+def install_trusted(repo: Path) -> dict:
+    """Installe le juge de confiance root-owned + retourne ses empreintes SHA-256.
+
+    Le juge (`verify.py` + ses imports `proof.py`, `constants.py`) est exécuté en
+    root à chaque run. Son code est donc installé dans un emplacement root-owned
+    dédié (`/opt/sxag-c06/trusted`, 0755), fichiers 0444 root:root (lecture seule,
+    non inscriptibles par un utilisateur), **distincts du dépôt utilisateur** qui
+    pourrait être modifié après installation. Les empreintes retournées sont
+    consignées dans l'enregistrement et revérifiées par le lanceur avant chaque run.
+
+    Un lien symbolique source est refusé (lstat) : la copie n'est jamais dirigée
+    par un lien contrôlu depuis le dépôt.
+    """
+    TRUSTED_DIR.mkdir(parents=True, exist_ok=True)
+    os.chmod(TRUSTED_DIR, 0o755)
+    os.chown(TRUSTED_DIR, 0, 0)
+    digests = {}
+    for name in TRUSTED_FILES:
+        source = repo / REPO_PACKAGE_DIR / name
+        try:
+            info = os.lstat(source)
+        except OSError as exc:
+            raise RuntimeError("fichier du juge absent du dépôt: %s" % source) from exc
+        if not stat.S_ISREG(info.st_mode):
+            raise RuntimeError("fichier du juge non régulier (lien symbolique/spécial refusé): %s" % source)
+        target = TRUSTED_DIR / name
+        if target.exists() or target.is_symlink():
+            target.unlink()
+        shutil.copyfile(str(source), str(target))
+        os.chmod(target, 0o444)
+        os.chown(target, 0, 0)
+        digests[name] = sha256_file(target)
+    return digests
+
+
 def install_sudoers(rule_user: str) -> str:
     content = (
         "# SXAG Lot 4B — C06 : voie d'élévation étroite (lanceur uniquement).\n"
@@ -155,7 +199,8 @@ def install_sudoers(rule_user: str) -> str:
     return sha256_file(SUDOERS_PATH)
 
 
-def write_install_record(repo: Path, rule_user: str, launcher_sha: str, sudoers_sha: str) -> None:
+def write_install_record(repo: Path, rule_user: str, launcher_sha: str, sudoers_sha: str,
+                         trusted_sha: dict) -> None:
     INSTALL_RECORD_DIR.mkdir(parents=True, exist_ok=True)
     os.chmod(INSTALL_RECORD_DIR, 0o755)
     os.chown(INSTALL_RECORD_DIR, 0, 0)
@@ -167,6 +212,8 @@ def write_install_record(repo: Path, rule_user: str, launcher_sha: str, sudoers_
         "launcher_sha256": launcher_sha,
         "sudoers_path": str(SUDOERS_PATH),
         "sudoers_sha256": sudoers_sha,
+        "trusted_dir": str(TRUSTED_DIR),
+        "trusted_sha256": trusted_sha,
         "repo_path": str(repo),
         "runtime_python": str(RUNTIME_PYTHON),
         "runtime_venv": str(RUNTIME_VENV),
@@ -208,6 +255,9 @@ def uninstall() -> dict:
         if path.exists():
             path.unlink()
             removed.append(str(path))
+    if TRUSTED_DIR.is_dir():
+        shutil.rmtree(TRUSTED_DIR)
+        removed.append(str(TRUSTED_DIR))
     if SUDOERS_PATH.exists():
         raise RuntimeError("fragment sudoers toujours présent")
     rc = subprocess.run(["visudo", "-c"], capture_output=True)
@@ -270,8 +320,9 @@ def main(argv=None) -> int:
     try:
         venv_state = build_runtime_venv(args.rebuild_venv)
         launcher_sha = install_launcher(repo)
+        trusted_sha = install_trusted(repo)
         sudoers_sha = install_sudoers(rule_user)
-        write_install_record(repo, rule_user, launcher_sha, sudoers_sha)
+        write_install_record(repo, rule_user, launcher_sha, sudoers_sha, trusted_sha)
     except (RuntimeError, subprocess.CalledProcessError) as exc:
         print(json.dumps({"error": str(exc)}, indent=2))
         return 3
@@ -281,6 +332,7 @@ def main(argv=None) -> int:
         "suite_version": SUITE_VERSION,
         "rule_user": rule_user,
         "launcher": {"path": str(LAUNCHER_PATH), "sha256": launcher_sha},
+        "trusted_judge": {"dir": str(TRUSTED_DIR), "sha256": trusted_sha},
         "sudoers": {"path": str(SUDOERS_PATH), "sha256": sudoers_sha},
         "record": str(INSTALL_RECORD_PATH),
         "runtime_python": str(RUNTIME_PYTHON),

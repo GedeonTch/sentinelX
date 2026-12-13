@@ -49,6 +49,7 @@ try:  # mode paquet : python3 -m sxag.harness.c06_linux.verify
         PROOF_MAGIC,
         PROOF_VERSION,
         SUITE_VERSION,
+        TRUSTED_FILES,
         VERDICT_CODES,
     )
     from .proof import (
@@ -72,6 +73,7 @@ except ImportError:  # pragma: no cover - mode script : verify.pyAdjacent
         PROOF_MAGIC,
         PROOF_VERSION,
         SUITE_VERSION,
+        TRUSTED_FILES,
         VERDICT_CODES,
     )
     from proof import (
@@ -94,9 +96,20 @@ FIXED_LIMITATIONS = (
     "méthode (C8 §7.4, limites assumées) : les observations côté root sont "
     "produites par le lanceur installé lui-même ; une compromise de root pendant "
     "la fenêtre fausserait ces preuves. IC-T12 : aucun remplaçant équivalent.",
-    "le code SentinelX étapé provient du dépôt au moment du run (commit et état "
-    "dirty consignés dans le contexte) ; le HMAC du driver protège l'enveloppe "
-    "mais pas une altération préalable du dépôt, le nonce étant connu du driver.",
+    "le code SentinelX étapé (driver) provient du dépôt au moment du run (commit "
+    "et état dirty consignés dans le contexte) ; le HMAC du driver protège "
+    "l'enveloppe mais pas une altération préalable du dépôt, le nonce étant connu "
+    "du driver. Le **juge** final, lui, est le code de confiance installé "
+    "(`/opt/sxag-c06/trusted`, root-owned 0444, empreintes SHA-256 revérifiées "
+    "avant chaque run) : le code du dépôt n'est jamais exécuté en root ; une "
+    "compromission de root ou de `/opt` pendant la fenêtre resterait dans la "
+    "frontière de confiance C8.",
+    "la voie d'élévation vérifiée par I05 est la voie **C06 dédiée** (règle "
+    "sudoers unique limitée au lanceur, sans NOPASSWD, mot de passe saisi par "
+    "l'utilisateur). Elle n'est pas la seule capacité d'administration de la "
+    "machine : l'utilisateur invoquant appartient au groupe `sudo` et peut avoir "
+    "d'autres règles sudoers ; cette capacité générale relève de la frontière de "
+    "confiance root déclarée (C8) et C06 ne la claim pas absente.",
     "IC-T9 : les relevés ponctuels (cgroup.procs, scans UID, systemd-cgls) ne "
     "remplacent pas l'exclusion ; l'exclusion est établie par la voie de "
     "lancement unique contrainte par le verrou root, les relevés ne sont que "
@@ -240,11 +253,30 @@ def check_i03_launcher(obs: dict) -> dict:
     if record.get("match") is not True:
         problems.append("empreinte du lanceur (%s) != enregistrement d'installation (%s)"
                         % (record.get("launcher_sha256_actual"), record.get("launcher_sha256_expected")))
+    # Juge de confiance : le code Python exécuté en root à chaque run est installé
+    # root-owned (0444) hors du dépôt et son empreinte est revérifiée. La preuve
+    # doit être autonome sur ce point (le lanceur a déjà échoué en BLOCKED si non
+    # conforme, mais le juge le reconstitue depuis les observations).
+    trusted = record.get("trusted")
+    if not isinstance(trusted, dict) or trusted.get("all_ok") is not True:
+        problems.append("juge de confiance non établi (install_record.trusted.all_ok)")
+    else:
+        files = trusted.get("files")
+        if not isinstance(files, dict):
+            problems.append("juge de confiance : relevés par fichier absents")
+        else:
+            for name in TRUSTED_FILES:
+                entry = files.get(name)
+                if not isinstance(entry, dict) or entry.get("ok") is not True or entry.get("match") is not True:
+                    problems.append("juge de confiance : %s non conforme (root-owned/empreinte)" % name)
     if problems:
         return _fail("I03", "; ".join(problems))
     return _ok({}, "I03",
               "lanceur %s root:root 0755, parents non inscriptibles, empreinte "
-              "%s conforme à l'enregistrement" % (LAUNCHER_PATH, record.get("launcher_sha256_actual", "")[:16]))
+              "%s conforme ; juge de confiance %s root:root 0444, empreintes conformes "
+              "(code du dépôt jamais exécuté en root)"
+              % (LAUNCHER_PATH, record.get("launcher_sha256_actual", "")[:16],
+                 record.get("trusted", {}).get("dir", "installé")))
 
 
 def check_i04_lock_file(obs: dict) -> dict:
@@ -279,6 +311,11 @@ def check_i05_no_other_path(obs: dict) -> dict:
     expected_rule = "%s ALL=(root) %s" % (record.get("sudo_rule_user", ""), LAUNCHER_PATH)
     if not isinstance(rules, list) or rules != [expected_rule]:
         problems.append("règles %r attendues exactement [%r]" % (rules, expected_rule))
+    # assertion explicite : aucune élévation sans mot de passe (NOPASSWD). La
+    # correspondance exacte attendue ci-dessus l'exclut déjà, mais on le vérifie
+    # aussi directement pour que la preuve soit autonome sur ce point.
+    if isinstance(rules, list) and any("NOPASSWD" in str(rule).upper() for rule in rules):
+        problems.append("règle sudoers avec NOPASSWD (élévation sans mot de passe) détectée")
     if sudoers.get("visudo_check") is not True:
         problems.append("validation visudo non effectuée")
     mentions = sudoers.get("other_fragments_mentioning_c06")
@@ -289,8 +326,12 @@ def check_i05_no_other_path(obs: dict) -> dict:
     if problems:
         return _fail("I05", "; ".join(problems))
     return _ok({}, "I05",
-              "voie d'élévation unique : %r, arguments fixés, visudo validé, "
-              "aucun autre fragment ne vise c06" % expected_rule)
+              "voie d'élévation C06 étroite : règle unique limitée au lanceur %r, "
+              "sans NOPASSWD (mot de passe saisi par l'utilisateur dans son terminal, "
+              "jamais consigné), visudo validé, aucun autre fragment ne vise c06. La "
+              "capacité générale d'administration (groupe sudo de l'utilisateur, autres "
+              "règles sudoers) relève de la frontière de confiance root déclarée (C8) "
+              "et n'est pas la voie C06 : elle est hors du périmètre de ce check." % expected_rule)
 
 
 def check_i06_lock_maintenance(obs: dict) -> dict:
@@ -331,9 +372,27 @@ def check_i07_cgroup(obs: dict, payload: object) -> dict:
     cgroup = _get(obs, "cgroup")
     if not isinstance(cgroup, dict):
         return _blocked("I07", "observations cgroup absentes")
-    problems = []
     account_name = _get(_get(obs, "account"), "name", "")
     expected_unit = account_name + ".scope"
+    # Le chemin cgroup réel doit provenir de ControlGroup (systemctl show) et être
+    # vérifié : un scope système appartient à system.slice (pas à la racine du
+    # cgroup v2). Chemin non vérifiable => BLOCKED (on ne devine pas, on ne PASS
+    # pas sur un chemin non établi).
+    control_group = cgroup.get("control_group")
+    if cgroup.get("control_group_verified") is not True:
+        return _blocked("I07", "ControlGroup du scope non vérifiable (%r) : chemin sysfs non établi"
+                        % (control_group,))
+    if not isinstance(control_group, str) or not control_group.startswith("/"):
+        return _blocked("I07", "ControlGroup invalide: %r" % (control_group,))
+    if not control_group.endswith("/" + expected_unit):
+        return _blocked("I07", "ControlGroup %r ne vise pas le scope %r"
+                        % (control_group, expected_unit))
+    # Cohérence : le sysfs réellement lu doit être dérivé de ControlGroup.
+    expected_sysfs = "/sys/fs/cgroup/" + control_group.lstrip("/")
+    if cgroup.get("sysfs_path") != expected_sysfs:
+        return _blocked("I07", "chemin sysfs consigné %r != dérivé de ControlGroup %r"
+                        % (cgroup.get("sysfs_path"), expected_sysfs))
+    problems = []
     if cgroup.get("unit") != expected_unit:
         problems.append("unité %r attendue %r" % (cgroup.get("unit"), expected_unit))
     if cgroup.get("sysfs_existed") is not True:
@@ -343,6 +402,8 @@ def check_i07_cgroup(obs: dict, payload: object) -> dict:
     expected_cgroup = cgroup.get("expected_cgroup_path")
     if not expected_cgroup:
         problems.append("chemin cgroup attendu non consigné")
+    elif expected_cgroup != "0::" + control_group:
+        problems.append("chemin cgroup attendu %r != 0::%r" % (expected_cgroup, control_group))
     if not isinstance(cgroup.get("procs_start"), list):
         problems.append("cgroup.procs au démarrage non consigné")
     during = cgroup.get("procs_during")
@@ -371,9 +432,10 @@ def check_i07_cgroup(obs: dict, payload: object) -> dict:
     if problems:
         return _fail("I07", "; ".join(problems))
     return _ok({}, "I07",
-              "scope %s dédié, Delegate=no, CapEff nul, cgroup.procs suivi au "
-              "démarrage/pendant/fin, descendants setsid+double fork rattachés "
-              "par le noyau (%d relevés)" % (expected_unit, len(during)))
+              "scope %s dédié (ControlGroup %r vérifié, sysfs %s), Delegate=no, CapEff "
+              "nul, cgroup.procs suivi au démarrage/pendant/fin, descendants setsid+double "
+              "fork rattachés par le noyau (%d relevés)"
+              % (expected_unit, control_group, expected_sysfs, len(during)))
 
 
 def check_i08_no_outsider(obs: dict) -> dict:

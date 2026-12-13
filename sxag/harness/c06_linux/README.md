@@ -33,24 +33,52 @@ constantes dupliquées est détectée par `tests/test_sxag_c06_linux.py`.
 ## Méthode (C8 §7.4 / plan C.2.2)
 
 1. vérification de l'enregistrement d'installation et de l'empreinte du lanceur ;
+   vérification que le **juge de confiance** installé (`/opt/sxag-c06/trusted/`,
+   root-owned 0444, empreintes SHA-256 consignées à l'installation) est conforme ;
 2. verrou exclusif root `flock(LOCK_EX|LOCK_NB)` 0600, acquis **avant** le premier
    processus de test ; un second lancement est refusé (sonde `--probe`) ;
 3. compte système éphémère `c06-<uuid>` : `nologin`, mot de passe verrouillé,
    HOME `0700`, aucune clé/cron/at/service ;
 4. étape du code SentinelX + scripts du harnais dans `/run/sxag-c06/<run_id>/code/` ;
-5. scope systemd dédié (`--uid=<compte>`, `Delegate=no`), suivi `cgroup.procs` +
-   `systemd-cgls` au démarrage, pendant, après ;
+   copie **sûre** (`lstat` + `O_NOFOLLOW|O_CLOEXEC` + `fstat`, destination
+   exclusive `O_EXCL|O_NOFOLLOW`) : aucun lien symbolique du dépôt n'est suivi en
+   root ; manifeste de digests produit ;
+5. scope systemd dédié (`--uid=<compte>`, `Delegate=no`) ; le chemin sysfs **réel**
+   est dérivé de `ControlGroup` (`systemctl show`), jamais deviné — un scope
+   système appartient par défaut à `system.slice`, pas à la racine du cgroup v2 ;
+   suivi `cgroup.procs` + `systemd-cgls` au démarrage, pendant, après ;
 6. scans `/proc` du UID du run : aucun processus hors groupe ;
 7. audit root des bases SQLite sous le HOME du run ;
-8. fin vérifiée (groupe vide, aucun processus résiduel) puis suppression du
-   compte, du HOME et du répertoire ;
-9. juge final (`verify.py`, nonce éphémère transmis par **environnement**) → verdict ;
+8. **barrière de suppression** : `cgroup.procs` vide **et** aucun processus du UID
+   éphémère vérifiés juste avant `userdel` ; si des processus subsistent, le compte
+   et le HOME sont **conservés** et l'erreur est consignée (aucun succès de
+   nettoyage annoncé sans preuve) ; en cas d'échec après lancement, le **scope
+   entier** est tué (`systemctl kill --kill-whom=all`), pas seulement le client
+   `systemd-run` ;
+9. juge final : seul le juge **installé** (`/opt/sxag-c06/trusted/verify.py`) est
+   exécuté, avec ses empreintes revérifiées juste avant l'exécution (ferme la
+   fenêtre TOCTOU) ; interprète isolé `-E -s -B` (bloque l'injection `PYTHONPATH`
+   via un compte non-root) ; le code du dépôt utilisateur n'est **jamais** exécuté
+   en root, et aucun commande `git` n'est lancée en root (le HEAD est lu depuis
+   les métadonnées `.git`, l'état « dirty » est déterminé via `runuser` non-root) ;
+   nonce éphémère transmis par **environnement** → verdict ;
 10. copie des preuves dans `sxag/evidence/lot-4b/<run_id>/`, propriété rendue à
     l'utilisateur sudo ;
 11. suppression du répertoire d'échange, libération du verrou en dernier lieu.
 
 Toute panne de nettoyage, de verrou ou de vérification est *fail-closed* :
 verdict `BLOCKED`, erreurs consignées, aucune preuve manquante convertie en succès.
+
+### Juge de confiance (correctif sécurité 1)
+
+L'installation pose `verify.py`/`proof.py`/`constants.py` dans
+`/opt/sxag-c06/trusted/` (root:root, 0444, répertoire 0755 root) et consigne leurs
+empreintes SHA-256 dans l'enregistrement d'installation. Avant **chaque** run, le
+lanceur vérifie que le répertoire est root-owned et non inscriptible, et que les
+empreintes correspondent ; juste avant l'exécution du juge, il **revérifie** les
+trois empreintes (TOCTOU). Un juge non conforme → `BLOCKED`, sans exécution. Le
+`verify.py` du dépôt utilisateur n'est jamais exécuté en root. L'`--uninstall`
+retire le répertoire installé.
 
 ### Scénarios A / B / C (plan C.2.1)
 
@@ -115,6 +143,17 @@ python3 -m pytest tests/test_sxag_c06_linux.py
 python3 -m pytest tests/test_sxag_c06_linux_integration.py
 ```
 
+Les tests unitaires couvrent notamment, en plus du protocole de base : la
+récupération sûre de l'enveloppe du driver (rejet lien symbolique, propriétaire,
+mode inscriptible, taille hors bornes, aucune copie partielle), l'étape du code
+sûre (rejet lien symbolique du dépôt, copie des fichiers réguliers + manifeste),
+la barrière de suppression (processus résiduels → `userdel` jamais exécuté ;
+nettoyage qui conserve compte + HOME), le chemin sysfs dérivé de `ControlGroup`
+(dérivation + sonde sur un vrai scope systemd utilisateur, skip gracieux hors
+session), le juge de confiance (digest non conforme → `BLOCKED` sans exécution ;
+seul le juge installé est lancé, jamais le `verify.py` du dépôt), et les juges
+I03/I05/I07.
+
 La validation Linux **réelle** (compte éphémère, scope systemd, verrou root,
 cgroup) s'exécute sur la machine pilote via `sudo /usr/local/sbin/sxag-c06-run` ;
 ses preuves sont versées dans `sxag/evidence/lot-4b/<run_id>/`.
@@ -125,6 +164,13 @@ ses preuves sont versées dans `sxag/evidence/lot-4b/<run_id>/`.
   modification de `sentinel/alerting.py` ni `core/database.py`.
 - Aucune règle sudoers large ou permanente, aucun `NOPASSWD`, aucun mot de passe
   utilisateur consigné.
+- **I05 (exactitude)** : le propriétaire appartient au groupe Linux `sudo` ; la
+  voix d'élévation C06 est une voie **étroite et dédiée** (lanceur exact, sans
+  `NOPASSWD`), mais elle n'est **pas** la seule capacité d'administration
+  effective — la capacité générale d'administration (sudo) appartient à la
+  frontière de confiance root déclarée (C8). Le détail I05 distingue explicitement
+  la voie C06 de cette capacité générale ; aucune revendication d'« élévation
+  unique » globale n'est faite.
 - Pas de daemon/service/timer ; un simple `sudo sxag-c06-run`.
 - IC-T9 : aucune fréquence de sonde ne remplace l'exclusion (cgroup + verrou).
 - IC-T12 : aucune solution de remplacement déclarée équivalente.

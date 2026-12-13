@@ -50,8 +50,10 @@ import hashlib
 import json
 import os
 import pwd
+import re
 import secrets
 import shutil
+import stat
 import subprocess
 import sys
 import time
@@ -71,6 +73,11 @@ ACCOUNT_PREFIX = "c06-"
 LAUNCHER_PATH = "/usr/local/sbin/sxag-c06-run"
 SUDOERS_PATH = "/etc/sudoers.d/sxag-c06"
 INSTALL_RECORD_PATH = "/etc/sxag/c06-install.json"
+# juge de confiance : code Python exécuté en root, installé root-owned par
+# l'installeur et vérifié par empreinte avant chaque run. Le code du dépôt
+# utilisateur n'est jamais exécuté en root.
+TRUSTED_DIR = "/opt/sxag-c06/trusted"
+TRUSTED_FILES = ("verify.py", "proof.py", "constants.py")
 LOCK_PATH = "/run/lock/sxag-c06-run.lock"
 STAGING_ROOT = "/run/sxag-c06"
 HOME_BASE = "/home"
@@ -85,6 +92,9 @@ CGLS_INTERVAL_SECONDS = 5.0
 LASTLOG_RECORD_SIZE = 56  # struct lastlog: time_t + char[16] + char[32] (x86_64)
 VERDICT_CODES = {"PASS": 0, "FAIL": 1, "BLOCKED": 2}
 ERROR_CODE = 3
+# borne haute de l'enveloppe du driver (JSON signé) : refus au-delà, pour qu'un
+# compte éphémère ne puisse pas faire écrire un volume arbitraire en root.
+MAX_ENVELOPE_BYTES = 8 * 1024 * 1024
 
 
 class ConcurrentRunError(RuntimeError):
@@ -103,6 +113,76 @@ def sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
+def read_git_head_commit(repo_path: Path):
+    """Lit le SHA du HEAD directement depuis les métadonnées `.git` (sans git).
+
+    Évite toute commande `git` exécutée en root (risque de hook ou de `fsmonitor`
+    déclenché depuis la configuration utilisateur). Lecture de fichiers seule :
+    aucune exécution de code. Gère :
+
+    - `.git` répertoire (dépôt normal) ou fichier `gitdir:` (worktree/sous-module) ;
+    - `commondir` des worktrees (refs/packed-refs partagés avec le dépôt principal) ;
+    - HEAD en référé (`ref: refs/heads/X`) ou détaché (SHA brut) ;
+    - `refs/heads/X` puis `packed-refs` en repli.
+
+    Retourne le SHA (40 ou 64 hex, minuscules) ou `None` si non établi. Un `.git`
+    lien symbolique ou une réf échappant sous `refs/` sont refusés (prudence).
+    """
+    try:
+        git_dir = repo_path / ".git"
+        if git_dir.is_symlink():
+            return None  # .git lien symbolique : refusé (prudence)
+        if git_dir.is_file():
+            text = git_dir.read_text(encoding="utf-8", errors="replace").strip()
+            if not text.startswith("gitdir:"):
+                return None
+            target = Path(text[len("gitdir:"):].strip())
+            git_dir = target if target.is_absolute() else (repo_path / target).resolve()
+        # worktree : refs/packed-refs peuvent vivre dans le répertoire commun
+        common_dir = git_dir
+        commondir_file = git_dir / "commondir"
+        if commondir_file.is_file() and not commondir_file.is_symlink():
+            cd = commondir_file.read_text(encoding="utf-8", errors="replace").strip()
+            if cd:
+                cand = Path(cd)
+                common_dir = cand if cand.is_absolute() else (git_dir / cd).resolve()
+        head = git_dir / "HEAD"
+        if not head.is_file() or head.is_symlink():
+            return None
+        head_text = head.read_text(encoding="utf-8", errors="replace").strip()
+        sha = None
+        if head_text.startswith("ref:"):
+            ref = head_text[len("ref:"):].strip()
+            if not ref.startswith("refs/") or ".." in ref:
+                return None  # réf malformée ou traversée : refusée
+            for base in (git_dir, common_dir):
+                ref_file = base / ref
+                if ref_file.is_file() and not ref_file.is_symlink():
+                    sha = ref_file.read_text(encoding="utf-8", errors="replace").strip()
+                    break
+            if sha is None:
+                for base in (git_dir, common_dir):
+                    packed = base / "packed-refs"
+                    if packed.is_file() and not packed.is_symlink():
+                        for line in packed.read_text(encoding="utf-8", errors="replace").splitlines():
+                            line = line.strip()
+                            if not line or line.startswith("#") or line.startswith("^"):
+                                continue
+                            parts = line.split()
+                            if len(parts) == 2 and parts[1] == ref:
+                                sha = parts[0]
+                                break
+                    if sha:
+                        break
+        else:
+            sha = head_text  # HEAD détaché
+        if sha and (re.fullmatch(r"[0-9a-fA-F]{40}", sha) or re.fullmatch(r"[0-9a-fA-F]{64}", sha)):
+            return sha.lower()
+        return None
+    except (OSError, ValueError):
+        return None
+
+
 def run_command(args, timeout=60):
     """Exécute une commande en capturant la sortie. Retourne (rc, stdout, stderr)."""
     try:
@@ -112,6 +192,56 @@ def run_command(args, timeout=60):
         return 124, "", "timeout: %s" % (args,)
     except OSError as exc:
         return 127, "", str(exc)
+
+
+def determine_repo_dirty(repo_path: Path, sudo_user: str):
+    """Détermine l'état dirty du dépôt **sans jamais exécuter git en root**.
+
+    Risque évité : une commande `git` exécutée en root lit la configuration du
+    dépôt (`.git/config`) et peut déclencher `core.fsmonitor` (démarrage d'un
+    démon) ou `core.hooksPath` avec les privilèges de root. On exécute donc
+    `git status --porcelain` en **non-root**, via `runuser`, avec :
+
+    - l'identité la moins privilégiée disponible : l'utilisateur invoquant
+      (`SUDO_USER`) sinon le propriétaire du dépôt (si non-root) ;
+    - un environnement assaini (`env -i`, `HOME=/nonexistent`,
+      `GIT_CONFIG_NOSYSTEM=1`) : ni configuration globale ni système n'influence
+      le relevé (déterministe) ;
+    - `core.fsmonitor=` et `core.hooksPath=` neutralisés par `-c` (priorité la
+      plus haute), `--no-optional-locks` (pas d'écriture d'index).
+
+    Retourne `(dirty: bool | None, method: str)`. `None` => état non établi
+    (aucune identité non-root disponible, runuser/git absent) : l'appelant
+    consigne alors une limitation explicite plutôt que d'affirmer faux.
+    """
+    # résolution d'une identité non-root à utiliser pour git
+    run_user = None
+    if sudo_user:
+        run_user = sudo_user
+    else:
+        try:
+            owner_uid = os.stat(repo_path).st_uid
+            if owner_uid != 0:
+                run_user = pwd.getpwuid(owner_uid).pw_name
+        except (OSError, KeyError):
+            run_user = None
+    if not run_user:
+        return None, "non établi : aucune identité non-root disponible (SUDO_USER absent, dépôt root)"
+    git_env = [
+        "runuser", "-u", run_user, "--",
+        "env", "-i",
+        "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+        "HOME=/nonexistent",
+        "GIT_CONFIG_NOSYSTEM=1",
+        "git", "-C", str(repo_path),
+        "-c", "core.fsmonitor=", "-c", "core.hooksPath=",
+        "--no-optional-locks", "status", "--porcelain",
+    ]
+    rc, stdout, stderr = run_command(git_env, timeout=30)
+    method = "git status --porcelain exécuté en non-root via runuser (user=%s, env assaini)" % run_user
+    if rc != 0:
+        return None, "non établi : %s (rc=%s, %s)" % (method, rc, stderr.strip()[:200])
+    return bool(stdout.strip()), method
 
 
 def stat_entry(path: Path) -> dict:
@@ -284,7 +414,14 @@ class RunContext:
 # ---------------------------------------------------------------------------
 
 def verify_install_record(ctx: RunContext) -> dict:
-    """Étape 0 : enregistrement root + empreinte du lanceur installé."""
+    """Étape 0 : enregistrement root + empreinte du lanceur + juge de confiance.
+
+    Le juge de confiance (`verify.py`/`proof.py`/`constants.py` sous
+    `TRUSTED_DIR`) est le seul code Python exécuté en root à chaque run : son
+    code est installé root-owned par l'installeur, son empreinte est revérifiée
+    ici **avant** tout run, et le juge exécuté est exclusivement celui-ci (jamais
+    le code du dépôt utilisateur, qui pourrait être modifié après installation).
+    """
     record_path = Path(INSTALL_RECORD_PATH)
     try:
         with open(record_path, "r", encoding="utf-8") as handle:
@@ -303,6 +440,58 @@ def verify_install_record(ctx: RunContext) -> dict:
     sudoers_path = Path(SUDOERS_PATH)
     if sudoers_path.is_file():
         sudoers_actual = sha256_file(sudoers_path)
+
+    # Juge de confiance : root-owned, non inscriptible par un non-root, empreintes
+    # conformes à l'enregistrement. Toute anomalie est fail-closed (BLOCKED).
+    trusted_dir = Path(record.get("trusted_dir") or TRUSTED_DIR)
+    trusted_expected = record.get("trusted_sha256", {})
+    trusted_obs = {"dir": str(trusted_dir), "files": {}, "all_ok": False}
+    trusted_ok = isinstance(trusted_expected, dict) and bool(trusted_expected)
+    if trusted_dir.is_symlink() or not trusted_dir.is_dir():
+        trusted_ok = False
+    else:
+        try:
+            dir_info = os.lstat(trusted_dir)
+            trusted_obs["dir_uid"] = dir_info.st_uid
+            trusted_obs["dir_gid"] = dir_info.st_gid
+            trusted_obs["dir_mode"] = oct(dir_info.st_mode & 0o777)
+            if dir_info.st_uid != 0 or dir_info.st_gid != 0:
+                trusted_ok = False
+        except OSError:
+            trusted_ok = False
+        for name in TRUSTED_FILES:
+            fpath = trusted_dir / name
+            entry = {
+                "path": str(fpath),
+                "exists": fpath.is_file(),
+                "is_symlink": fpath.is_symlink(),
+                "uid": None, "gid": None, "mode": None,
+                "sha256_expected": trusted_expected.get(name, ""),
+                "sha256_actual": None,
+                "match": False,
+                "ok": False,
+            }
+            if entry["exists"] and not entry["is_symlink"]:
+                try:
+                    info = os.lstat(fpath)
+                    entry["uid"] = info.st_uid
+                    entry["gid"] = info.st_gid
+                    entry["mode"] = oct(info.st_mode & 0o777)
+                    if stat.S_ISREG(info.st_mode):
+                        entry["sha256_actual"] = sha256_file(fpath)
+                        entry["match"] = (bool(entry["sha256_expected"])
+                                          and entry["sha256_actual"] == entry["sha256_expected"])
+                    nonroot_writable = bool(info.st_mode & 0o022)
+                    entry["ok"] = (entry["uid"] == 0 and entry["gid"] == 0
+                                   and not nonroot_writable and entry["match"]
+                                   and stat.S_ISREG(info.st_mode))
+                except OSError:
+                    entry["ok"] = False
+            trusted_obs["files"][name] = entry
+            if not entry["ok"]:
+                trusted_ok = False
+    trusted_obs["all_ok"] = trusted_ok
+
     ctx.obs["install_record"] = {
         "path": str(record_path),
         "exists": True,
@@ -312,6 +501,7 @@ def verify_install_record(ctx: RunContext) -> dict:
         "sudoers_sha256_expected": sudoers_expected,
         "sudoers_sha256_actual": sudoers_actual,
         "sudoers_match": bool(sudoers_expected) and sudoers_actual == sudoers_expected,
+        "trusted": trusted_obs,
         "sudo_rule_user": record.get("sudo_rule_user", ""),
         "repo_path": record.get("repo_path", ""),
         "runtime_python": record.get("runtime_python", ""),
@@ -325,6 +515,9 @@ def verify_install_record(ctx: RunContext) -> dict:
         raise RuntimeError("empreinte du lanceur installé non conforme à l'enregistrement")
     if not ctx.obs["install_record"]["sudoers_match"]:
         raise RuntimeError("empreinte du fragment sudoers non conforme à l'enregistrement")
+    if not trusted_ok:
+        raise RuntimeError("juge de confiance root-owned non établi (voir install_record.trusted): %s"
+                           % trusted_dir)
     repo_path = Path(record.get("repo_path", ""))
     package_dir = repo_path / REPO_PACKAGE_DIR
     for name in DRIVER_FILES:
@@ -454,6 +647,73 @@ def mid_run_lock_probe(ctx: RunContext) -> None:
         ctx.note_error("sonde de second lancement non refusée (rc=%s) — verrou non tenu" % rc)
 
 
+def _staged_name_ignored(name: str) -> bool:
+    """Fichiers de cache Python exclus du code étapé."""
+    return name == "__pycache__" or name.endswith(".pyc")
+
+
+def safe_copy_file(src: Path, dst: Path) -> None:
+    """Copie un fichier du dépôt vers le code étapé en refusant liens/spéciaux.
+
+    L'arborescence du dépôt appartient à l'utilisateur (non-root) : un lien
+    symbolique pointant hors du dépôt ne doit jamais être suivi par une copie
+    effectuée en root (le contenu lu serait exposé au code étapé et au manifeste).
+    `lstat` + `os.open(O_NOFOLLOW)` + `fstat` : seuls les fichiers réguliers, dont
+    l'inode lu après ouverture correspond à celui staté, sont copiés. La
+    destination est créée de façon exclusive (`O_EXCL|O_NOFOLLOW`) — jamais un lien
+    ou un fichier préexistant contrôlé.
+    """
+    try:
+        info = os.lstat(src)
+    except OSError as exc:
+        raise RuntimeError("fichier du dépôt illisible: %s" % src) from exc
+    if not stat.S_ISREG(info.st_mode):
+        raise RuntimeError("entrée du dépôt non régulière refusée (lien symbolique/spécial): %s" % src)
+    ino = (info.st_ino, info.st_dev)
+    fd = os.open(src, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    try:
+        fd_info = os.fstat(fd)
+        if not stat.S_ISREG(fd_info.st_mode) or (fd_info.st_ino, fd_info.st_dev) != ino:
+            raise RuntimeError("fichier du dépôt modifié pendant la copie: %s" % src)
+        out_fd = os.open(dst, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644)
+        try:
+            while True:
+                chunk = os.read(fd, 65536)
+                if not chunk:
+                    break
+                os.write(out_fd, chunk)
+        finally:
+            os.close(out_fd)
+    finally:
+        os.close(fd)
+
+
+def safe_copy_tree(src: Path, dst: Path) -> int:
+    """Copie récursive du dépôt refusant liens symboliques et fichiers spéciaux.
+
+    Remplace `shutil.copytree` (qui suit les liens par défaut) pour que le code
+    étapé en root ne puisse jamais contenir le contenu d'un lien pointant hors du
+    dépôt. Retourne le nombre de fichiers copiés.
+    """
+    count = 0
+    dst.mkdir(parents=True, exist_ok=True)
+    os.chmod(dst, 0o755)
+    for entry in sorted(src.iterdir()):
+        if _staged_name_ignored(entry.name):
+            continue
+        info = os.lstat(entry)
+        if stat.S_ISLNK(info.st_mode):
+            raise RuntimeError("lien symbolique du dépôt refusé: %s" % entry)
+        if stat.S_ISDIR(info.st_mode):
+            count += safe_copy_tree(entry, dst / entry.name)
+        elif stat.S_ISREG(info.st_mode):
+            safe_copy_file(entry, dst / entry.name)
+            count += 1
+        else:
+            raise RuntimeError("entrée spéciale du dépôt refusée: %s" % entry)
+    return count
+
+
 def stage_code(ctx: RunContext, record: dict) -> None:
     """Étape 4 : étape du code SentinelX + scripts du harnais (root, 0755)."""
     repo_path = Path(record["repo_path"])
@@ -461,17 +721,19 @@ def stage_code(ctx: RunContext, record: dict) -> None:
     ctx.code_dir.mkdir(parents=True, exist_ok=True)
     os.chmod(ctx.code_dir, 0o755)
     os.chown(ctx.code_dir, 0, 0)
-    ignore = shutil.ignore_patterns("__pycache__", "*.pyc")
+    # Copie sûre : les paquets du dépôt sont copiés en refusant liens symboliques
+    # et fichiers spéciaux (un lien pointant hors du dépôt ne doit jamais être
+    # suivi par une copie effectuée en root).
     for package in STAGED_PACKAGES:
         source = repo_path / package
         if not source.is_dir():
             raise RuntimeError("paquet du dépôt absent: %s" % source)
-        shutil.copytree(str(source), str(ctx.code_dir / package), ignore=ignore)
+        safe_copy_tree(source, ctx.code_dir / package)
     for name in DRIVER_FILES:
-        shutil.copy2(str(package_dir / name), str(ctx.code_dir / name))
+        safe_copy_file(package_dir / name, ctx.code_dir / name)
     manifest = {"files": {}}
     for path in sorted(ctx.code_dir.rglob("*")):
-        if path.is_file():
+        if path.is_file() and not path.is_symlink():
             manifest["files"][path.relative_to(ctx.code_dir).as_posix()] = sha256_file(path)
     manifest_path = ctx.run_dir / "staging-manifest.json"
     with open(manifest_path, "w", encoding="utf-8") as handle:
@@ -510,7 +772,13 @@ def cgls_snapshot(cgroup_path: Path) -> str:
 
 
 def scope_properties(unit: str):
-    """Propriétés Delegate/ControlGroup du scope (repris jusqu'à stabilisation)."""
+    """Propriétés Delegate/ControlGroup du scope (repris jusqu'à stabilisation).
+
+    `ControlGroup` est la source autoritaire du chemin sysfs réel : un scope
+    système appartient par défaut à `system.slice` (et non à la racine du cgroup
+    v2). On attend que `ControlGroup` soit établi (valeur autre que `/`) pour que
+    le lanceur n'ait jamais à deviner le chemin.
+    """
     deadline = time.monotonic() + CGROUP_WAIT_SECONDS
     props = {}
     while time.monotonic() < deadline:
@@ -521,10 +789,27 @@ def scope_properties(unit: str):
                 if "=" in line:
                     key, value = line.split("=", 1)
                     props[key] = value
-        if props.get("Delegate") is not None:
+        cg = props.get("ControlGroup")
+        if props.get("Delegate") is not None and cg and cg != "/":
             return props
         time.sleep(0.2)
     return props
+
+
+def cgroup_sysfs_path(control_group):
+    """Chemin sysfs réel dérivé d'une valeur `ControlGroup` vérifiable, sinon None.
+
+    Source autoritaire : `ControlGroup` (via `systemctl show`), jamais deviné. Un
+    scope système appartient par défaut à `system.slice` (pas à la racine du
+    cgroup v2). Une valeur non vérifiable (absente, `/`, n'commençant pas par `/`)
+    => `None` : le chemin n'est pas établi et l'appelant ne doit PAS lire de
+    `cgroup.procs` ni produire un verdict d'isolation sur un chemin supposé.
+    """
+    if not isinstance(control_group, str):
+        return None
+    if not control_group.startswith("/") or control_group == "/":
+        return None
+    return Path("/sys/fs/cgroup") / control_group.lstrip("/")
 
 
 def launch_scope(ctx: RunContext, record: dict) -> None:
@@ -556,9 +841,10 @@ def launch_scope(ctx: RunContext, record: dict) -> None:
     cgroup = ctx.obs["cgroup"]
     cgroup.update({
         "unit": ctx.unit,
-        "sysfs_path": str(Path("/sys/fs/cgroup") / ctx.unit),
+        "sysfs_path": None,
         "delegate": None,
         "control_group": None,
+        "control_group_verified": False,
         "expected_cgroup_path": None,
         "sysfs_existed": False,
         "procs_start": None,
@@ -583,22 +869,36 @@ def launch_scope(ctx: RunContext, record: dict) -> None:
         "exit_observed_at": None,
     }
 
-    sysfs = Path("/sys/fs/cgroup") / ctx.unit
-    deadline = time.monotonic() + CGROUP_WAIT_SECONDS
-    while not sysfs.exists() and time.monotonic() < deadline:
-        if proc.poll() is not None and not sysfs.exists():
-            break
-        time.sleep(0.1)
-    if sysfs.exists():
-        cgroup["sysfs_existed"] = True
-        cgroup["procs_start"] = read_cgroup_procs(sysfs)
-        cgroup["cgls_start"] = cgls_snapshot(sysfs)
+    # Le chemin cgroup réel est obtenu depuis ControlGroup (systemctl show), jamais
+    # deviné : un scope système appartient par défaut à system.slice, pas à la racine
+    # du cgroup v2. Un chemin non vérifiable => control_group_verified False => I07
+    # BLOCKED (aucun verdict PASS sur un chemin cgroup non établi).
     props = scope_properties(ctx.unit)
-    control_group = props.get("ControlGroup") or ("/" + ctx.unit)
-    cgroup["control_group"] = control_group
+    control_group = props.get("ControlGroup")
     cgroup["delegate"] = props.get("Delegate")
-    # /proc/PID/cgroup rend "0::/c06-….scope" (slash initial conservé, cgroup v2).
-    cgroup["expected_cgroup_path"] = "0::" + control_group
+    cgroup["control_group"] = control_group
+    sysfs = cgroup_sysfs_path(control_group)
+    verified = sysfs is not None
+    cgroup["control_group_verified"] = verified
+    if verified:
+        cgroup["sysfs_path"] = str(sysfs)
+        # /proc/PID/cgroup rend "0::/system.slice/c06-….scope" (cgroup v2, slash
+        # initial conservé) : la valeur que le driver et les scans UID doivent présenter.
+        cgroup["expected_cgroup_path"] = "0::" + control_group
+    else:
+        ctx.note_error("ControlGroup du scope %s non vérifiable (%r) — chemin sysfs non établi"
+                       % (ctx.unit, control_group))
+
+    if sysfs is not None:
+        deadline = time.monotonic() + CGROUP_WAIT_SECONDS
+        while not sysfs.exists() and time.monotonic() < deadline:
+            if proc.poll() is not None and not sysfs.exists():
+                break
+            time.sleep(0.1)
+        cgroup["sysfs_existed"] = sysfs.exists()
+        if cgroup["sysfs_existed"]:
+            cgroup["procs_start"] = read_cgroup_procs(sysfs)
+            cgroup["cgls_start"] = cgls_snapshot(sysfs)
     ctx.obs["uid_scans"].append({"label": "start", "at": utcnow(), "entries": []})
     ctx.flush()
 
@@ -611,7 +911,7 @@ def launch_scope(ctx: RunContext, record: dict) -> None:
             timed_out = True
             break
         now = time.monotonic()
-        procs = read_cgroup_procs(sysfs) if sysfs.exists() else None
+        procs = read_cgroup_procs(sysfs) if (sysfs is not None and sysfs.exists()) else None
         if procs:
             cgroup["procs_during"].append({"at": utcnow(), "procs": procs})
             # Le groupe est peuplé : scans UID pendant + sonde de verrou une fois.
@@ -640,11 +940,11 @@ def launch_scope(ctx: RunContext, record: dict) -> None:
     ctx.obs["driver"]["exit_code"] = proc.returncode
     ctx.obs["driver"]["exit_observed_at"] = utcnow()
 
-    if sysfs.exists():
+    if sysfs is not None and sysfs.exists():
         cgroup["procs_end"] = read_cgroup_procs(sysfs)
     else:
         cgroup["procs_end"] = []
-    cgroup["cgls_end"] = cgls_snapshot(sysfs)
+    cgroup["cgls_end"] = cgls_snapshot(sysfs) if sysfs is not None else "chemin sysfs non établi"
     ctx.obs["uid_scans"].append({"label": "end", "at": utcnow(),
                                  "entries": uid_processes(ctx.account_uid or -1)})
     ctx.flush()
@@ -676,9 +976,60 @@ def audit_databases(ctx: RunContext) -> None:
     ctx.flush()
 
 
+def deletion_barrier(ctx: RunContext) -> dict:
+    """Barrière de suppression : aucun processus du run ne subsiste avant userdel.
+
+    Vérifie **fraîchement** (relit le système, pas les observations périmées) :
+
+    - `cgroup.procs` du scope vide — le chemin sysfs réel est reconstruit depuis
+      `ControlGroup` (jamais deviné) ; si le sysfs a disparu, le scope est vidé et
+      collecté par systemd (cas normal en fin de run) ;
+    - aucun processus possédant le UID éphémère (scan `/proc` frais).
+
+    Retourne `{ok, cgroup_procs, uid_processes, detail}`. `ok=False` => ne jamais
+    `userdel` : conserver le compte et le HOME et signaler BLOCKED. Supprimer un
+    compte dont des processus tournent encore laisserait des processus orphelins
+    sans compte, ce qui serait pire.
+    """
+    result = {"ok": False, "cgroup_procs": None, "uid_processes": [], "detail": ""}
+    uid = ctx.account_uid
+    # 1) cgroup.procs (chemin sysfs réel dérivé de ControlGroup)
+    cgroup = ctx.obs.get("cgroup", {}) if isinstance(ctx.obs.get("cgroup"), dict) else {}
+    cg = cgroup.get("control_group")
+    sysfs = cgroup_sysfs_path(cg)
+    if sysfs is not None and sysfs.exists():
+        procs = read_cgroup_procs(sysfs)
+        result["cgroup_procs"] = procs
+        if procs:
+            result["detail"] = "cgroup.procs non vide: %r" % (procs,)
+            return result
+    else:
+        # sysfs absent : scope vidé/collecté par systemd — on s'en fie du scan UID.
+        result["cgroup_procs"] = []
+    # 2) scan UID frais : aucun processus du compte éphémère
+    if uid is not None and uid >= 0:
+        entries = uid_processes(uid)
+        result["uid_processes"] = entries
+        if entries:
+            result["detail"] = "processus résiduels du UID %d: %r" % (uid, entries)
+            return result
+    result["ok"] = True
+    result["detail"] = "barrière franchie : cgroup.procs vide, aucun processus du UID"
+    return result
+
+
 def delete_account(ctx: RunContext) -> None:
-    """Étape 9 : suppression du compte et du HOME après la fin vérifiée."""
+    """Étape 9 : barrière de suppression puis suppression du compte et du HOME.
+
+    `userdel` n'est exécuté que si la barrière est franchie (`cgroup.procs` vide et
+    aucun processus du UID éphémère). Si des processus subsistent, le compte et le
+    HOME sont **conservés** et l'erreur est consignée (le juge → BLOCKED).
+    """
     account = ctx.account
+    barrier = deletion_barrier(ctx)
+    ctx.obs["account"]["deletion_barrier"] = barrier
+    if not barrier["ok"]:
+        raise RuntimeError("barrière de suppression non franchie : %s" % barrier["detail"])
     rc, _, stderr = run_command(["userdel", account])
     if rc != 0:
         raise RuntimeError("userdel échoué: %s" % stderr.strip())
@@ -699,26 +1050,92 @@ def collect_driver_evidence(ctx: RunContext) -> None:
 
     Le driver — exécuté sous le compte éphémère — n'écrit que dans son scratch
     (`driver-evidence.json`, 0600 propriété du compte) ; le juge final la cherche
-    à la racine du répertoire d'échange. root copie l'enveloppe (root lit le
-    scratch 0700 du compte) et la rend lisible pour le bundle de preuves.
+    à la racine du répertoire d'échange. root copie l'enveloppe **en ne lisant que
+    des octets provenants d'un descripteur vérifié** :
 
-    Fail-closed : si le driver n'a pas produit l'enveloppe, rien n'est copié et
-    une erreur est consignée — le juge la signalera absente → `BLOCKED`, aucune
-    preuve manquante n'est convertie en succès.
+    - `lstat` sur la source : lien symbolique refusé (le compte pourrait poser un
+      lien pointant hors du scratch) ;
+    - `os.open(O_NOFOLLOW|O_CLOEXEC)` : ouverture atomique sans suivre les liens
+      (résiste à l'échange TOCTOU entre le lstat et l'ouverture) ;
+    - `fstat` sur le descripteur : fichier régulier et inode identique au lstat ;
+    - propriétaire = UID du compte, non inscriptible par groupe/autres, taille
+      bornée (`0 < taille <= MAX_ENVELOPE_BYTES`) ;
+    - copie des octets lus depuis ce seul descripteur ;
+    - destination créée de façon exclusive (`O_CREAT|O_EXCL|O_NOFOLLOW`) — jamais
+      un lien ou un fichier préexistant contrôlé.
+
+    Fail-closed : toute anomalie (lien, propriétaire, mode, taille, inode,
+    destination) ou enveloppe absente → rien n'est copié, erreur consignée, le
+    juge la signalera → `BLOCKED`. Aucune preuve manquante ou douteuse n'est
+    convertie en succès.
     """
     src = ctx.scratch_dir / "driver-evidence.json"
     dst = ctx.run_dir / "driver-evidence.json"
+    obs = ctx.obs["cleanup"]
+    obs["driver_evidence_collected"] = False
+    dst_created = False
     try:
-        if src.is_file():
-            shutil.copy2(str(src), str(dst))
-            os.chmod(dst, 0o644)
-            ctx.obs["cleanup"]["driver_evidence_collected"] = True
-        else:
+        # le scratch doit être un vrai répertoire propriété du compte
+        scratch_info = os.lstat(ctx.scratch_dir)
+        if not stat.S_ISDIR(scratch_info.st_mode):
+            raise RuntimeError("scratch non-dirigible: %s" % ctx.scratch_dir)
+        if ctx.account_uid is not None and scratch_info.st_uid != ctx.account_uid:
+            raise RuntimeError("scratch non propriété du compte: %s" % ctx.scratch_dir)
+        try:
+            info = os.lstat(src)
+        except FileNotFoundError:
             ctx.note_error("enveloppe du driver absente de scratch: %s" % src)
-            ctx.obs["cleanup"]["driver_evidence_collected"] = False
-    except OSError as exc:
+            info = None
+        if info is not None:
+            if stat.S_ISLNK(info.st_mode):
+                raise RuntimeError("enveloppe du driver = lien symbolique refusé: %s" % src)
+            if not stat.S_ISREG(info.st_mode):
+                raise RuntimeError("enveloppe du driver non régulière: %s" % src)
+            if ctx.account_uid is not None and info.st_uid != ctx.account_uid:
+                raise RuntimeError("enveloppe du driver non propriété du compte (uid %s): %s"
+                                   % (info.st_uid, src))
+            if info.st_mode & 0o022:
+                raise RuntimeError("enveloppe du driver inscriptible par groupe/autres (mode %s): %s"
+                                   % (oct(info.st_mode & 0o777), src))
+            if not (0 < info.st_size <= MAX_ENVELOPE_BYTES):
+                raise RuntimeError("taille d'enveloppe hors bornes (%d): %s" % (info.st_size, src))
+            ino = (info.st_ino, info.st_dev)
+            fd = os.open(src, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+            try:
+                fd_info = os.fstat(fd)
+                if not stat.S_ISREG(fd_info.st_mode) or (fd_info.st_ino, fd_info.st_dev) != ino:
+                    raise RuntimeError("enveloppe du driver échangée pendant l'ouverture: %s" % src)
+                out_fd = os.open(dst, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644)
+                dst_created = True
+                try:
+                    copied = 0
+                    while True:
+                        chunk = os.read(fd, 65536)
+                        if not chunk:
+                            break
+                        copied += len(chunk)
+                        if copied > MAX_ENVELOPE_BYTES:
+                            raise RuntimeError("enveloppe du driver trop volumineuse à la lecture: %s" % src)
+                        os.write(out_fd, chunk)
+                finally:
+                    os.close(out_fd)
+            finally:
+                os.close(fd)
+            os.chmod(dst, 0o644)
+            obs["driver_evidence_collected"] = True
+            obs["driver_evidence"] = {
+                "src": str(src), "dst": str(dst), "bytes": copied,
+                "src_uid": info.st_uid, "src_mode": oct(info.st_mode & 0o777),
+                "src_inode": list(ino),
+            }
+    except (OSError, RuntimeError) as exc:
+        if dst_created:
+            try:
+                os.unlink(dst)  # aucune copie partielle ne subsiste
+            except OSError:
+                pass
         ctx.note_error("récupération de l'enveloppe du driver: %s" % exc)
-        ctx.obs["cleanup"]["driver_evidence_collected"] = False
+        obs["driver_evidence_collected"] = False
     ctx.flush()
 
 
@@ -728,8 +1145,9 @@ def remove_staged_code(ctx: RunContext) -> None:
     Le code étapé (~800 Ko de paquets SentinelX) est reproductible depuis
     `repo_commit` + les digests de `staging-manifest.json` ; le conserver dans
     les preuves alourdirait le dépôt sans aportar de preuve supplémentaire. Le
-    juge final utilise le `verify.py` du dépôt (bibliothèque standard seule) et
-    n'a pas besoin du code étapé. Le manifeste de digests du juge couvre alors
+    juge final est le juge de confiance installé (`/opt/sxag-c06/trusted`,
+    root-owned, empreintes vérifiées) et non le code étapé : il n'a pas besoin
+    que celui-ci subsiste. Le manifeste de digests du juge couvre alors
     uniquement les artefacts de preuve (cohérent avec la copie des preuves).
     """
     try:
@@ -745,18 +1163,44 @@ def remove_staged_code(ctx: RunContext) -> None:
 
 
 def run_judge(ctx: RunContext, record: dict) -> int:
-    """Étape 9 (verdict) : juge final root avec le nonce éphémère par environnement.
+    """Étape 9 (verdict) : juge final root — code de confiance installé + vérifié.
 
-    Le juge utilise le `verify.py` du **dépôt** (identique au script étapé, même
-    commit) : le code étapé est retiré avant le verdict pour alléger les preuves.
+    Seul le juge installé sous `TRUSTED_DIR` (root-owned 0444, empreintes
+    revérifiées juste avant l'exécution) est lancé ; le code du dépôt utilisateur
+    n'est **jamais** exécuté en root. Interprète isolé : `-E` (ignore
+    `PYTHONPATH`/`PYTHONHOME` — bloque l'injection de modules malicieux), `-s`
+    (pas de site utilisateur), `-B` (n'écrit pas de `.pyc`) ; le nonce éphémère
+    voyage par environnement (`SXAG_C06_NONCE`, variable non-PYTHON donc transmise
+    par `-E`). Le répertoire du script (`TRUSTED_DIR`) reste dans `sys.path[0]`
+    pour que `verify.py` importe `proof.py`/`constants.py` voisins — d'où le choix
+    `-E -s -B` plutôt que `-I` (qui isolerait aussi `sys.path` et casserait ces
+    imports, vérifié empiriquement).
     """
-    verify_script = Path(record["repo_path"]) / REPO_PACKAGE_DIR / "verify.py"
+    trusted_dir = Path(record.get("trusted_dir") or TRUSTED_DIR)
+    expected = record.get("trusted_sha256", {})
+    # Revérification immédiate avant exécution (l'étape 0 a déjà vérifié ; ceci
+    # ferme la fenêtre TOCTOU entre la vérification et le lancement). Tout code de
+    # confiance non conforme => BLOCKED, aucun juge du dépôt n'est exécuté.
+    for name in TRUSTED_FILES:
+        fpath = trusted_dir / name
+        try:
+            info = os.lstat(fpath)
+            ok = (stat.S_ISREG(info.st_mode) and info.st_uid == 0 and info.st_gid == 0
+                  and not (info.st_mode & 0o022)
+                  and sha256_file(fpath) == expected.get(name, ""))
+        except OSError:
+            ok = False
+        if not ok:
+            ctx.note_error("juge de confiance non conforme avant exécution: %s" % fpath)
+            return VERDICT_CODES["BLOCKED"]
+    verify_script = trusted_dir / "verify.py"
     env = dict(os.environ)
     env["SXAG_C06_NONCE"] = ctx.nonce or ""
     log_path = ctx.run_dir / "verify.log"
     try:
         proc = subprocess.run(
-            [record["runtime_python"], str(verify_script), "--run-dir", str(ctx.run_dir)],
+            [record["runtime_python"], "-E", "-s", "-B", str(verify_script),
+             "--run-dir", str(ctx.run_dir)],
             env=env, capture_output=True, text=True, timeout=180,
         )
         with open(log_path, "w", encoding="utf-8") as handle:
@@ -888,33 +1332,67 @@ def finalize(ctx: RunContext) -> None:
 
 
 def cleanup_failed_run(ctx: RunContext) -> None:
-    """Nettoyage fail-closed d'un run en erreur : compte éphémère supprimé."""
-    if ctx.account_created and ctx.account_uid is not None:
-        try:
-            pwd.getpwnam(ctx.account)
-        except KeyError:
-            ctx.obs["account"]["absent_after"] = True
-            return
-        rc, _, stderr = run_command(["userdel", ctx.account])
-        if rc == 0:
-            ctx.obs["account"]["deleted_at"] = utcnow()
-            try:
-                pwd.getpwnam(ctx.account)
-            except KeyError:
-                ctx.obs["account"]["absent_after"] = True
-            if ctx.home.exists():
-                try:
-                    shutil.rmtree(ctx.home)
-                    ctx.obs["account"]["home_removed"] = True
-                except OSError as exc:
-                    ctx.note_error("suppression du HOME en nettoyage: %s" % exc)
-        else:
-            ctx.note_error("nettoyage : userdel échoué: %s" % stderr.strip())
+    """Nettoyage fail-closed d'un run en erreur.
+
+    Tue le **scope entier** (`systemctl kill --kill-whom=all` + `stop`), pas
+    seulement le client `systemd-run`, puis n'effectue la barrière de suppression
+    (`cgroup.procs` vide + aucun processus du UID) qu'après un attendu borné. Si la
+    barrière n'est pas franchie, le compte et le HOME sont **conservés** et l'échec
+    est consigné (BLOCKED) : aucun succès de nettoyage n'est annoncé sans preuve.
+    """
+    # 1) tuer le scope entier (tous les processus du groupe, pas le seul client)
+    if ctx.unit:
+        run_command(["systemctl", "kill", "-s", "KILL", "--kill-whom=all", ctx.unit], timeout=30)
+        run_command(["systemctl", "stop", ctx.unit], timeout=30)
     if ctx.driver_proc is not None and ctx.driver_proc.poll() is None:
         try:
             ctx.driver_proc.kill()
         except OSError:
             pass
+    # 2) aucun compte créé : rien à supprimer, mais on consigne l'absence de scope.
+    if not (ctx.account_created and ctx.account_uid is not None):
+        ctx.obs["account"]["deletion_barrier"] = {
+            "ok": True, "cgroup_procs": None, "uid_processes": [],
+            "detail": "aucun compte créé : rien à supprimer",
+        }
+        return
+    # 3) attendu borné que le scope se vide, puis barrière fraîche
+    barrier = None
+    deadline = time.monotonic() + 10.0
+    while time.monotonic() < deadline:
+        barrier = deletion_barrier(ctx)
+        if barrier["ok"]:
+            break
+        time.sleep(0.3)
+    if barrier is None:
+        barrier = deletion_barrier(ctx)
+    ctx.obs["account"]["deletion_barrier"] = barrier
+    if not barrier["ok"]:
+        # processus résiduels : on conserve compte + HOME, on ne supprime rien.
+        ctx.note_error("nettoyage : barrière non franchie, compte et HOME conservés: %s"
+                       % barrier["detail"])
+        return
+    # 4) barrière franchie : suppression du compte puis du HOME
+    try:
+        pwd.getpwnam(ctx.account)
+    except KeyError:
+        ctx.obs["account"]["absent_after"] = True
+        return
+    rc, _, stderr = run_command(["userdel", ctx.account])
+    if rc == 0:
+        ctx.obs["account"]["deleted_at"] = utcnow()
+        try:
+            pwd.getpwnam(ctx.account)
+        except KeyError:
+            ctx.obs["account"]["absent_after"] = True
+        if ctx.home.exists():
+            try:
+                shutil.rmtree(ctx.home)
+                ctx.obs["account"]["home_removed"] = True
+            except OSError as exc:
+                ctx.note_error("suppression du HOME en nettoyage: %s" % exc)
+    else:
+        ctx.note_error("nettoyage : userdel échoué: %s" % stderr.strip())
 
 
 def emit_summary(ctx: RunContext, verdict: str, code: int, extra: dict = None) -> None:
@@ -1013,12 +1491,27 @@ def main(argv=None) -> int:
         rc, stdout, _ = run_command([str(runtime), "--version"])
         if rc == 0:
             ctx.obs["context"]["runtime"] = stdout.strip()
-        git_args = ["git", "-c", "safe.directory=%s" % record["repo_path"], "-C", record["repo_path"]]
-        rc, stdout, _ = run_command(git_args + ["rev-parse", "HEAD"], timeout=30)
-        if rc == 0:
-            ctx.obs["context"]["repo_commit"] = stdout.strip()
-            rc2, stdout2, _ = run_command(git_args + ["status", "--porcelain"], timeout=30)
-            ctx.obs["context"]["repo_dirty"] = bool(stdout2.strip()) if rc2 == 0 else False
+        # repo_commit : lu directement depuis les métadonnées `.git` (aucun
+        # binaire git exécuté en root). repo_dirty : `git status` exécuté en
+        # NON-ROOT via runuser (évite hooks/fsmonitor déclenchés par la config du
+        # dépôt avec les privilèges de root). Aucune commande git n'est lancée en
+        # root.
+        repo_path_ctx = Path(record["repo_path"])
+        commit = read_git_head_commit(repo_path_ctx)
+        if commit:
+            ctx.obs["context"]["repo_commit"] = commit
+        dirty, dirty_method = determine_repo_dirty(repo_path_ctx, sudo_user)
+        ctx.obs["context"]["repo_dirty_method"] = dirty_method
+        if dirty is None:
+            # état non établi : on ne fabrique pas un booléen trompeur. Le schéma
+            # exige un booléen (repo_dirty=False par défaut) mais la transparence
+            # est portée par les observations (méthode + established=False + erreur).
+            ctx.obs["context"]["repo_dirty"] = False
+            ctx.obs["context"]["repo_dirty_established"] = False
+            ctx.note_error("repo_dirty non établi : %s" % dirty_method)
+        else:
+            ctx.obs["context"]["repo_dirty"] = dirty
+            ctx.obs["context"]["repo_dirty_established"] = True
 
         sudoers_entry = stat_entry(Path(SUDOERS_PATH))
         ctx.obs["sudoers"] = {

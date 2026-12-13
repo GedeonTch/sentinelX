@@ -22,6 +22,10 @@ INSTALL_RECORD_DIR = "/etc/sxag"
 RUNTIME_ROOT = "/opt/sxag-c06"
 RUNTIME_VENV = RUNTIME_ROOT + "/venv"
 RUNTIME_PYTHON = RUNTIME_VENV + "/bin/python"
+# juge de confiance : code Python exécuté en root, installé root-owned et
+# vérifié par empreinte avant chaque run (jamais le code du dépôt utilisateur).
+TRUSTED_DIR = RUNTIME_ROOT + "/trusted"
+TRUSTED_FILES = ("verify.py", "proof.py", "constants.py")
 LOCK_PATH = "/run/lock/sxag-c06-run.lock"
 LOCK_DIR = "/run/lock"
 STAGING_ROOT = "/run/sxag-c06"
@@ -61,7 +65,9 @@ C06_CHECK_IDS = (
     "I02",  # aucune connexion interactive ni usage automatique du compte
     "I03",  # permissions du lanceur (root:root 0755, parents, empreinte)
     "I04",  # permissions du fichier de verrou (root:root 0600, chemin unique)
-    "I05",  # absence d'autre voie autorisée (règle limitée au lanceur)
+    "I05",  # voie d'élévation C06 étroite (règle limitée au lanceur, sans NOPASSWD) ;
+            # la capacité générale d'administration (groupe sudo, autres règles)
+            # relève de la frontière de confiance root déclarée (C8), hors périmètre C06
     "I06",  # acquisition et maintien du verrou (avant 1er processus, sonde, après)
     "I07",  # groupe de contrôle dédié (Delegate=no, cgroup.procs, descendants)
     "I08",  # aucun processus du UID du run hors du groupe
