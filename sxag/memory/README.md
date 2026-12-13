@@ -133,7 +133,128 @@ La detection est **heuristique** : elle ne garantit jamais l'absence de secret.
 Aucun message d'erreur ni log ne contient la valeur suspectee ; seul le nom du
 champ et du motif sont indiques.
 
-## Limites connues
+## Fermeture explicite des handoffs (SM-MVP-02)
+
+### Pourquoi close_handoff() ?
+
+`write_handoff()` permet de creer un successeur avec `state="CLOSED"` et
+`supersedes=<id>`. `close_handoff()` est un raccourci semantique pour cette
+operation : il exprime explicitement l'intention de fermer un handoff ouvert
+sans exiger que l'appelant construise lui-meme les metadonnees de remplacement.
+
+La fermeture est un **nouveau handoff immuable**. Le handoff original n'est
+jamais modifie ni supprime.
+
+### Signature
+
+```python
+def close_handoff(
+    *,
+    handoff_id: str,       # identifiant du handoff a fermer
+    project_id: str,
+    sender: str,
+    recipient: str,
+    session_id: str,
+    base_commit: str,
+    reason: str,           # raison de fermeture, obligatoire, une seule ligne
+    refs: Sequence[str] = (),   # references complementaires (additional_refs)
+    memory_root: Path | str | None = None,
+    repo_root: Path | str | None = None,
+) -> Handoff:
+```
+
+### Exemple d'utilisation
+
+```python
+from sxag.memory import close_handoff, list_handoffs
+
+# Fermer un handoff ouvert.
+closed = close_handoff(
+    handoff_id="f47ac10b-58cc-4372-a567-0e02b2c3d479",
+    project_id="sentinelx",
+    sender="agent-a",
+    recipient="agent-b",
+    session_id="session-2026-12-14",
+    base_commit="8083778",
+    reason="SM-MVP-02 implemented, tested and committed.",
+)
+
+# Le successeur a state=CLOSED et supersedes=<id original>.
+assert closed.state == "CLOSED"
+assert closed.supersedes == "f47ac10b-58cc-4372-a567-0e02b2c3d479"
+
+# list_handoffs avec include_superseded=False n'inclut plus l'original.
+open_handoffs = list_handoffs(
+    project_id="sentinelx",
+    include_superseded=False,
+)
+# L'original n'apparait plus ; le successeur CLOSED oui.
+```
+
+### Difference entre fermeture de handoff et fermeture de checkpoint
+
+| | close_handoff() | Checkpoint de cloture |
+|---|---|---|
+| Cible | Handoff ordinaire (task_ref sans prefixe CP/) | Checkpoint (task_ref = CP/<tache>) |
+| Mecanisme | Nouveau handoff state=CLOSED via write_handoff() | write_checkpoint(stage="END", state="CLOSED") |
+| Validation | reason obligatoire, une seule ligne, max 4000 chars | summary libre (convention checkpoint) |
+| Checkpoint CP/ cible ? | Refuse explicitement | Oui |
+
+`close_handoff()` **refuse** toute cible dont le `task_ref` commence par `CP/`.
+Pour clore un checkpoint, utiliser `write_checkpoint(stage="END", state="CLOSED")`.
+
+### Immutabilite des anciens handoffs
+
+Apres fermeture :
+
+- Le fichier original (`<handoff_id>.md`) n'est jamais modifie.
+- Son champ `superseded_by` est calcule dynamiquement a la lecture — il n'est
+  jamais ecrit dans le fichier.
+- Le successeur CLOSED est un fichier distinct (`<nouveau_id>.md`).
+- Modifier ou supprimer le fichier original invalide son hash et est refuse a
+  la lecture.
+
+### Comportement de la liste des handoffs ouverts
+
+`list_handoffs()` expose un parametre `include_superseded` (defaut `True`).
+
+Pour obtenir uniquement les handoffs qui ne sont pas encore remplaces :
+
+```python
+open_handoffs = list_handoffs(
+    project_id="sentinelx",
+    include_superseded=False,
+)
+```
+
+Apres fermeture, l'original disparait de cette liste. Le successeur CLOSED reste
+visible (il n'est pas lui-meme remplace). Pour exclure aussi les CLOSED du
+resultat, combiner avec `state="OPEN"` :
+
+```python
+only_open = list_handoffs(
+    project_id="sentinelx",
+    state="OPEN",
+    include_superseded=False,
+)
+```
+
+**Ne pas changer le defaut `include_superseded=True`** pour compatibilite
+SM-MVP-01.
+
+### Erreurs possibles
+
+| Code | Cause |
+|---|---|
+| `close.empty_reason` | reason vide |
+| `close.reason_too_long` | reason > 4000 caracteres |
+| `close.multiline_reason` | reason contient `\n` ou `\r` |
+| `close.checkpoint_refused` | task_ref de la cible commence par `CP/` |
+| `HandoffNotFoundError` | handoff_id inexistant ou mauvais project_id |
+| `replacement.conflict` | la cible a deja un successeur (seconde fermeture) |
+| `replacement.locked` | verrou de remplacement encore present (apres 5 s) |
+
+
 
 - Verification du hash et validation du contenu uniquement ; pas de signature.
 - `state` est immuable : un changement d'etat demande un nouveau handoff.

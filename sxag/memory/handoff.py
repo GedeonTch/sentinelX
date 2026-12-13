@@ -38,6 +38,7 @@ from typing import Any, Sequence
 
 from .validator import (
     FIELDS,
+    MAX_SUMMARY_LENGTH,
     SCHEMA_VERSION,
     HandoffExistsError,
     HandoffNotFoundError,
@@ -523,6 +524,85 @@ def read_handoff(
         if entry.handoff_id == identifier:
             return entry
     raise HandoffNotFoundError("no handoff %s for project %r" % (identifier, project_id))
+
+
+def close_handoff(
+    *,
+    handoff_id: str,
+    project_id: str,
+    sender: str,
+    recipient: str,
+    session_id: str,
+    base_commit: str,
+    reason: str,
+    refs: Sequence[str] = (),
+    memory_root: Path | str | None = None,
+    repo_root: Path | str | None = None,
+) -> Handoff:
+    """Ferme un handoff ouvert sans modifier son contenu historique.
+
+    La fermeture est un nouveau handoff immuable avec `state="CLOSED"` et
+    `supersedes=<handoff_id>`. Le handoff original reste intact.
+
+    Contraintes :
+    - `reason` est obligatoire, non vide, au plus 4 000 caracteres, sur une
+      seule ligne (pas de saut de ligne).
+    - Les checkpoints (task_ref commencant par "CP/") sont refuses.
+    - Le handoff cible doit exister dans ce projet et ne pas avoir de
+      successeur.
+    - La concurrence est geree par le mecanisme existant de write_handoff().
+    """
+    # Validate reason before any I/O.
+    if type(reason) is not str:
+        raise HandoffValidationError("close.invalid_reason", "reason must be a string")
+    if reason == "":
+        raise HandoffValidationError("close.empty_reason", "reason must not be empty")
+    if "\n" in reason or "\r" in reason:
+        raise HandoffValidationError("close.multiline_reason", "reason must be a single line")
+    if len(reason) > MAX_SUMMARY_LENGTH:
+        raise HandoffValidationError(
+            "close.reason_too_long",
+            "reason exceeds %d characters" % MAX_SUMMARY_LENGTH,
+        )
+
+    # Resolve paths once so read and write use the same roots.
+    if memory_root is None:
+        root = resolve_memory_root(DEFAULT_MEMORY_ROOT, create=True)
+        if root.parent != Path(DEFAULT_MEMORY_ROOT).resolve().parent:
+            raise HandoffValidationError(
+                "path.outside_memory_root",
+                "default memory root escapes the memory module directory",
+            )
+    else:
+        root = resolve_memory_root(memory_root)
+    repo = resolve_repo_root(DEFAULT_REPO_ROOT if repo_root is None else repo_root)
+
+    # Read the target to validate it belongs to this project and is not a checkpoint.
+    target = read_handoff(handoff_id, project_id=project_id, memory_root=root, repo_root=repo)
+
+    if target.task_ref.startswith("CP/"):
+        raise HandoffValidationError(
+            "close.checkpoint_refused",
+            "close_handoff() cannot close a checkpoint (task_ref=%r); "
+            "use checkpoint closure conventions instead" % target.task_ref,
+        )
+
+    # Delegate entirely to write_handoff() — it owns locking, successor check,
+    # integrity, and atomic write.
+    return write_handoff(
+        project_id=project_id,
+        sender=sender,
+        recipient=recipient,
+        session_id=session_id,
+        task_ref=target.task_ref,
+        base_commit=base_commit,
+        status_summary=reason,
+        additional_refs=list(refs),
+        supersedes=handoff_id,
+        state="CLOSED",
+        memory_root=root,
+        repo_root=repo,
+    )
 
 
 def list_handoffs(

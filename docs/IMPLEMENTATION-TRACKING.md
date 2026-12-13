@@ -134,6 +134,41 @@ Nettoyage : `.vscode/settings.json` (préférence personnelle) supprimé du dép
 
 ---
 
+### SM-MVP-02 — Shared Memory : fermeture explicite des handoffs (close_handoff)
+
+**Objectif :** Ajouter `close_handoff()` pour fermer un handoff ouvert de facon explicite et immutable, sans modifier son contenu historique.
+**Branche source :** `sxag/shared-memory-mvp-02`
+**Base commit :** `75f1ae5` (HEAD de `sxag/migration-2026-12-11`)
+**Statut :** `[x]` DELIVERED — commit sur `sxag/shared-memory-mvp-02`, pousse
+
+#### Livraisons
+
+- [x] `close_handoff()` dans `sxag/memory/handoff.py` : fermeture immuable par nouveau handoff state=CLOSED + supersedes ; delegue entierement a `write_handoff()` pour le verrou et la validite
+  - Proof: ✓ implementee dans `sxag/memory/handoff.py`, 26 tests SM-MVP-02 passed
+- [x] Validation de la raison : obligatoire, non vide, max 4000 chars, une seule ligne ; codes `close.empty_reason`, `close.reason_too_long`, `close.multiline_reason`
+  - Proof: ✓ tests CM-04, CM-05, CM-06 passed
+- [x] Refus des checkpoints CP/ : `close.checkpoint_refused` si task_ref commence par "CP/"
+  - Proof: ✓ tests CM-10 passed ; checkpoint.py non modifie
+- [x] Export dans `sxag/memory/__init__.py` et `__all__`
+  - Proof: ✓ `test_nr_close_handoff_exported_from_package` passed
+- [x] Tests SM-MVP-02 : 26 tests dans `tests/test_sxag_memory_handoff_close.py` couvrant CM-01 a CM-14 + non-regression
+  - Proof: ✓ 26 passed
+- [x] README Shared Memory (`sxag/memory/README.md`) mis a jour : role, exemple, difference handoff/checkpoint, immutabilite, include_superseded, erreurs possibles
+  - Proof: ✓ section "Fermeture explicite des handoffs (SM-MVP-02)" ajoutee
+- [x] Non-regression SM-MVP-01 et SM-CP-01 maintenue
+  - Proof: ✓ 154 passed (92 handoff + 28 checkpoints + 8 concurrence + 26 close) sur branche sxag/shared-memory-mvp-02
+
+#### Invariants verifies
+
+- schema-v1.toml inchange
+- Aucun handoff historique modifie ou supprime
+- Pas de second successeur (delegue a write_handoff)
+- Concurrence geree par le verrou de remplacement existant
+- Isolation projet preservee
+- Aucune modification de checkpoint.py
+
+---
+
 ### T23-B — Extension des détections Sentinel
 
 **Objectif :** 5 nouveaux types d'événements sans Finding, correction de `new_host` et `new_port`.
