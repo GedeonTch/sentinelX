@@ -694,9 +694,63 @@ def delete_account(ctx: RunContext) -> None:
     ctx.flush()
 
 
+def collect_driver_evidence(ctx: RunContext) -> None:
+    """Rapatrie l'enveloppe signée du scratch (écriture du compte) vers run_dir.
+
+    Le driver — exécuté sous le compte éphémère — n'écrit que dans son scratch
+    (`driver-evidence.json`, 0600 propriété du compte) ; le juge final la cherche
+    à la racine du répertoire d'échange. root copie l'enveloppe (root lit le
+    scratch 0700 du compte) et la rend lisible pour le bundle de preuves.
+
+    Fail-closed : si le driver n'a pas produit l'enveloppe, rien n'est copié et
+    une erreur est consignée — le juge la signalera absente → `BLOCKED`, aucune
+    preuve manquante n'est convertie en succès.
+    """
+    src = ctx.scratch_dir / "driver-evidence.json"
+    dst = ctx.run_dir / "driver-evidence.json"
+    try:
+        if src.is_file():
+            shutil.copy2(str(src), str(dst))
+            os.chmod(dst, 0o644)
+            ctx.obs["cleanup"]["driver_evidence_collected"] = True
+        else:
+            ctx.note_error("enveloppe du driver absente de scratch: %s" % src)
+            ctx.obs["cleanup"]["driver_evidence_collected"] = False
+    except OSError as exc:
+        ctx.note_error("récupération de l'enveloppe du driver: %s" % exc)
+        ctx.obs["cleanup"]["driver_evidence_collected"] = False
+    ctx.flush()
+
+
+def remove_staged_code(ctx: RunContext) -> None:
+    """Retire le code étapé une fois le driver terminé.
+
+    Le code étapé (~800 Ko de paquets SentinelX) est reproductible depuis
+    `repo_commit` + les digests de `staging-manifest.json` ; le conserver dans
+    les preuves alourdirait le dépôt sans aportar de preuve supplémentaire. Le
+    juge final utilise le `verify.py` du dépôt (bibliothèque standard seule) et
+    n'a pas besoin du code étapé. Le manifeste de digests du juge couvre alors
+    uniquement les artefacts de preuve (cohérent avec la copie des preuves).
+    """
+    try:
+        if ctx.code_dir.exists():
+            shutil.rmtree(ctx.code_dir)
+            ctx.obs["staging"]["code_removed"] = True
+        else:
+            ctx.obs["staging"]["code_removed"] = False
+    except OSError as exc:
+        ctx.note_error("retrait du code étapé: %s" % exc)
+        ctx.obs["staging"]["code_removed"] = False
+    ctx.flush()
+
+
 def run_judge(ctx: RunContext, record: dict) -> int:
-    """Étape 9 (verdict) : juge final root avec le nonce éphémère par environnement."""
-    verify_script = ctx.code_dir / "verify.py"
+    """Étape 9 (verdict) : juge final root avec le nonce éphémère par environnement.
+
+    Le juge utilise le `verify.py` du **dépôt** (identique au script étapé, même
+    commit) : le code étapé est retiré avant le verdict pour alléger les preuves.
+    """
+    verify_script = Path(record["repo_path"]) / REPO_PACKAGE_DIR / "verify.py"
     env = dict(os.environ)
     env["SXAG_C06_NONCE"] = ctx.nonce or ""
     log_path = ctx.run_dir / "verify.log"
@@ -933,8 +987,14 @@ def main(argv=None) -> int:
         "finished_at": "NOT ESTABLISHED",
     }
     try:
+        Path(STAGING_ROOT).mkdir(parents=True, exist_ok=True)
+        os.chmod(STAGING_ROOT, 0o755)
+        os.chown(STAGING_ROOT, 0, 0)
         ctx.run_dir.mkdir(parents=True, exist_ok=False)
-        os.chmod(ctx.run_dir, 0o700)
+        # 0711 : root y lit/écrit ; le compte éphémère y *traverse* (x pour
+        # "other", sans r) pour atteindre code/ (0755) et scratch/ (0700 compte)
+        # sans pouvoir lister le contenu root du répertoire d'échange.
+        os.chmod(ctx.run_dir, 0o711)
     except OSError as exc:
         print(json.dumps({"error": "répertoire d'échange impossible: %s" % exc}))
         return ERROR_CODE
@@ -1005,8 +1065,10 @@ def main(argv=None) -> int:
         create_account(ctx)
         stage_code(ctx, record)
         launch_scope(ctx, record)
+        collect_driver_evidence(ctx)
         audit_databases(ctx)
         delete_account(ctx)
+        remove_staged_code(ctx)
         ctx.verdict_code = run_judge(ctx, record)
         evidence_dir = copy_evidence(ctx, record, sudo_uid, sudo_gid)
         verdict = {0: "PASS", 1: "FAIL", 2: "BLOCKED"}.get(ctx.verdict_code, "BLOCKED")
