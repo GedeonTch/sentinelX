@@ -72,6 +72,68 @@ Nettoyage : `.vscode/settings.json` (préférence personnelle) supprimé du dép
 
 ---
 
+### SM-MVP-01 — Shared Memory MVP (memoire partagee entre agents)
+
+**Objectif :** Fournir un mecanisme de handoff structure, immutable et verifiable entre agents, sans daemon ni dependance externe.
+**Branche source :** `sxag/shared-memory-mvp-01` | **Branche integration :** `sxag/migration-2026-12-11`
+**Commits :** `7c186b2` (MVP initial), `f950808` (C1-C3), `6e719a2` (verrou de remplacement)
+**Statut :** `[x]` ACCEPTED — decision proprietaire 2026-12-13
+
+- [x] Module `sxag/memory/handoff.py` : `write_handoff`, `read_handoff`, `list_handoffs`
+  - Proof: commit `7c186b2`, 92 tests `test_sxag_memory_handoff.py` passed
+- [x] Module `sxag/memory/validator.py` : validation stricte, confinement chemins, hash SHA-256, detection secrets
+  - Proof: commit `7c186b2`, tests CA-01 a CA-11 couverts
+- [x] Fichiers `sxag/memory/__init__.py`, `schema-v1.toml`
+  - Proof: commit `7c186b2`, schema v1 declare
+- [x] Corrections post-revue C1-C3 (root par defaut, successeur unique, tests multi-process)
+  - Proof: commit `f950808`
+- [x] Verrou de remplacement par handoff (O_CREAT | O_EXCL | O_NOFOLLOW)
+  - Proof: commit `6e719a2`
+- [x] Revue independante Kiro : PASS WITH RESERVATIONS
+  - Proof: rapport de revue dans la conversation proprietaire, 2026-12-13
+- [x] Integre dans `sxag/migration-2026-12-11` : commit de merge `d148ac1`
+  - Proof: origin/sxag/migration-2026-12-11 = d148ac17dcf86a5844c298389bed732c31f3c693
+
+---
+
+### SM-CP-01 — Operational Checkpoints (checkpoints d agents)
+
+**Objectif :** Convention de checkpoint au-dessus du schema v1 pour permettre la continuite et la passation entre agents.
+**Branche source :** `sxag/shared-memory-checkpoints` (fast-forwarde vers R3)
+**Branche integration :** `sxag/migration-2026-12-11`
+**Commits :** `07c5566` (SM-CP-01 initial, 07c556641e9ea539757c41a1f0fbe1c1d647974c), `9f78a5b` (correctif R3, 9f78a5b2faa891591925a37e586c06e98723601d)
+**Statut :** `[x]` ACCEPTED WITH RESERVATIONS — decision proprietaire 2026-12-13
+
+- [x] Module `sxag/memory/checkpoint.py` : write_checkpoint, write_handover, latest_checkpoint, list_checkpoints, read_checkpoint, resume_brief
+  - Proof: commit `07c5566`, 28 tests `test_sxag_memory_checkpoints.py` passed
+- [x] Stages START, STEP, RISK, HANDOVER, END ; chaine via supersedes ; preservation declaratif
+  - Proof: tests CP-01 a CP-11 passent
+- [x] AGENTS.md mis a jour : protocole de checkpoint obligatoire pour tout agent
+  - Proof: commit `07c5566`, test test_cp11_agents_md_documents_checkpointing PASS
+- [x] Correctif R3 : verrou de creation initiale par project_id + task_ref pour START concurrent
+  - Proof: commit `9f78a5b`, 8 tests `test_sxag_memory_checkpoint_concurrency.py` passed ; 5 passes de courses 8 threads / 8 processus : exactement 1 START, 7 refus checkpoint.start_conflict
+- [x] Revue independante Kiro SM-CP-01 : PASS WITH RESERVATIONS
+  - Proof: rapport de revue dans la conversation proprietaire, 2026-12-13
+- [x] Contre-revue independante Kiro R3 : PASS WITH RESERVATIONS
+  - Proof: rapport de contre-revue dans la conversation proprietaire, 2026-12-13
+- [x] Non-regression SM-MVP-01 maintenue apres R3
+  - Proof: 128 passed (92 handoff + 28 checkpoints + 8 concurrence) sur worktree sxag/migration-2026-12-11 post-merge
+- [x] Fast-forward sxag/shared-memory-checkpoints vers 9f78a5b pousse
+  - Proof: origin/sxag/shared-memory-checkpoints = 9f78a5b2faa891591925a37e586c06e98723601d
+- [x] Integre dans sxag/migration-2026-12-11 : commit de merge d148ac1
+  - Proof: origin/sxag/migration-2026-12-11 = d148ac17dcf86a5844c298389bed732c31f3c693
+
+**Reserves acceptees (ne bloquent pas la cloture) :**
+- R1 : END non terminal -- write_checkpoint(stage=END) reussit apres un END sans erreur.
+- R2 : stage et state restent independants -- stage=END sans state=CLOSED est accepte.
+- R3-RES-1 : si os.unlink du verrou echoue dans finally apres ecriture reussie, io.lock_release_failed ; checkpoint ecrit mais verrou residuel (recuperation manuelle documentee dans README).
+- R3-RES-2 : coordination limitee aux processus partageant le meme memory_root ; deux worktrees avec chemins differents ne sont pas coordonnes.
+- R4 : resume_brief ne produit pas d avertissement pour preservation=committed-and-pushed (contrairement a committed).
+
+**Attribution :** commits portent les trailers Generated with Codebuff et Co-Authored-By: Codebuff. Identite de modele non prouvee independamment.
+
+---
+
 ### T23-B — Extension des détections Sentinel
 
 **Objectif :** 5 nouveaux types d'événements sans Finding, correction de `new_host` et `new_port`.
