@@ -176,6 +176,69 @@ Prochain arrêt : décision propriétaire explicite sur le mandat L3 (R2.2 et si
 
 ---
 
+### SM-MVP-01 — Shared Memory MVP (mémoire partagée entre agents)
+
+**Objectif :** Fournir un mécanisme de handoff structuré, immutable et vérifiable entre agents, sans daemon ni dépendance externe.
+**Branche source :** `sxag/shared-memory-mvp-01` | **Branche intégration :** `sxag/migration-2026-12-11`
+**Commits :** `7c186b2` (MVP initial), `f950808` (C1-C3), `6e719a2` (verrou de remplacement)
+**Statut :** `[x]` ACCEPTED — décision propriétaire 2026-12-13
+
+- [x] Module `sxag/memory/handoff.py` : `write_handoff`, `read_handoff`, `list_handoffs`
+  - Proof: ✓ commit `7c186b2`, 92 tests `test_sxag_memory_handoff.py` passed
+- [x] Module `sxag/memory/validator.py` : validation stricte, confinement chemins, hash SHA-256, détection secrets
+  - Proof: ✓ commit `7c186b2`, tests CA-01 à CA-11 couverts
+- [x] Fichiers `sxag/memory/__init__.py`, `schema-v1.toml`
+  - Proof: ✓ commit `7c186b2`, schéma v1 déclaré
+- [x] Corrections post-revue C1-C3 (root par défaut, successeur unique, tests multi-process)
+  - Proof: ✓ commit `f950808`
+- [x] Verrou de remplacement par handoff (`O_CREAT | O_EXCL | O_NOFOLLOW`)
+  - Proof: ✓ commit `6e719a2`
+- [x] Revue indépendante Kiro : PASS WITH RESERVATIONS
+  - Proof: ✓ rapport de revue dans la conversation propriétaire, 2026-12-13
+- [x] Intégré dans `sxag/migration-2026-12-11` : commit de merge `d148ac1`
+  - Proof: ✓ `git rev-parse origin/sxag/migration-2026-12-11` = `d148ac17dcf86a5844c298389bed732c31f3c693`
+
+---
+
+### SM-CP-01 — Operational Checkpoints (checkpoints d'agents)
+
+**Objectif :** Convention de checkpoint au-dessus du schéma v1 pour permettre la continuité et la passation entre agents.
+**Branche source :** `sxag/shared-memory-checkpoints` (fast-forwardé vers R3)
+**Branche intégration :** `sxag/migration-2026-12-11`
+**Commits :** `07c5566` (SM-CP-01), `9f78a5b` (correctif R3 — verrou START concurrent)
+**Statut :** `[x]` ACCEPTED WITH RESERVATIONS — décision propriétaire 2026-12-13
+
+- [x] Module `sxag/memory/checkpoint.py` : `write_checkpoint`, `write_handover`, `latest_checkpoint`, `list_checkpoints`, `read_checkpoint`, `resume_brief`
+  - Proof: ✓ commit `07c5566`, 28 tests `test_sxag_memory_checkpoints.py` passed
+- [x] Stages START, STEP, RISK, HANDOVER, END ; chaîne via `supersedes` ; `preservation` déclaratif
+  - Proof: ✓ tests CP-01 à CP-11 passent
+- [x] `AGENTS.md` mis à jour : protocole de checkpoint obligatoire pour tout agent
+  - Proof: ✓ commit `07c5566`, test `test_cp11_agents_md_documents_checkpointing` PASS
+- [x] Correctif R3 : verrou de création initiale par `project_id + task_ref` pour START concurrent
+  - Proof: ✓ commit `9f78a5b`, 8 tests `test_sxag_memory_checkpoint_concurrency.py` passed ; 5 passes de courses 8 threads / 8 processus : exactement 1 START, 7 refus `checkpoint.start_conflict`
+- [x] Revue indépendante Kiro SM-CP-01 : PASS WITH RESERVATIONS
+  - Proof: ✓ rapport de revue dans la conversation propriétaire, 2026-12-13
+- [x] Contre-revue indépendante Kiro R3 : PASS WITH RESERVATIONS
+  - Proof: ✓ rapport de contre-revue dans la conversation propriétaire, 2026-12-13
+- [x] Non-régression SM-MVP-01 maintenue : 92 tests passent après R3
+  - Proof: ✓ 128 passed (92 + 28 + 8) sur worktree `sxag/migration-2026-12-11` post-merge
+- [x] Fast-forward `sxag/shared-memory-checkpoints` → `9f78a5b` poussé
+  - Proof: ✓ `git rev-parse origin/sxag/shared-memory-checkpoints` = `9f78a5b2faa891591925a37e586c06e98723601d`
+- [x] Intégré dans `sxag/migration-2026-12-11` : commit de merge `d148ac1`
+  - Proof: ✓ `git rev-parse origin/sxag/migration-2026-12-11` = `d148ac17dcf86a5844c298389bed732c31f3c693`
+
+**Réserves acceptées (ne bloquent pas la clôture) :**
+- R1 : END non terminal — `write_checkpoint(stage="STEP")` réussit après un END sans erreur.
+- R2 : `stage` et `state` restent indépendants — `stage="END"` sans `state="CLOSED"` est accepté.
+- R3-RES-1 : si `os.unlink` du verrou échoue dans `finally` après écriture réussie, l'appelant reçoit `io.lock_release_failed` ; checkpoint écrit mais verrou résiduel (récupération manuelle documentée).
+- R3-RES-2 : coordination limitée aux processus partageant le même `memory_root` ; deux worktrees avec chemins différents ne sont pas coordonnés — documenté dans README.
+- R4 : `resume_brief` ne produit pas d'avertissement pour `preservation="committed-and-pushed"` (contrairement à `"committed"`).
+
+**Attribution :** commits portent les trailers `Generated with Codebuff` et `Co-Authored-By: Codebuff`. Identité de modèle non prouvée indépendamment.
+
+---
+
+
 ### T23-B — Extension des détections Sentinel
 
 **Objectif :** 5 nouveaux types d'événements sans Finding, correction de `new_host` et `new_port`.
@@ -837,3 +900,71 @@ Copier et coller ce bloc dans la section appropriée (terminée, en cours, non c
 - [x] Sous-tâche terminée
   - Proof: ✓ résultat observé
 ```
+
+---
+
+## SXAG / ECC — statut des lots (2026-12-11)
+
+**Source de statut :** décisions propriétaires archivées sous `sxag/evidence/`. Ce tableau est un suivi ; il ne remplace aucune décision ni aucun contrat.
+
+| Lot | Objet | Statut | Référence |
+|---|---|---|---|
+| Lot 0 | Implementation Contract (C8), version `0.1.0` | `ACCEPTED WITH RESERVATIONS` (2026-12-10) | `sxag/evidence/lot-0/LOT-0-FINALIZATION-2026-12-10.md` |
+| Lot 1 | Core Component Store, manifeste et descripteur | `ACCEPTED WITH RESERVATIONS` (2026-12-10) | `sxag/evidence/lot-1/LOT-1-REPORT-2026-12-10.md` |
+| Lot 2 | Normalization Layer | `ACCEPTED WITH RESERVATIONS` (2026-12-11) | `sxag/evidence/lot-2/OWNER-ACCEPTANCE-2026-12-11.md` |
+| Lot 3 | Registry | `IMPLEMENTED — NOT ACCEPTED` (2026-12-11) | proposition V2.1 (D8-A, D9-A) ; code sous `sxag/registry/` |
+
+- [x] Lot 2 : vue à cinq membres, `core_release_id` omise seulement pour une version non établie (`None`).
+  - Proof: `37 passed` sur `tests/test_sxag_core_manifest.py` et `tests/test_sxag_normalize_view.py` ; revue AC5 finale `43154c3c…328f`.
+- [x] Lot 2 : valeurs `""`, blanches, malformées ou non textuelles bloquées.
+  - Proof: `BlockedError` sur `""`, `"   "`, `"\t"`, `"\n"`, `"1:0"`, `"0.1.0é"`, `0`, `b"0.1.0"`, `["0.1.0"]`.
+- [ ] Windows : non testé (`NOT TESTED`).
+- [ ] Publication de release : non effectuée (`NOT PUBLISHED`, aucun tag, aucun push de release).
+
+**Réserves ouvertes :** Windows `NOT TESTED` ; C8 §4.1 nomme cinq membres sans formuler l'exception à quatre membres ; accessibilité de l'ancre `C = 7247806` depuis une branche sélective non résolue.
+
+### Lot 3 — Registry (état réel au 2026-12-11)
+
+**Statut :** `IMPLEMENTED — NOT ACCEPTED`. Le code et les tests existent ; aucune écriture persistante n'a été faite dans le Registry ; aucun commit n'a été créé ; aucun tag ni aucune publication.
+
+**Modèle retenu (proposition V2.1) :**
+
+- D8-A : `registry.toml` est le catalogue courant lié au dernier `COMMIT` ; `events.jsonl` est le journal append-only.
+- D9-A : writer central unique ; verrou exclusif `registry.lock` ; cinq rôles séparés (`roles.py`).
+- Profil de hash propre au Registry : `sha256("SXAG-REGISTRY-EVENT-V1\0" || événement canonique sans event_hash)`. Ce profil n'est pas RFC 8785.
+- `PREPARE` porte le delta complet et les digests base/cible ; `COMMIT` référence le `PREPARE` et le digest cible. Le TOML candidat est écrit entre les deux, sans supposer d'atomicité.
+- Toute interruption laisse `PREPARE_PENDING` en `BLOCKED`. La reprise passe seulement par `TX_ABORT` ou par `RECOVERY_COMMIT` autorisé, avec un reviewer distinct du writer.
+
+**Fichiers créés (non suivis, aucun commit) :**
+
+```
+sxag/registry/__init__.py
+sxag/registry/canonical.py      JSON canonique strict ; BlockedError ; refus des floats, BOM et doublons
+sxag/registry/events.py         membres d'événement, event_hash, read_journal, verify_chain, append_event (fsync)
+sxag/registry/catalog.py        état vide, state_digest, apply_operations, TOML déterministe, parse_catalog
+sxag/registry/roles.py          cinq rôles, cumuls déclarés, require_independent_reviewer
+sxag/registry/runresult.py      validation Annexe D et C8 §8.3, tuple à six membres
+sxag/registry/registry.py       Registry : lock, initialize, commit, verify, inspect, abort_pending, recovery_commit_pending, rebuild_catalog
+sxag/registry/confinement.py    d2_preconditions, require_d2_ready
+sxag/registry/cli.py            d2-check, inspect, verify, init, commit, abort, recovery-commit, rebuild
+sxag/registry/schema-v1.toml    schéma déclaratif v1, comparé aux constantes du code par un test
+tests/test_sxag_registry_canonical.py
+tests/test_sxag_registry_catalog.py
+tests/test_sxag_registry_transactions.py
+```
+
+**Tests (observés le 2026-12-11, après correction de `confinement.py`) :**
+
+- `61 passed` — `tests/test_sxag_registry_canonical.py` + `catalog.py` + `transactions.py` (4,47 s).
+- `37 passed` — non-régression `tests/test_sxag_core_manifest.py` + `tests/test_sxag_normalize_view.py` (2,61 s).
+- Les tests Registry écrivent seulement dans des répertoires temporaires. Ils ne prouvent pas une écriture réelle sur Linux et ne remplacent pas la validation D2.
+
+**Contrôle D2 (`d2-check --root sxag/registry`) :** `ready=false`.
+
+- Prouvés : D2-1 (racine Git = `/home/anonymous/sentinelX`), D2-2, D2-4, D2-5, D2-7, D2-8.
+- **D2-3 en échec :** dépôt parent observé au-dessus du workspace : `/home/anonymous/.git`. Ce dépôt doit être retiré, ou son existence doit être acceptée explicitement par le propriétaire, avant toute écriture persistante.
+- **D2-6 en attente :** `backup_ref` non fourni. Le propriétaire doit fournir la référence de la sauvegarde préalable.
+
+**Conséquence :** aucune création de `registry.toml`, `events.jsonl` ou `registry.lock` dans le workspace. Les commandes `init`, `commit`, `abort` et `recovery-commit` restent non exécutées hors répertoires temporaires.
+
+**Réserves ouvertes :** D2-3 et D2-6 non levés ; aucune acceptation propriétaire ; Windows `NOT TESTED` ; réserve D2 propriétaire non levée.
