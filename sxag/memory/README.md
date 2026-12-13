@@ -142,3 +142,105 @@ champ et du motif sont indiques.
   est refusee.
 - Aucune protection contre une modification simultanee du repertoire par un
   autre processus privilegie.
+
+## Checkpoints operationnels (SM-CP-01)
+
+Un checkpoint est un handoff v1 ecrit selon une convention stricte. **Aucun
+champ de metadonnees n'est ajoute** : `schema-v1.toml` reste inchange.
+
+### Quand ecrire un checkpoint
+
+1. au demarrage de la tache (`stage="START"`) ;
+2. apres chaque etape significative (`stage="STEP"`) ;
+3. avant une operation risquee (`stage="RISK"`) ;
+4. avant une interruption ou une passation (`stage="HANDOVER"`) ;
+5. a la fin de la tache (`stage="END"`).
+
+### Comment ecrire
+
+```python
+from sxag.memory import write_checkpoint, latest_checkpoint, resume_brief
+
+previous = latest_checkpoint("SM-CP-01", project_id="sentinelx")
+
+checkpoint = write_checkpoint(
+    project_id="sentinelx",
+    task="SM-CP-01",
+    stage="STEP",
+    objective="Implement operational checkpoints.",
+    work_state="module written, tests running",
+    progress=("checkpoint.py written",),
+    tests=(("pytest -q tests/test_sxag_memory_checkpoints.py", "PASS"),),
+    next_action="run the non-regression tests",
+    files=("sxag/memory/checkpoint.py", "tests/test_sxag_memory_checkpoints.py"),
+    commits=("1a2b3c4",),
+    proofs=("sxag/evidence/lot-2/LOT-2-EVIDENCE-2026-12-11.md",),
+    risks=("lock recovery is manual",),
+    local_changes="none",
+    preservation="committed",
+    sender="agent-a",
+    recipient="agent-b",
+    session_id="session-2026-12-13",
+)
+```
+
+La chaine est automatique : le nouveau checkpoint remplace le dernier
+checkpoint de la tache. `stage="START"` exige une chaine vide ; tout autre
+stage exige un checkpoint existant.
+
+### Lire et reprendre
+
+```python
+from sxag.memory import latest_checkpoint, read_checkpoint, resume_brief
+
+latest = latest_checkpoint("SM-CP-01", project_id="sentinelx")
+if latest is not None:
+    print(resume_brief(latest))
+    same = read_checkpoint(latest.handoff_id, project_id="sentinelx")
+```
+
+`resume_brief` resume objectif, etat, progression, tests, fichiers, commits,
+risques, prochaine action et niveau de preservation. Il ne remplace jamais la
+lecture du depot.
+
+### Correspondance avec le schema v1
+
+| Information du checkpoint | Champ v1 utilise |
+|---|---|
+| objectif, etat, stage, commits | `status_summary` (lignes fixes) et `base_commit` |
+| progression | `work_done` |
+| tests et resultats | `work_done` (entrees `Test: <commande> => <resultat>`) |
+| prochaine action | `work_remaining` (une seule entree) |
+| risques | `attention_points` (entrees `Risk: ...`) |
+| modifications locales | `attention_points` (entree `Local changes: ...`) |
+| preservation | `attention_points` (entree `Preservation: ...`) |
+| fichiers et composants | `additional_refs` |
+| preuves | `evidence_refs` |
+| tache | `task_ref` = `CP/<tache>` |
+
+### Ce qui est sauvegarde, et ce qui ne l'est pas
+
+- Sauvegarde dans Shared Memory : le contexte declare ci-dessus.
+- Sauvegarde par Git : uniquement les commits reellement presents sur la
+  branche (et sur le depot distant s'ils sont pousses).
+- Sauvegarde nulle part ailleurs : les modifications du workspace local qui ne
+  sont pas commitees.
+
+`preservation` declare le niveau le plus faible : `none`, `local-only`,
+`committed` ou `committed-and-pushed`. Un checkpoint qui declare des
+modifications locales doit utiliser `preservation="local-only"` ; le module
+refuse une declaration qui presenterait du code non commite comme preserve.
+`committed` et `committed-and-pushed` sont des declarations, pas des
+verifications : le module ne contacte aucun depot distant.
+
+### Concurrence et reprise
+
+- Deux agents qui ecrivent un checkpoint a partir de la meme tete produisent
+  soit une chaine lineaire, soit un refus explicite `replacement.conflict`
+  pour le second. Aucun checkpoint n'est ecrase.
+- La chaine est verifiee a chaque lecture : deux tetes ou une chaine non
+  lineaire donnent `checkpoint.ambiguous_head` ou `checkpoint.invalid_chain`.
+- Un checkpoint n'est jamais modifie ni supprime. Le dernier est la tete de la
+  chaine ; l'historique complet reste lisible avec `list_checkpoints`.
+- Les validations existantes s'appliquent : hash SHA-256, confinement des
+  chemins, detection heuristique de secrets, `O_CREAT | O_EXCL | O_NOFOLLOW`.
