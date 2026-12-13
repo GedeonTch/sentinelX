@@ -2140,6 +2140,62 @@ def test_build_runtime_venv_reuses_only_trusted_preexisting(monkeypatch, tmp_pat
     assert any("import rich, yaml, typer" in " ".join(str(a) for a in call) for call in calls)
 
 
+def test_build_runtime_venv_pip_specs_are_distinct_argv(monkeypatch, tmp_path):
+    # Non-régression (validation réelle 2026-12-13) : chaque exigence épinglée
+    # doit être un argument argv DISTINCT de `pip install -q`, sans shell — la
+    # concaténation en une seule chaîne produisait
+    # "ERROR: Invalid requirement: 'rich==15.0.0 PyYAML==6.0.3 typer==0.27.2'".
+    installer = _installer_module()
+    venv_root = tmp_path / "sxag-c06"
+    venv = venv_root / "venv"
+    (venv / "bin").mkdir(parents=True)
+    for directory in (venv_root, venv, venv / "bin"):
+        os.chmod(directory, 0o755)
+    python = venv / "bin" / "python"
+    python.write_text("P", encoding="utf-8")
+    os.chmod(python, 0o555)
+    monkeypatch.setattr(installer, "RUNTIME_ROOT", venv_root)
+    monkeypatch.setattr(installer, "RUNTIME_VENV", venv)
+    monkeypatch.setattr(installer, "RUNTIME_PYTHON", python)
+    # la suppression d'un venv préexistant n'est pas l'objet de ce test :
+    # no-op (rmtree réel interagirait avec le fake lstat de manière accessoire)
+    monkeypatch.setattr(installer.shutil, "rmtree", lambda *a, **k: None)
+    fake_lstat = _fake_lstat_root(os.lstat)
+
+    def fake_lstat_flex(path, **kwargs):
+        # shutil.rmtree appelle os.lstat(path, dir_fd=...) ; on tolère les kwargs
+        return fake_lstat(path)
+
+    monkeypatch.setattr(installer.os, "lstat", fake_lstat_flex)
+    captured = []
+
+    def fake_run(args, **kwargs):
+        captured.append(args)
+        return types.SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(installer.subprocess, "run", fake_run)
+    installer.build_runtime_venv(True)
+    pip_calls = [args for args in captured
+                 if len(args) >= 3 and args[1:3] == ["-m", "pip"]]
+    assert len(pip_calls) == 1, captured
+    pip_args = pip_calls[0]
+    # 1) forme : "pip install -q" sans shell
+    assert pip_args[1:4] == ["-m", "pip", "install"]
+    assert "-q" in pip_args
+    # 2) trois exigences distinctes, chacune son argument
+    specs = [a for a in pip_args if "==" in str(a)]
+    assert specs == ["rich==15.0.0", "PyYAML==6.0.3", "typer==0.27.2"], specs
+    # 3) AUCUNE concaténation : aucune chaîne contenant un espace+`==`
+    assert not any(" " in str(a) for a in pip_args), pip_args
+    # 4) versions épinglées exactes, dans l'ordre des RUNTIME_PACKAGES
+    expected = ["%s==%s" % pair for pair in installer.RUNTIME_PACKAGES]
+    assert specs == expected
+    # 5) subprocess.run appelé avec une liste argv (shell=False implicite) ;
+    #    la chaîne unique concaténée ne doit exister nulle part
+    concatenated = " ".join(expected)
+    assert not any(str(a) == concatenated for a in pip_args)
+
+
 # ---------------------------------------------------------------------------
 # Vérification récursive de l'arbre du venv (site-packages inclus) — correctif
 # Lot 4B C06 runtime root : aucun lien, aucun fichier spécial, tout root:root,

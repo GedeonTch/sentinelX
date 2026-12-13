@@ -326,8 +326,14 @@ def build_runtime_venv(rebuild: bool) -> str:
     # l'interpréteur système (les liens sont refusés par le contrôle de confiance).
     subprocess.run([sys.executable, "-m", "venv", "--copies", str(RUNTIME_VENV)], check=True)
     remove_venv_lib64(RUNTIME_VENV)
-    pinned = " ".join("%s==%s" % pair for pair in RUNTIME_PACKAGES)
-    subprocess.run([str(RUNTIME_PYTHON), "-m", "pip", "install", "-q", pinned], check=True)
+    # Chaque exigence est un argument argv distinct (jamais de concaténation en
+    # une seule chaîne : pip sans shell la traiterait comme une exigence unique
+    # invalide — défaut révélé par la validation réelle du 2026-12-13).
+    specs = ["%s==%s" % pair for pair in RUNTIME_PACKAGES]
+    subprocess.run(
+        [str(RUNTIME_PYTHON), "-m", "pip", "install", "-q", *specs],
+        check=True,
+    )
     subprocess.run([str(RUNTIME_PYTHON), "-c",
                     "import rich, yaml, typer; print(rich.__version__)"], check=True)
     # lecture universelle, AUCUNE écriture groupe/autres (même si umask=002)
@@ -335,7 +341,7 @@ def build_runtime_venv(rebuild: bool) -> str:
     trust = runtime_tree_trust()
     if not trust["all_ok"]:
         raise RuntimeError("venv runtime créé non fiable: %s" % runtime_trust_detail(trust))
-    return "construit (%s)" % pinned
+    return "construit (%s)" % " ".join(specs)
 
 
 def install_launcher(repo: Path) -> str:
