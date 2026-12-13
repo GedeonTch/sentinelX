@@ -596,6 +596,34 @@ Ces technologies permettraient une détection quasi-temps-réel en complément d
 
 ---
 
+## SXAG — Lot 4B — C06 Linux (validation réelle)
+
+> Entrée spécifique à la branche `sxag/lot-4b-c06-linux`. Elle ne modifie aucun statut V1 et ne clôt pas le Lot 4B complet.
+
+**Objectif :** valider réellement le mécanisme d'isolation, d'exécution contrôlée, de nettoyage et de production des preuves C06 Linux.
+**Branche :** `sxag/lot-4b-c06-linux` | **Commit technique final :** `920d2db` | **Run de référence :** `e1b85a1f-431e-4253-8dd3-3b56ce37c487`
+**Date de clôture :** 2026-12-14 | **Statut :** `[x]` `CLOSED — TECHNICAL VALIDATION COMPLETED`
+**Rapport :** `agent-exchange/ecc-core-editor-adapters/C06-LINUX-VALIDATION-CLOSURE-2026-12-14.md`
+**Preuves :** `sxag/evidence/lot-4b/e1b85a1f-431e-4253-8dd3-3b56ce37c487/` (bundle scellé) ; journal `sxag/evidence/lot-4b/release-e1b85a1f-431e-4253-8dd3-3b56ce37c487.json` (copie durable, SHA-256 `6e32b2a2603170ef867366c47f65426c680acf1aea6a487ee6b18026609991db`).
+**Git :** branche divergente de `sxag/migration-2026-12-11` (11 commits côté migration, 13 côté C06 depuis le merge-base `334ca82`) ; aucune fusion, aucun rebase, aucune modification de `main`.
+
+- [x] Isolation I01–I10 : PASS (10/10)
+  - Proof: ✓ `c06-linux-proof.json` : I01…I10 tous PASS ; scope systemd réel, driver `exit 0`, barrière franchie sur preuves positives, compte/groupe/HOME supprimés.
+- [x] Bundle scellé et vérifié sans divergence
+  - Proof: ✓ `verify-bundle` : `files_checked: 14`, `errors: []` ; manifeste SHA-256 `4f41c04f4ab669be843165992d0af835412f06954a3507c5ece4bcfe081a5354` ; `launcher-observations.json` couvert ; libération réelle consignée dans le journal root après scellement.
+- [x] Scénarios A/B/C classifiés ; C détecté comme négatif attendu
+  - Proof: ✓ A=3, B=3, C=1, non attribuables=0 ; verdict brut `FAIL` code 1 attendu (scénario C volontaire), jamais promu en PASS.
+- [x] Tests C06 + intégration : 178 passed, 1 skipped
+  - Proof: ✓ `pytest tests/test_sxag_c06_linux.py tests/test_sxag_c06_linux_integration.py -q` ; surface 14 fichiers : 404 passed, 1 skipped ; échec D2-3 pré-existant, hors C06.
+- [x] Installation root synchronisée avant le run
+  - Proof: ✓ lanceur `d52e4e79857bb1f7c653660ff7cef4ab812aa1f8d6d2653c58250991b866d799`, juge `0da034c32f12242f2992a18711f7bb04c894a2abc861a15bdfd535300b8a2010`, proof/constants/sudoers inchangés, venv réutilisé.
+
+**Clarification documentaire :** les mentions « C06 jamais exécutée / NOT VERIFIED » du contrat C8 (§13.2) et des rapports Lot 4A (revue Copilot, D3-D4, implémentation Freebuff) sont antérieures au run de référence. Elles ne sont pas réécrites ; cette entrée enregistre la validation réelle C06 Linux. Le statut de conformité du Lot 4B complet reste inchangé.
+
+**Hors périmètre :** acceptation de l'adapter ECC complet ; validation C01–C12/R01–R06 ; OpenCode Desktop ; activation d'adapter ; Lot 6 ; fusion automatique dans `sxag/migration-2026-12-11`.
+
+---
+
 ## Différé / hors périmètre
 
 | Item | Raison |
