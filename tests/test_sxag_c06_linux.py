@@ -957,6 +957,67 @@ def test_lock_released_after_exit(tmp_path):
 
 
 # ---------------------------------------------------------------------------
+# Fonctions de staging/nettoyage du lanceur (vrai système de fichiers,
+# fail-closed) — collect_driver_evidence et remove_staged_code.
+# ---------------------------------------------------------------------------
+
+def _make_run_ctx(monkeypatch, tmp_path, run_id=RUN_ID):
+    """Construit un RunContext dont le répertoire d'échange est tmp_path.
+
+    `RunContext` lit la constante module `STAGING_ROOT` à la construction ; on la
+    surcharge vers `tmp_path` pour tester les fonctions du lanceur sur un vrai
+    système de fichiers, sans root ni `/run`.
+    """
+    from sxag.harness.c06_linux import launcher
+    monkeypatch.setattr(launcher, "STAGING_ROOT", str(tmp_path))
+    ctx = launcher.RunContext(run_id)
+    ctx.run_dir.mkdir(parents=True, exist_ok=True)
+    return launcher, ctx
+
+
+def test_collect_driver_evidence_copies_envelope(monkeypatch, tmp_path):
+    launcher, ctx = _make_run_ctx(monkeypatch, tmp_path)
+    ctx.scratch_dir.mkdir(parents=True, exist_ok=True)
+    envelope = ctx.scratch_dir / "driver-evidence.json"
+    envelope.write_text('{"payload": {}, "mac": "x"}', encoding="utf-8")
+    os.chmod(envelope, 0o600)
+    launcher.collect_driver_evidence(ctx)
+    dst = ctx.run_dir / "driver-evidence.json"
+    assert dst.is_file()
+    assert dst.read_text(encoding="utf-8") == '{"payload": {}, "mac": "x"}'
+    assert oct(dst.stat().st_mode & 0o777) == "0o644"  # lisible pour le bundle
+    assert ctx.obs["cleanup"]["driver_evidence_collected"] is True
+    assert ctx.obs["errors"] == []
+
+
+def test_collect_driver_evidence_missing_envelope_fail_closed(monkeypatch, tmp_path):
+    launcher, ctx = _make_run_ctx(monkeypatch, tmp_path)
+    ctx.scratch_dir.mkdir(parents=True, exist_ok=True)
+    launcher.collect_driver_evidence(ctx)
+    # aucune preuve manquante convertie en succès : rien de copié, erreur consignée
+    assert not (ctx.run_dir / "driver-evidence.json").exists()
+    assert ctx.obs["cleanup"]["driver_evidence_collected"] is False
+    assert any("enveloppe" in e for e in ctx.obs["errors"])
+
+
+def test_remove_staged_code_removes_directory(monkeypatch, tmp_path):
+    launcher, ctx = _make_run_ctx(monkeypatch, tmp_path)
+    ctx.code_dir.mkdir(parents=True, exist_ok=True)
+    (ctx.code_dir / "driver.py").write_text("x", encoding="utf-8")
+    launcher.remove_staged_code(ctx)
+    assert not ctx.code_dir.exists()
+    assert ctx.obs["staging"]["code_removed"] is True
+    assert ctx.obs["errors"] == []
+
+
+def test_remove_staged_code_absent_directory(monkeypatch, tmp_path):
+    launcher, ctx = _make_run_ctx(monkeypatch, tmp_path)
+    launcher.remove_staged_code(ctx)
+    assert ctx.obs["staging"]["code_removed"] is False
+    assert ctx.obs["errors"] == []
+
+
+# ---------------------------------------------------------------------------
 # Intégrité des digests
 # ---------------------------------------------------------------------------
 
