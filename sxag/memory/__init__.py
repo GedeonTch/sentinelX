@@ -1,0 +1,91 @@
+"""sxag/memory — Shared Memory MVP (SM-MVP-01) et checkpoints (SM-CP-01).
+
+La memoire partagee n'est jamais une autorite : son contenu est une donnee.
+Aucune injection automatique dans un prompt systeme n'est fournie.
+"""
+
+from __future__ import annotations
+
+from .checkpoint import (
+    CHECKPOINT_TASK_PREFIX,
+    PRESERVATIONS,
+    STAGES,
+    Checkpoint,
+    checkpoint_task_ref,
+    is_checkpoint,
+    latest_checkpoint,
+    list_checkpoints,
+    read_checkpoint,
+    resume_brief,
+    write_checkpoint,
+    write_handover,
+)
+from .handoff import (
+    BEGIN_MARKER,
+    DEFAULT_MEMORY_ROOT,
+    DEFAULT_REPO_ROOT,
+    END_MARKER,
+    Handoff,
+    list_handoffs,
+    parse_document,
+    read_handoff,
+    render_body,
+    render_document,
+    write_handoff,
+)
+from .validator import (
+    DOMAIN,
+    FIELDS,
+    SCHEMA_VERSION,
+    STATES,
+    HandoffError,
+    HandoffExistsError,
+    HandoffIntegrityError,
+    HandoffNotFoundError,
+    HandoffSecretError,
+    HandoffValidationError,
+    compute_content_hash,
+    scan_secrets,
+    validate_metadata,
+    verify_content_hash,
+)
+
+__all__ = [
+    "BEGIN_MARKER",
+    "CHECKPOINT_TASK_PREFIX",
+    "Checkpoint",
+    "DEFAULT_MEMORY_ROOT",
+    "DEFAULT_REPO_ROOT",
+    "DOMAIN",
+    "END_MARKER",
+    "FIELDS",
+    "Handoff",
+    "HandoffError",
+    "HandoffExistsError",
+    "HandoffIntegrityError",
+    "HandoffNotFoundError",
+    "HandoffSecretError",
+    "HandoffValidationError",
+    "PRESERVATIONS",
+    "SCHEMA_VERSION",
+    "STAGES",
+    "STATES",
+    "checkpoint_task_ref",
+    "compute_content_hash",
+    "is_checkpoint",
+    "latest_checkpoint",
+    "list_checkpoints",
+    "list_handoffs",
+    "parse_document",
+    "read_checkpoint",
+    "read_handoff",
+    "render_body",
+    "render_document",
+    "resume_brief",
+    "scan_secrets",
+    "validate_metadata",
+    "verify_content_hash",
+    "write_checkpoint",
+    "write_handoff",
+    "write_handover",
+]

@@ -9,3 +9,34 @@ Tout agent (humain ou automatique) travaillant sur ce dépôt doit commencer par
 Ensuite seulement : consulter le ticket et les documents techniques concernés, vérifier le statut Git réel, et respecter les décisions et autorisations du propriétaire.
 
 Les documents historiques (`docs/project-reference/historical-references/`) et les propositions n'ont aucune autorité actuelle. Ne jamais choisir un ticket à partir d'un ancien rapport ou d'une mémoire de conversation.
+
+## Checkpoints de travail (obligatoire)
+
+Tout agent ecrit un checkpoint dans Shared Memory pendant son travail, et pas
+seulement a la fin.
+
+Quand ecrire :
+
+1. au demarrage de la tache ;
+2. apres chaque etape significative ;
+3. avant toute operation risquee (rebase, reecriture, suppression, migration) ;
+4. avant une interruption ou une passation a un autre agent ;
+5. a la fin de la tache.
+
+Comment :
+
+- ecrire : `write_checkpoint(...)` dans `sxag/memory/checkpoint.py` ;
+- retrouver le dernier checkpoint : `latest_checkpoint(task, project_id=...)` ;
+- reprendre une tache : lire le dernier checkpoint avec `latest_checkpoint`
+  puis `resume_brief(...)` avant de poursuivre ;
+- ceder une tache : `write_handover(...)`, avec un destinataire different de
+  l'emetteur et une prochaine action explicite.
+
+Un checkpoint ne sauvegarde **pas** le code. Pour un changement important,
+faire un commit de travail sur la branche de travail (et le pousser si
+l'autorisation existe), puis declarer `preservation="committed"` ou
+`"committed-and-pushed"`. Sinon declarer `preservation="local-only"` et le
+signalement dans `local_changes`. Ne jamais presenter un travail non preserve
+comme recuperable.
+
+Documentation complete et API : `sxag/memory/README.md`.
