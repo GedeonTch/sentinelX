@@ -1031,7 +1031,12 @@ def launch_scope(ctx: RunContext, record: dict) -> None:
     ]
     for key, value in driver_env.items():
         cmd.append("--setenv=%s=%s" % (key, value))
-    cmd += ["--pipe", record["runtime_python"], str(ctx.code_dir / "driver.py")]
+    # PAS de --pipe : systemd 255 le refuse en mode --scope ("--pty/--pipe is
+    # not compatible in timer or --scope mode", défaut révélé par la validation
+    # réelle du 2026-12-13). La capture des sorties du driver reste assurée par
+    # le mécanisme existant : stdout=Popen redirigé vers driver.log, stderr
+    # fusionné dans stdout (subprocess.Popen ci-dessous).
+    cmd += [record["runtime_python"], str(ctx.code_dir / "driver.py")]
 
     cgroup = ctx.obs["cgroup"]
     cgroup.update({
