@@ -244,12 +244,17 @@ SM-MVP-01.
 
 ### Erreurs possibles
 
+La fermeture est reservee aux handoffs en etat `OPEN`. Toute tentative de
+fermer une cible deja `CLOSED` est refusee avec le code `close.target_not_open`
+— aucun successeur n'est cree dans ce cas.
+
 | Code | Cause |
 |---|---|
 | `close.empty_reason` | reason vide |
 | `close.reason_too_long` | reason > 4000 caracteres |
 | `close.multiline_reason` | reason contient `\n` ou `\r` |
 | `close.checkpoint_refused` | task_ref de la cible commence par `CP/` |
+| `close.target_not_open` | la cible a `state != "OPEN"` (deja CLOSED) — aucun successeur cree |
 | `HandoffNotFoundError` | handoff_id inexistant ou mauvais project_id |
 | `replacement.conflict` | la cible a deja un successeur (seconde fermeture) |
 | `replacement.locked` | verrou de remplacement encore present (apres 5 s) |

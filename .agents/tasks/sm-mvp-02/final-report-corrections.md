@@ -158,6 +158,17 @@ Le commit est présent sur `origin/sxag/shared-memory-mvp-02`.
 
 ---
 
+## 5b. SHA du commit documentaire (finalisation SM-MVP-02)
+
+Commit de finalisation documentaire (mise à jour IMPLEMENTATION-TRACKING.md,
+sxag/memory/README.md, final-report-corrections.md) créé lors de l'intégration :
+
+`0133f692fc688bb5146d6c9c8060763f7a2b12d2`
+
+Message : `docs(sxag): SM-MVP-02 finalization — update tracking, correct test counts, README close_handoff clarifications`
+
+---
+
 ## 6. Réserves restantes
 
 **Aucune réserve bloquante.**

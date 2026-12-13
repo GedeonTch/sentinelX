@@ -139,24 +139,30 @@ Nettoyage : `.vscode/settings.json` (préférence personnelle) supprimé du dép
 **Objectif :** Ajouter `close_handoff()` pour fermer un handoff ouvert de facon explicite et immutable, sans modifier son contenu historique.
 **Branche source :** `sxag/shared-memory-mvp-02`
 **Base commit :** `75f1ae5` (HEAD de `sxag/migration-2026-12-11`)
-**Statut :** `[x]` DELIVERED — commit sur `sxag/shared-memory-mvp-02`, pousse
+**Commit correctif :** `6066870a908500bbdb630abbc1d775662a833a5f`
+**Commit documentaire :** `0133f692fc688bb5146d6c9c8060763f7a2b12d2`
+**Statut :** `[x]` ACCEPTED — decision proprietaire 2026-12-14 ; integre dans `sxag/migration-2026-12-11` via fast-forward
 
 #### Livraisons
 
 - [x] `close_handoff()` dans `sxag/memory/handoff.py` : fermeture immuable par nouveau handoff state=CLOSED + supersedes ; delegue entierement a `write_handoff()` pour le verrou et la validite
-  - Proof: ✓ implementee dans `sxag/memory/handoff.py`, 26 tests SM-MVP-02 passed
+  - Proof: ✓ implementee dans `sxag/memory/handoff.py`, 29 tests dedies dans `test_sxag_memory_handoff_close.py` passed
 - [x] Validation de la raison : obligatoire, non vide, max 4000 chars, une seule ligne ; codes `close.empty_reason`, `close.reason_too_long`, `close.multiline_reason`
   - Proof: ✓ tests CM-04, CM-05, CM-06 passed
 - [x] Refus des checkpoints CP/ : `close.checkpoint_refused` si task_ref commence par "CP/"
   - Proof: ✓ tests CM-10 passed ; checkpoint.py non modifie
 - [x] Export dans `sxag/memory/__init__.py` et `__all__`
   - Proof: ✓ `test_nr_close_handoff_exported_from_package` passed
-- [x] Tests SM-MVP-02 : 26 tests dans `tests/test_sxag_memory_handoff_close.py` couvrant CM-01 a CM-14 + non-regression
-  - Proof: ✓ 26 passed
-- [x] README Shared Memory (`sxag/memory/README.md`) mis a jour : role, exemple, difference handoff/checkpoint, immutabilite, include_superseded, erreurs possibles
-  - Proof: ✓ section "Fermeture explicite des handoffs (SM-MVP-02)" ajoutee
+- [x] Tests SM-MVP-02 : 29 tests dedies dans `tests/test_sxag_memory_handoff_close.py` couvrant CM-01 a CM-15 + non-regression
+  - Proof: ✓ 29 passed
+- [x] CM-11 corrige : assertion narrowed to `HandoffNotFoundError` uniquement + verification integrite byte-pour-byte du handoff original
+  - Proof: ✓ `test_cm11_cross_project_closure_refused` utilise `pytest.raises(HandoffNotFoundError)` ; handoff original intact verifie
+- [x] CM-15 : refus de fermeture d une cible deja CLOSED ; code `close.target_not_open` ; aucun successeur cree
+  - Proof: ✓ `test_cm15_already_closed_target_refused` passed : exception levee, aucun fichier cree, document original intact
+- [x] README Shared Memory (`sxag/memory/README.md`) mis a jour : role, exemple, difference handoff/checkpoint, immutabilite, include_superseded, erreurs possibles + `close.target_not_open`
+  - Proof: ✓ section "Fermeture explicite des handoffs (SM-MVP-02)" presente ; erreur `close.target_not_open` documentee
 - [x] Non-regression SM-MVP-01 et SM-CP-01 maintenue
-  - Proof: ✓ 154 passed (92 handoff + 28 checkpoints + 8 concurrence + 26 close) sur branche sxag/shared-memory-mvp-02
+  - Proof: ✓ 157 passed (92 handoff + 28 checkpoints + 8 concurrence + 29 close), 0 failed — suite complete Shared Memory
 
 #### Invariants verifies
 
