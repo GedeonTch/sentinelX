@@ -1,0 +1,295 @@
+#!/usr/bin/env python3
+"""sxag/harness/c06_linux/installer.py — installation root du Lot 4B (C06).
+
+Installe (en root, via sudo) les objets de la méthode de référence C8 §7.4 :
+
+1. préconditions vérifiées (outils, cgroup2, sudoers.d, /run/lock, dépôt) ;
+2. runtime venv minimal root `/opt/sxag-c06/venv` (rich, PyYAML, typer —
+   versions épinglées identiques au venv du dépôt), lisible par tous ;
+3. lanceur `/usr/local/sbin/sxag-c06-run` (0755 root:root, copie de
+   `sxag/harness/c06_linux/launcher.py`) ;
+4. règle d'élévation étroite `/etc/sudoers.d/sxag-c06` (0440 root:root) :
+   une seule règle visant le lanceur, sans NOPASSWD — le mot de passe sudo est
+   saisi par l'utilisateur dans son terminal et n'est jamais consigné ;
+5. enregistrement d'installation `/etc/sxag/c06-install.json` (0600 root:root)
+   avec empreintes du lanceur et du fragment sudoers, chemin du dépôt et
+   runtime python.
+
+`--uninstall` retire le fragment sudoers, le lanceur et l'enregistrement
+(conservation documentée du venv runtime et du fichier de verrou).
+`--check` exécute les préconditions sans rien installer.
+
+Aucun mot de passe utilisateur n'est demandé, lu ou consigné. Aucune règle
+sudoers large ou permanente n'est écrite. Python 3.11+.
+"""
+
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import fcntl
+import hashlib
+import json
+import os
+import pwd
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+SUITE_VERSION = "4b.1"
+LAUNCHER_PATH = Path("/usr/local/sbin/sxag-c06-run")
+SUDOERS_PATH = Path("/etc/sudoers.d/sxag-c06")
+SUDOERS_DIR = Path("/etc/sudoers.d")
+INSTALL_RECORD_PATH = Path("/etc/sxag/c06-install.json")
+INSTALL_RECORD_DIR = Path("/etc/sxag")
+RUNTIME_ROOT = Path("/opt/sxag-c06")
+RUNTIME_VENV = RUNTIME_ROOT / "venv"
+RUNTIME_PYTHON = RUNTIME_VENV / "bin" / "python"
+LOCK_PATH = Path("/run/lock/sxag-c06-run.lock")
+NOLOGIN = Path("/usr/sbin/nologin")
+INSTALL_RECORD_MAGIC = "sxag-c06-install-record-v1"
+RUNTIME_PACKAGES = (("rich", "15.0.0"), ("PyYAML", "6.0.3"), ("typer", "0.27.2"))
+REQUIRED_TOOLS = (
+    "systemd-run", "systemctl", "systemd-cgls", "useradd", "userdel",
+    "visudo", "passwd", "lastlog", "git", "python3",
+)
+REPO_PACKAGE_DIR = "sxag/harness/c06_linux"
+DRIVER_FILES = ("driver.py", "proof.py", "constants.py", "verify.py", "launcher.py")
+
+
+def utcnow() -> str:
+    return dt.datetime.now(dt.timezone.utc).isoformat(timespec="microseconds")
+
+
+def sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with open(path, "rb") as handle:
+        for chunk in iter(lambda: handle.read(65536), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def check(name: str, condition: bool, detail: str = "") -> dict:
+    return {"name": name, "ok": bool(condition), "detail": detail}
+
+
+def preflight_checks(repo: Path) -> list:
+    """Préconditions de la méthode (C8 §7.4) — aucune n'est acquise d'office."""
+    results = []
+    results.append(check("euid root", os.geteuid() == 0, "euid=%d" % os.geteuid()))
+    for tool in REQUIRED_TOOLS:
+        found = shutil.which(tool) is not None
+        results.append(check("outil %s" % tool, found, found or "absent du PATH"))
+    results.append(check("shell nologin", NOLOGIN.is_file(), str(NOLOGIN)))
+    results.append(check("cgroup2 unifié", Path("/sys/fs/cgroup/cgroup.controllers").exists(),
+                         "/sys/fs/cgroup/cgroup.controllers"))
+    sudoers_info = SUDOERS_DIR.stat() if SUDOERS_DIR.is_dir() else None
+    results.append(check("/etc/sudoers.d root:root 0755",
+                         sudoers_info is not None
+                         and sudoers_info.st_uid == 0
+                         and (sudoers_info.st_mode & 0o777) == 0o755,
+                         str(SUDOERS_DIR)))
+    results.append(check("/run/lock présent", Path("/run/lock").is_dir()))
+    results.append(check("/opt inscriptible root", Path("/opt").is_dir()))
+    results.append(check("/usr/local/sbin non inscriptible",
+                         LAUNCHER_PATH.parent.is_dir()
+                         and not (LAUNCHER_PATH.parent.stat().st_mode & 0o022)))
+    for name in DRIVER_FILES:
+        results.append(check("fichier dépôt %s" % name,
+                             (repo / REPO_PACKAGE_DIR / name).is_file(),
+                             str(repo / REPO_PACKAGE_DIR / name)))
+    results.append(check("at absent (aucune tâche `at` possible)",
+                         shutil.which("atq") is None,
+                         "atq absent" if shutil.which("atq") is None else "atq présent — vérifier les tâches"))
+    return results
+
+
+def build_runtime_venv(rebuild: bool) -> str:
+    """Construit (ou réutilise) le venv runtime minimal, lisible par tous."""
+    if RUNTIME_VENV.exists():
+        if not rebuild:
+            rc = subprocess.run(
+                [str(RUNTIME_PYTHON), "-c", "import rich, yaml, typer"],
+                capture_output=True,
+            ).returncode
+            if rc == 0:
+                return "réutilisé"
+            raise RuntimeError("venv runtime existant invalide — relancer avec --rebuild-venv")
+        shutil.rmtree(RUNTIME_VENV)
+    RUNTIME_ROOT.mkdir(parents=True, exist_ok=True)
+    subprocess.run([sys.executable, "-m", "venv", str(RUNTIME_VENV)], check=True)
+    pinned = " ".join("%s==%s" % pair for pair in RUNTIME_PACKAGES)
+    subprocess.run([str(RUNTIME_PYTHON), "-m", "pip", "install", "-q", pinned], check=True)
+    subprocess.run([str(RUNTIME_PYTHON), "-c",
+                    "import rich, yaml, typer; print(rich.__version__)"], check=True)
+    subprocess.run(["chmod", "-R", "a+rX", str(RUNTIME_ROOT)], check=True)
+    return "construit (%s)" % pinned
+
+
+def install_launcher(repo: Path) -> str:
+    source = repo / REPO_PACKAGE_DIR / "launcher.py"
+    if not source.is_file():
+        raise RuntimeError("lanceur source absent: %s" % source)
+    shutil.copyfile(str(source), str(LAUNCHER_PATH))
+    os.chmod(LAUNCHER_PATH, 0o755)
+    os.chown(LAUNCHER_PATH, 0, 0)
+    return sha256_file(LAUNCHER_PATH)
+
+
+def install_sudoers(rule_user: str) -> str:
+    content = (
+        "# SXAG Lot 4B — C06 : voie d'élévation étroite (lanceur uniquement).\n"
+        "# Généré par sxag.harness.c06_linux.installer — ne pas modifier à la main.\n"
+        "# Pas de NOPASSWD : le mot de passe sudo est saisi par l'utilisateur dans son\n"
+        "# terminal et n'est jamais demandé ni consigné par l'agent.\n"
+        "%s ALL=(root) %s\n" % (rule_user, LAUNCHER_PATH)
+    )
+    SUDOERS_PATH.write_text(content, encoding="utf-8")
+    os.chmod(SUDOERS_PATH, 0o440)
+    os.chown(SUDOERS_PATH, 0, 0)
+    rc = subprocess.run(["visudo", "-c", "-f", str(SUDOERS_PATH)], capture_output=True)
+    if rc.returncode != 0:
+        SUDOERS_PATH.unlink(missing_ok=True)
+        raise RuntimeError("visudo refuse le fragment: %s" % rc.stderr.decode("utf-8", "replace"))
+    return sha256_file(SUDOERS_PATH)
+
+
+def write_install_record(repo: Path, rule_user: str, launcher_sha: str, sudoers_sha: str) -> None:
+    INSTALL_RECORD_DIR.mkdir(parents=True, exist_ok=True)
+    os.chmod(INSTALL_RECORD_DIR, 0o755)
+    os.chown(INSTALL_RECORD_DIR, 0, 0)
+    record = {
+        "magic": INSTALL_RECORD_MAGIC,
+        "version": 1,
+        "suite_version": SUITE_VERSION,
+        "launcher_path": str(LAUNCHER_PATH),
+        "launcher_sha256": launcher_sha,
+        "sudoers_path": str(SUDOERS_PATH),
+        "sudoers_sha256": sudoers_sha,
+        "repo_path": str(repo),
+        "runtime_python": str(RUNTIME_PYTHON),
+        "runtime_venv": str(RUNTIME_VENV),
+        "sudo_rule_user": rule_user,
+        "installed_at": utcnow(),
+        "installed_by_uid": os.geteuid(),
+    }
+    tmp = INSTALL_RECORD_PATH.with_suffix(".json.tmp")
+    with open(tmp, "w", encoding="utf-8") as handle:
+        json.dump(record, handle, indent=2, sort_keys=True)
+        handle.write("\n")
+    os.chmod(tmp, 0o600)
+    os.chown(tmp, 0, 0)
+    os.replace(tmp, INSTALL_RECORD_PATH)
+
+
+def lock_held() -> bool:
+    """Vrai si un run C06 tient le verrou (un install ne s'exécute pas pendant)."""
+    if not LOCK_PATH.exists():
+        return False
+    try:
+        fd = os.open(LOCK_PATH, os.O_RDWR)
+    except OSError:
+        return True  # verrou illisible : prudent
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return False
+    except OSError:
+        return True
+    finally:
+        os.close(fd)
+
+
+def uninstall() -> dict:
+    if lock_held():
+        raise RuntimeError("un run C06 tient le verrou — désinstallation refusée")
+    removed = []
+    for path in (SUDOERS_PATH, LAUNCHER_PATH, INSTALL_RECORD_PATH):
+        if path.exists():
+            path.unlink()
+            removed.append(str(path))
+    if SUDOERS_PATH.exists():
+        raise RuntimeError("fragment sudoers toujours présent")
+    rc = subprocess.run(["visudo", "-c"], capture_output=True)
+    if rc.returncode != 0:
+        raise RuntimeError("visudo refuse la configuration après retrait: %s"
+                           % rc.stderr.decode("utf-8", "replace"))
+    return {
+        "removed": removed,
+        "kept": {"runtime_venv": str(RUNTIME_VENV), "lock_file": str(LOCK_PATH)},
+    }
+
+
+def default_repo() -> Path:
+    """Dépôt déduit de l'emplacement de l'installeur (parents[3])."""
+    return Path(__file__).resolve().parents[3]
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description="Installation root du validateur C06 Linux (Lot 4B).")
+    parser.add_argument("--repo", default=None, help="racine du dépôt (défaut : déduite de l'installeur)")
+    parser.add_argument("--check", action="store_true", help="préconditions seules, rien n'est installé")
+    parser.add_argument("--uninstall", action="store_true", help="retrait du lanceur, du fragment et de l'enregistrement")
+    parser.add_argument("--rebuild-venv", action="store_true", help="reconstruire le venv runtime")
+    args = parser.parse_args(argv)
+
+    if os.geteuid() != 0:
+        print(json.dumps({
+            "error": "installation en root requise",
+            "commande": "sudo python3 -m sxag.harness.c06_linux.installer",
+            "note": "le mot de passe sudo est saisi dans le terminal ; jamais consigné",
+        }, indent=2))
+        return 3
+
+    rule_user = os.environ.get("SUDO_USER") or pwd.getpwuid(os.getuid()).pw_name
+    repo = Path(args.repo) if args.repo else default_repo()
+    if not (repo / REPO_PACKAGE_DIR / "launcher.py").is_file():
+        print(json.dumps({"error": "dépôt invalide: %s" % repo}, indent=2))
+        return 3
+
+    if args.uninstall:
+        try:
+            result = uninstall()
+        except RuntimeError as exc:
+            print(json.dumps({"error": str(exc)}, indent=2))
+            return 3
+        print(json.dumps({"uninstall": "ok", **result}, indent=2, ensure_ascii=False))
+        return 0
+
+    results = preflight_checks(repo)
+    failed = [item for item in results if not item["ok"]]
+    if args.check:
+        print(json.dumps({"check": "ok" if not failed else "échec",
+                          "results": results}, indent=2, ensure_ascii=False))
+        return 0 if not failed else 3
+    if failed:
+        print(json.dumps({"error": "préconditions non satisfaites",
+                          "failed": failed}, indent=2, ensure_ascii=False))
+        return 3
+
+    try:
+        venv_state = build_runtime_venv(args.rebuild_venv)
+        launcher_sha = install_launcher(repo)
+        sudoers_sha = install_sudoers(rule_user)
+        write_install_record(repo, rule_user, launcher_sha, sudoers_sha)
+    except (RuntimeError, subprocess.CalledProcessError) as exc:
+        print(json.dumps({"error": str(exc)}, indent=2))
+        return 3
+
+    print(json.dumps({
+        "install": "ok",
+        "suite_version": SUITE_VERSION,
+        "rule_user": rule_user,
+        "launcher": {"path": str(LAUNCHER_PATH), "sha256": launcher_sha},
+        "sudoers": {"path": str(SUDOERS_PATH), "sha256": sudoers_sha},
+        "record": str(INSTALL_RECORD_PATH),
+        "runtime_python": str(RUNTIME_PYTHON),
+        "runtime_venv": venv_state,
+        "repo": str(repo),
+        "lancement": "sudo %s" % LAUNCHER_PATH,
+    }, indent=2, ensure_ascii=False))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
