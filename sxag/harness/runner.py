@@ -9,7 +9,14 @@ Le runner :
 3. execute les 12 controles puis les 6 refus sur fixtures ;
 4. construit le RunResult, appelle `validate_run_result()` et la validation
    bidirectionnelle des exceptions ;
-5. ecrit les preuves dans `sxag/evidence/lot-4a/<run_id>/`.
+5. ecrit les preuves dans `sxag/evidence/lot-4a/<run_id>/`, ou dans le
+   repertoire donne par `--out`.
+
+Un seul `run_id` est genere par run et propage partout : lancement pytest,
+processus enfant, `c09-proof.json`, journal, RunResult et repertoire de
+preuve. Le champ `evidence_ref` designe le repertoire reellement ecrit, pas
+un chemin suppose. La preuve C09 persistee n'est pas authentifiable par un
+tiers (nonce ephemere) : la limite est declaree dans les `limitations`.
 
 Le C11 d'un RunResult cree AVANT sa revue porte `reviewer_ref = NOT
 VERIFIED` et reste `BLOCKED` : une revue posterieure se verifie hors du
@@ -65,16 +72,45 @@ from .result import (
 
 TUPLE_FIXTURE = "tuples/fixture_tuple_mock_t1.json"
 PROOF_FILE_NAME = "c09-proof.json"
+DEFAULT_EVIDENCE_DIR = "sxag/evidence/lot-4a"
+# R2 : la preuve C09 persistee n'est pas authentifiable par un tiers. Le nonce
+# de son HMAC est ephemere et detruit avec le lancement ; le persister pour
+# lever cette limite serait une faiblesse, pas une correction.
+C09_PROOF_LIMITATION = (
+    "C09 : la preuve persistee c09-proof.json ne peut pas etre authentifiee "
+    "independamment par un tiers, car le nonce de son HMAC est ephemere, "
+    "propre au lancement, et n'est pas conserve."
+)
 LIMITATIONS = (
     "[MOCK] Toutes les preuves sont MOCK/FIXTURE, jamais FUNCTIONAL.",
     "[NOT RUN] Aucune activation, aucun runtime OpenCode reel.",
     "C06 reste BLOCKED jusqu'a la validation Linux reelle (C8 §7.4).",
     "C09 : PASS seulement sur preuve HMAC liee au lancement pytest de ce run "
     "(nonce, pids, HOME, umask, venv, tests cibles observes dans l'enfant).",
+    C09_PROOF_LIMITATION,
     "C11 : aucune revue independante liee a ce RunResult ; reviewer_ref = "
     "NOT VERIFIED. Une revue posterieure se verifie hors du RunResult "
     "(immuabilite), par attestation externe.",
 )
+
+
+def default_evidence_dir(repo: Path, run_id: str) -> Path:
+    """Repertoire de preuve par defaut d'un run, a l'interieur du depot."""
+    return Path(repo) / DEFAULT_EVIDENCE_DIR / run_id
+
+
+def evidence_ref_for(repo: Path, directory: Path) -> str:
+    """Reference de preuve : le repertoire reellement ecrit (R4).
+
+    Relative au depot quand le repertoire en est issu, chemin POSIX absolu
+    sinon. Une reference qui ne designe pas l'emplacement reel n'est pas une
+    preuve resolvable (IC-T6).
+    """
+    resolved = Path(directory).resolve()
+    try:
+        return resolved.relative_to(Path(repo).resolve()).as_posix()
+    except ValueError:
+        return resolved.as_posix()
 
 
 def _fixture_refs() -> list:
@@ -174,6 +210,8 @@ def build_document(
     repo_root: Path | None = None,
     date: str | None = None,
     *,
+    run_id: str | None = None,
+    evidence_dir: Path | None = None,
     pytest_result: dict | None = None,
     venv_active: bool | None = None,
     launch: dict | None = None,
@@ -182,14 +220,27 @@ def build_document(
     evidence_root: Path | None = None,
     command: str | None = None,
 ) -> dict:
-    """Execute le Harness sans ecrire de preuve. Retourne un dict de sortie."""
+    """Execute le Harness sans ecrire de preuve. Retourne un dict de sortie.
+
+    `run_id` : identifiant unique du run, genere une seule fois par l'appelant
+    (`run_and_write`) et propage au lancement pytest, a la preuve C09, au
+    journal, au RunResult et au repertoire de preuve (R1). S'il est absent, il
+    est genere ici.
+    `evidence_dir` : repertoire reellement ecrit ; `evidence_ref` en derive
+    (R4). Par defaut : `sxag/evidence/lot-4a/<run_id>` dans le depot.
+    """
     repo = Path(repo_root) if repo_root is not None else Path(__file__).resolve().parents[2]
     refs = _fixture_refs()
-    run_id = _run_id()
-    evidence_ref = "sxag/evidence/lot-4a/" + run_id
+    run_identifier = run_id if isinstance(run_id, str) and run_id.strip() else _run_id()
+    directory = (
+        Path(evidence_dir)
+        if evidence_dir is not None
+        else default_evidence_dir(repo, run_identifier)
+    )
+    evidence_ref = evidence_ref_for(repo, directory)
     scoped_prefix = evidence_ref
 
-    log_lines = ["run_id=%s" % run_id, "evidence_level=MOCK", "suite_version=4a.1"]
+    log_lines = ["run_id=%s" % run_identifier, "evidence_level=MOCK", "suite_version=4a.1"]
     trace = role_trace if isinstance(role_trace, dict) else {
         "actor_ref": actor_ref,
         "manifest_author_ref": UNVERIFIED,
@@ -209,7 +260,7 @@ def build_document(
     # Identite du RunResult en construction : c'est elle que C11 compare a la
     # trace, jamais un None. Le document complet est re-verifie apres build.
     document_identity = {
-        "run_id": run_id,
+        "run_id": run_identifier,
         "actor_ref": actor_ref,
         "reviewer_ref": UNVERIFIED,
         "tuple": tuple_doc,
@@ -266,7 +317,7 @@ def build_document(
         evidence_ref=evidence_ref,
         limitations=list(LIMITATIONS),
         propagation_state="NONE",
-        run_id=run_id,
+        run_id=run_identifier,
         date=document_identity["date"],
         actor_ref=actor_ref,
         reviewer_ref=verified_reviewer,
@@ -287,7 +338,7 @@ def build_document(
         "fixtures": refs,
         "role_trace": trace,
         "tuple_ref": tuple_ref(doc["tuple"]),
-        "evidence_dir": repo / "sxag/evidence/lot-4a" / run_id,
+        "evidence_dir": directory,
     }
 
 
@@ -312,7 +363,12 @@ def run_and_write(
     os.environ["HOME"] = temporary_home
     try:
         repo = Path(repo_root) if repo_root is not None else Path(__file__).resolve().parents[2]
+        # R1 : un seul identifiant, genere ici et propage au lancement, a la
+        # preuve C09, au journal, au RunResult et au repertoire de preuve.
         run_id = _run_id()
+        directory = (
+            Path(out) if out is not None else default_evidence_dir(repo, run_id)
+        )
         pytest_result = launch_targeted_pytest(repo, run_id, temporary_home)
         launch = {
             "run_id": run_id,
@@ -325,6 +381,8 @@ def run_and_write(
         }
         result = build_document(
             repo_root=repo,
+            run_id=run_id,
+            evidence_dir=directory,
             pytest_result=pytest_result,
             venv_active=sys.prefix != sys.base_prefix,
             launch=launch,
@@ -333,9 +391,7 @@ def run_and_write(
             evidence_root=evidence_root,
             command=command,
         )
-        directory = result["evidence_dir"]
-        if out is not None:
-            directory = Path(out)
+        # R4 : le RunResult et l'ecriture designent le meme repertoire.
         write_evidence(
             directory,
             result["document"],
