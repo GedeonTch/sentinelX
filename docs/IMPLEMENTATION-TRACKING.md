@@ -72,6 +72,39 @@ Nettoyage : `.vscode/settings.json` (préférence personnelle) supprimé du dép
 
 ---
 
+### D3 — Gel du tuple OpenCode Desktop 2.5.1
+
+**Objectif :** Enregistrer les décisions propriétaire et geler le tuple D3 sur OpenCode Desktop 2.5.1, fondé sur les preuves P0 du rapport de revalidation.
+**Branche :** `sxag/migration-2026-12-11`
+**Document :** `agent-exchange/ecc-core-editor-adapters/D3-DESKTOP-FREEZE-2.5.1.md`
+**Statut :** `[x]` GELÉE — décision propriétaire 2026-12-14
+
+- [x] `runtime_id = opencode-desktop-2.5.1` gelé
+  - Proof: ✓ décision propriétaire 2026-12-14 ; dpkg 2.5.1, service.json 2.5.1, crashpad 2.5.1, CLI `--version` → v2.5.1 (`PROVEN`)
+- [x] `adapter_id = opencode-desktop` gelé
+  - Proof: ✓ décision propriétaire 2026-12-14
+- [x] Périmètre D3 retenu : Linux, architecture OpenCode Desktop/Electron, backend Desktop actif, permissions effectivement mesurées sur cette version
+  - Proof: ✓ rapport P0 `.agents/tasks/lot5-p0-tuple-revalidation-2.5.1.md` — V-01, V-02, V-03, V-04 PASS
+- [x] V-05 (`agents{}.source` NOT SUPPORTED) : FAIL circonscrit, conservé tel quel — ne bloque pas D3
+  - Proof: ✓ schéma `Config.AgentEncoded`, `additionalProperties: false` ; `source` absente ; rapport P0 §V-05
+- [x] Points reportés en Lot 5 P1 documentés explicitement
+  - Proof: ✓ `D3-DESKTOP-FREEZE-2.5.1.md` §4 : `instructions[]`, alternative à `source`, troncature `python-sentinelx.md`
+- [x] `activation_authorization_ref` : `null` — aucune activation du pilote ou en production
+  - Proof: ✓ décision propriétaire 2026-12-14
+
+**Tuple D3 gelé :**
+- OS : Linux Mint 22.1 (Xia), Ubuntu 24.04 noble, kernel 7.0.0-43-generic, x86_64
+- Runtime : OpenCode Desktop 2.5.1
+- Interface : Electron 44.9.1, x86_64 ; backend service 2.5.1 sur 127.0.0.1:49374
+- Permissions : agent `build` 7 règles (identiques à 2.4.5) ; surcharge session browser OBSERVED ; 0 approbation durable PROVEN
+
+**Points reportés en Lot 5 P1 :**
+- Mécanisme de chargement des composants Core via `instructions[]` et `.opencode/agents/`
+- Alternative à `agents{}.source` (tester `system: string` ou fichiers proxy)
+- Portée et éventuelle troncature de `instructions[]` pour `python-sentinelx.md`
+
+---
+
 ### SM-MVP-01 — Shared Memory MVP (memoire partagee entre agents)
 
 **Objectif :** Fournir un mecanisme de handoff structure, immutable et verifiable entre agents, sans daemon ni dependance externe.
