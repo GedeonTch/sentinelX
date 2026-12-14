@@ -699,16 +699,43 @@ Ces technologies permettraient une détection quasi-temps-réel en complément d
 
 ---
 
-## SXAG — Lot 4B — C06 Linux (validation réelle)
+## SXAG — Lot 4A + Lot 4B C06 — intégration dans la migration
 
-> Entrée spécifique à la branche `sxag/lot-4b-c06-linux`. Elle ne modifie aucun statut V1 et ne clôt pas le Lot 4B complet.
+> Entrée d'intégration dans `sxag/migration-2026-12-11`. Elle ne modifie aucun statut V1 et ne clôt pas le Lot 4B complet.
+
+**Intégration Git :** merge `a966d8f8d01b55a84fc3da1f25a6606d2a75bdec` (2026-12-14), parents `d9609da8682068e7ca146134fe1b822b97954c0a` et `19a479df986b5fccb673f0cb97d779f6e2fe94bc` ; poussé sur `sxag/migration-2026-12-11`. Aucun rebase, aucun force-push, aucune modification de `main`.
+
+| Élément | Statut | Référence |
+|---|---|---|
+| Lot 4A | `ACCEPTED — INTEGRATED` | branche `sxag/lot-4a-traceability-fixes` (HEAD `63dbb13`) ; preuve `sxag/evidence/lot-4a/4ee168c9-4c6c-496d-90e8-f287088b883b/` |
+| C06 Linux | `CLOSED — TECHNICAL VALIDATION COMPLETED — INTEGRATED` | branche `sxag/lot-4b-c06-linux` ; commits `920d2db` (technique) et `19a479d` (clôture documentaire) |
+| Commit d'intégration | `a966d8f` | merge unique Lot 4A + C06 dans `sxag/migration-2026-12-11` |
+| Branche cible | `sxag/migration-2026-12-11` | branche d'intégration de Lot 4A + C06 ; commit d'intégration `a966d8f` |
+| Lot 4B complet | `OPEN — NON VALIDÉ` | l'intégration Git de C06 ne vaut pas conformité C01–C12/R01–R06 |
+
+L'acceptation propriétaire du Lot 4A, la clôture technique de C06 et leur intégration Git sont trois constats distincts. Aucun ne vaut validation fonctionnelle du Lot 4B complet.
+
+**Tests exécutés sur le commit d'intégration `a966d8f` :** Harness Lot 4A `77 passed` ; C06 `178 passed, 1 skipped` ; Shared Memory SM-MVP-03 R1 `209 passed` ; `verify-bundle` C06 `ok` (14 fichiers, 0 erreur). Le verdict brut C06 reste `FAIL` code 1 attendu (scénario C volontaire).
+
+### Lot 4A — traçabilité
+
+**Objectif :** consolider les preuves Lot 4A et la traçabilité des runs MOCK.
+**Branche :** `sxag/lot-4a-traceability-fixes` | **HEAD :** `63dbb13` | **Statut :** `[x]` `ACCEPTED — INTEGRATED`
+**Preuve :** `sxag/evidence/lot-4a/4ee168c9-4c6c-496d-90e8-f287088b883b/`
+**Tests :** Harness Lot 4A `77 passed` sur le commit d'intégration.
+
+- [x] Lot 4A accepté par le propriétaire
+- [x] Intégré dans `sxag/migration-2026-12-11` par le merge `a966d8f`
+- [x] Preuves Lot 4A conservées et suivies par Git
+
+### C06 Linux — validation réelle
 
 **Objectif :** valider réellement le mécanisme d'isolation, d'exécution contrôlée, de nettoyage et de production des preuves C06 Linux.
 **Branche :** `sxag/lot-4b-c06-linux` | **Commit technique final :** `920d2db` | **Run de référence :** `e1b85a1f-431e-4253-8dd3-3b56ce37c487`
-**Date de clôture :** 2026-12-14 | **Statut :** `[x]` `CLOSED — TECHNICAL VALIDATION COMPLETED`
+**Date de clôture :** 2026-12-14 | **Statut :** `[x]` `CLOSED — TECHNICAL VALIDATION COMPLETED — INTEGRATED`
 **Rapport :** `agent-exchange/ecc-core-editor-adapters/C06-LINUX-VALIDATION-CLOSURE-2026-12-14.md`
 **Preuves :** `sxag/evidence/lot-4b/e1b85a1f-431e-4253-8dd3-3b56ce37c487/` (bundle scellé) ; journal `sxag/evidence/lot-4b/release-e1b85a1f-431e-4253-8dd3-3b56ce37c487.json` (copie durable, SHA-256 `6e32b2a2603170ef867366c47f65426c680acf1aea6a487ee6b18026609991db`).
-**Git :** branche divergente de `sxag/migration-2026-12-11` (11 commits côté migration, 13 côté C06 depuis le merge-base `334ca82`) ; aucune fusion, aucun rebase, aucune modification de `main`.
+**Git :** intégré dans `sxag/migration-2026-12-11` par le merge `a966d8f` (parents `d9609da` + `19a479d`) ; branche source et rapport de clôture préservés ; aucun rebase, aucune modification de `main`.
 
 - [x] Isolation I01–I10 : PASS (10/10)
   - Proof: ✓ `c06-linux-proof.json` : I01…I10 tous PASS ; scope systemd réel, driver `exit 0`, barrière franchie sur preuves positives, compte/groupe/HOME supprimés.
@@ -723,7 +750,7 @@ Ces technologies permettraient une détection quasi-temps-réel en complément d
 
 **Clarification documentaire :** les mentions « C06 jamais exécutée / NOT VERIFIED » du contrat C8 (§13.2) et des rapports Lot 4A (revue Copilot, D3-D4, implémentation Freebuff) sont antérieures au run de référence. Elles ne sont pas réécrites ; cette entrée enregistre la validation réelle C06 Linux. Le statut de conformité du Lot 4B complet reste inchangé.
 
-**Hors périmètre :** acceptation de l'adapter ECC complet ; validation C01–C12/R01–R06 ; OpenCode Desktop ; activation d'adapter ; Lot 6 ; fusion automatique dans `sxag/migration-2026-12-11`.
+**Hors périmètre :** acceptation de l'adapter ECC complet ; validation C01–C12/R01–R06 ; OpenCode Desktop ; activation d'adapter ; Lot 6. L'intégration Git de C06 est réalisée par le merge `a966d8f` ; le Lot 4B complet reste ouvert.
 
 ---
 
