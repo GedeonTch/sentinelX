@@ -281,6 +281,28 @@ class TestParseHost:
         findings = _parse_host("192.168.1.10", PING_XML_ONE_HOST, None, "session-test")
         assert findings[0].confidence == Confidence.CONFIRMED
 
+    def test_os_confidence_is_exposed_without_overwriting_host_confidence(self):
+        """D-4/OS-1: host presence stays CONFIRMED; OS certainty is separate."""
+        findings = _parse_host(
+            "192.168.1.10", PING_XML_ONE_HOST, OS_XML_HIGH_ACCURACY, "session-test"
+        )
+        assert findings[0].confidence == Confidence.CONFIRMED
+        assert "[os-confidence]" in findings[0].evidence.raw
+        assert "probable" in findings[0].evidence.raw
+
+    def test_low_accuracy_os_confidence_is_reported_as_possible(self):
+        findings = _parse_host(
+            "192.168.1.10", PING_XML_ONE_HOST, OS_XML_LOW_ACCURACY, "session-test"
+        )
+        assert findings[0].confidence == Confidence.CONFIRMED
+        assert "possible" in findings[0].evidence.raw
+
+    def test_no_os_match_does_not_claim_an_os_confidence(self):
+        findings = _parse_host(
+            "192.168.1.10", PING_XML_ONE_HOST, OS_XML_NO_MATCH, "session-test"
+        )
+        assert "[os-confidence]" not in findings[0].evidence.raw
+
     def test_finding_evidence_raw_not_empty(self):
         findings = _parse_host("192.168.1.10", PING_XML_ONE_HOST, None, "session-test")
         assert findings[0].evidence.raw != ""

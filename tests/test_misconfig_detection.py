@@ -49,10 +49,11 @@ def make_port_finding(
     service_version: str = "",
     target_ip: str = "192.168.1.10",
     session_id: str = "session-test",
+    module: str = "tcp_scan",
 ) -> Finding:
     return Finding(
         session_id=session_id,
-        module="tcp_scan",
+        module=module,
         target_ip=target_ip,
         target_port=port,
         target_service=service,
@@ -60,12 +61,24 @@ def make_port_finding(
         category=Category.SERVICE,
         severity=Severity.INFO,
         confidence=Confidence.CONFIRMED,
-        evidence=Evidence(raw=f"PORT {port}/tcp open", command=f"nmap {target_ip}"),
+        evidence=Evidence(raw=f"PORT {port} open", command=f"nmap {target_ip}"),
     )
 
 
+def make_udp_finding(port: int, service: str = "unknown", **kwargs) -> Finding:
+    """Build a UDP scan Finding; SNMP rules must never accept a TCP Finding."""
+    return make_port_finding(port, service, module="udp_scan", **kwargs)
+
+
 def by_port_from(findings: list) -> dict:
-    return {f.target_port: f for f in findings if f.target_port is not None}
+    """Build the (IP, protocol, port) rule index used by the detector."""
+    index = {}
+    for finding in findings:
+        if finding.target_port is None:
+            continue
+        protocol = "udp" if finding.module == "udp_scan" else "tcp"
+        index[(finding.target_ip, protocol, finding.target_port)] = finding
+    return index
 
 
 HOST = "192.168.1.10"
@@ -135,9 +148,8 @@ class TestFtpPlain:
 
 class TestHttpNoHttps:
     def test_fires_when_80_open_and_443_absent(self):
-        ports = {80}
         bp = by_port_from([make_port_finding(80, "http", "nginx 1.18.0")])
-        result = _check_http_no_https(ports, bp, HOST, SESSION)
+        result = _check_http_no_https(set(bp), bp, HOST, SESSION)
         assert result is not None
         assert result.target_port == 80
         assert result.severity == Severity.MEDIUM
@@ -145,22 +157,23 @@ class TestHttpNoHttps:
 
     def test_does_not_fire_when_443_also_open(self):
         """If HTTPS is present alongside HTTP, rule must NOT fire."""
-        ports = {80, 443}
         bp = by_port_from([
             make_port_finding(80, "http"),
             make_port_finding(443, "https"),
         ])
-        assert _check_http_no_https(ports, bp, HOST, SESSION) is None
+        assert _check_http_no_https(set(bp), bp, HOST, SESSION) is None
 
     def test_does_not_fire_when_80_absent(self):
-        ports = {443}
         bp = by_port_from([make_port_finding(443, "https")])
-        assert _check_http_no_https(ports, bp, HOST, SESSION) is None
+        assert _check_http_no_https(set(bp), bp, HOST, SESSION) is None
+
+    def test_does_not_fire_on_tcp_443_alone_for_another_host(self):
+        bp = by_port_from([make_port_finding(443, "https", target_ip="192.168.1.99")])
+        assert _check_http_no_https(set(bp), bp, HOST, SESSION) is None
 
     def test_evidence_mentions_tls(self):
-        ports = {80}
         bp = by_port_from([make_port_finding(80, "http")])
-        result = _check_http_no_https(ports, bp, HOST, SESSION)
+        result = _check_http_no_https(set(bp), bp, HOST, SESSION)
         assert "tls" in result.evidence.raw.lower() or "https" in result.evidence.raw.lower()
 
 
@@ -169,8 +182,8 @@ class TestHttpNoHttps:
 # ---------------------------------------------------------------------------
 
 class TestSnmpExposed:
-    def test_fires_when_port_161_open(self):
-        bp = by_port_from([make_port_finding(161, "snmp")])
+    def test_fires_when_udp_port_161_open(self):
+        bp = by_port_from([make_udp_finding(161, "snmp")])
         result = _check_snmp_exposed(bp, HOST, SESSION)
         assert result is not None
         assert result.target_port == 161
@@ -178,12 +191,21 @@ class TestSnmpExposed:
         assert result.confidence == Confidence.CONFIRMED
         assert RULE_SNMP_EXPOSED in result.module
 
+    def test_does_not_fire_on_tcp_161(self):
+        """CRITICAL: TCP/161 is a different service, never SNMP exposure."""
+        bp = by_port_from([make_port_finding(161, "unknown")])
+        assert _check_snmp_exposed(bp, HOST, SESSION) is None
+
     def test_does_not_fire_when_port_161_absent(self):
         bp = by_port_from([make_port_finding(22, "ssh")])
         assert _check_snmp_exposed(bp, HOST, SESSION) is None
 
+    def test_does_not_fire_on_another_host(self):
+        bp = by_port_from([make_udp_finding(161, "snmp", target_ip="192.168.1.99")])
+        assert _check_snmp_exposed(bp, HOST, SESSION) is None
+
     def test_evidence_mentions_community_string(self):
-        bp = by_port_from([make_port_finding(161, "snmp")])
+        bp = by_port_from([make_udp_finding(161, "snmp")])
         result = _check_snmp_exposed(bp, HOST, SESSION)
         assert "community" in result.evidence.raw.lower()
 

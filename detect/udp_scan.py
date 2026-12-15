@@ -15,9 +15,11 @@ Only "open" ports produce Findings. "open|filtered" are excluded —
 they cannot be confirmed without a service-specific probe.
 
 nmap command used:
-    nmap -sU --version-intensity 5 -oX - -p <ports> <target>
+    nmap -sU -oX - -p <ports> <target>
 
     -sU : UDP scan (requires root on Linux)
+    No version detection is performed in V1: -sV on UDP is an opt-in that
+    requires the D07 laboratory measurement (SCAN-01 D-5).
 
 Confidence rules:
     CONFIRMED — port responded (rare for UDP)
@@ -48,16 +50,21 @@ from core.finding import (
     Exposure,
 )
 from core.logger import display
+from core.target_validation import validate_target
 from rich.progress import Progress, SpinnerColumn, TextColumn
 
 
 # Top UDP ports — scanning all 65535 UDP ports takes hours
 DEFAULT_UDP_PORTS = "53,67,68,69,123,137,138,139,161,162,500,514,520,1194,1900,4500,5353"
 
+# SCAN-01 D-5: no --version-intensity without -sV. The flag is inert unless a
+# version scan is requested, so advertising it in a UDP profile would claim a
+# service-detection behaviour the scan never performs. UDP -sV stays an
+# explicit opt-in to be decided after the D07 laboratory measurement.
 PROFILE_FLAGS = {
-    "normal":     ["-sU", "--version-intensity", "5", "-T3"],
-    "stealth":    ["-sU", "--version-intensity", "3", "-T2"],
-    "aggressive": ["-sU", "--version-intensity", "7", "-T4"],
+    "normal":     ["-sU", "-T3"],
+    "stealth":    ["-sU", "-T2"],
+    "aggressive": ["-sU", "-T4"],
 }
 
 
@@ -71,6 +78,27 @@ class UdpScanFailed(Exception):
 
 class UdpScanCancelled(Exception):
     """Raised when the user cancels a UDP scan."""
+
+
+# R2.2 §C.8 / INV-4: until the SCAN-01 UDP completeness gate is defined and
+# validated, a UDP run is never claimed complete. This is the exact user-facing
+# message for every successful UDP run, with or without open ports.
+UDP_COMPLETENESS_UNAVAILABLE_MESSAGE = (
+    "UDP scan finished — SCAN-01 gate unavailable; coverage not certified."
+)
+
+
+def _parse_portid(port_elem: ET.Element) -> Optional[int]:
+    """Return a valid 1-65535 portid, or None for a malformed/missing value."""
+    raw = port_elem.get("portid")
+    if raw is None or not raw.isascii() or not raw.isdigit():
+        return None
+    if len(raw) > 5:
+        return None
+    value = int(raw)
+    if not 1 <= value <= 65535:
+        return None
+    return value
 
 
 # ---------------------------------------------------------------------------
@@ -104,7 +132,10 @@ def udp_scan(
     Raises:
         UdpScanFailed: If Nmap fails or returns invalid XML.
         UdpScanCancelled: If the user cancels this host scan.
+        TargetValidationError: If the target is not an admitted target form.
     """
+    target = validate_target(target)
+
     if profile not in PROFILE_FLAGS:
         display(f"[red]Unknown profile '{profile}'. Using 'normal'.[/red]")
         profile = "normal"
@@ -141,10 +172,9 @@ def udp_scan(
 
     findings = _parse_udp_xml(xml_output, target, session_id)
 
-    if findings:
-        display(f"[green]UDP scan complete — {len(findings)} open port(s) found.[/green]")
-    else:
-        display(f"[yellow]UDP scan complete — no confirmed open UDP ports on {target}.[/yellow]")
+    # Never claim completeness: the UDP gate is not defined yet (R2.2 §C.8).
+    # An empty result is "no proven open port", never "proven no open port".
+    display(f"[yellow]{UDP_COMPLETENESS_UNAVAILABLE_MESSAGE}[/yellow]")
 
     return findings
 
@@ -214,9 +244,11 @@ def _parse_udp_xml(
     """
     try:
         root = ET.fromstring(xml_output)
-    except ET.ParseError:
+    except ET.ParseError as exc:
         display("[red]Failed to parse nmap UDP XML output.[/red]")
-        return []
+        # SILENT EMPTY RESULT IS FORBIDDEN: unparseable XML proves nothing and
+        # must never be returned as "no open UDP port".
+        raise UdpScanFailed(f"Invalid nmap UDP XML output for {target}") from exc
 
     findings = []
 
@@ -241,7 +273,14 @@ def _parse_udp_xml(
             if state != "open":
                 continue
 
-            port_num = int(port_elem.get("portid", 0))
+            port_num = _parse_portid(port_elem)
+            if port_num is None:
+                # Never coerce an unreadable portid to 0 or skip it silently:
+                # the XML is not trustworthy for this host.
+                raise UdpScanFailed(
+                    f"Invalid UDP portid in nmap XML for {target}: "
+                    f"{port_elem.get('portid')!r}"
+                )
             service_elem = port_elem.find("service")
             service_name, service_version, confidence = _extract_udp_service(service_elem)
 

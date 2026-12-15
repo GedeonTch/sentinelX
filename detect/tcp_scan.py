@@ -49,6 +49,7 @@ from core.finding import (
 )
 from core.logger import display
 from core.process_control import run_process
+from core.target_validation import validate_target
 from rich.progress import Progress, SpinnerColumn, TextColumn
 
 
@@ -319,7 +320,10 @@ def tcp_scan(
         TcpScanFailed: If Nmap fails, the host is DOWN or not reported, or the
                        XML does not prove a completed scan of an up host.
         TcpScanCancelled: If the user cancels this host scan.
+        TargetValidationError: If the target is not an admitted target form.
     """
+    target = validate_target(target)
+
     if profile not in PROFILE_FLAGS:
         display(f"[red]Unknown profile '{profile}'. Using 'normal'.[/red]")
         profile = "normal"
@@ -547,6 +551,26 @@ def _recorded_port_states(ports: ET.Element) -> Optional[int]:
     return total
 
 
+def _parse_portid(port_elem: ET.Element) -> Optional[int]:
+    """Return a valid 1-65535 portid, or None for a malformed/missing value.
+
+    A malformed portid is never coerced to 0: doing so would fabricate a port
+    number and could hide or duplicate a real state. Callers either reject the
+    whole run (tcp_scan) or ignore the host (standalone parser).
+    """
+    raw = port_elem.get("portid")
+    if raw is None or not raw.isascii() or not raw.isdigit():
+        return None
+    # Length check before int(): a very long digit string is necessarily out
+    # of range and could hit the interpreter's integer-conversion limit.
+    if len(raw) > 5:
+        return None
+    value = int(raw)
+    if not 1 <= value <= _MAX_PORT_NUMBER:
+        return None
+    return value
+
+
 def _check_tcp_xml(xml_output: str, target: str) -> None:
     """Refuse nmap XML that does not prove a completed scan of an up host.
 
@@ -554,7 +578,8 @@ def _check_tcp_xml(xml_output: str, target: str) -> None:
       - a well-formed nmaprun document,
       - a finished run (runstats/finished, with exit="success" when present),
       - a host whose status is "up" and that nmap did not flag as timedout,
-      - a port table for that host,
+      - a port table for that host whose TCP portid values are real ports
+        (1-65535, decimal ASCII) and are recorded at most once,
       - a planned port count (TCP scaninfo numservices): an integer from 1 to
         MAX_TCP_PORT_COUNT on which every TCP scaninfo agrees,
       - exactly that many port states recorded: explicit <port> entries plus the
@@ -600,19 +625,25 @@ def _check_tcp_xml(xml_output: str, target: str) -> None:
     if ports is None:
         raise TcpScanFailed(f"nmap XML for {target} has no port table")
 
-    # Each TCP port is recorded once. A repeated <port> would be counted twice
-    # by the planned-count check and then reported as two open ports for one
-    # port number: the table is not trusted, so the scan is not a success.
+    # Each TCP port is recorded once and its portid must be a real port number.
+    # A repeated or malformed <port> would make the planned-count check and the
+    # reported states disagree: the table is not trusted, so the scan is not a
+    # success. A missing/garbage portid is never coerced to port 0.
     seen_tcp_ports = set()
     for port_elem in ports.findall("port"):
         if port_elem.get("protocol") != "tcp":
             continue
-        port_id = port_elem.get("portid")
-        if port_id in seen_tcp_ports:
+        port_value = _parse_portid(port_elem)
+        if port_value is None:
             raise TcpScanFailed(
-                f"nmap XML for {target} records TCP port {port_id} more than once"
+                f"nmap XML for {target} has an invalid TCP portid: "
+                f"{port_elem.get('portid')!r}"
             )
-        seen_tcp_ports.add(port_id)
+        if port_value in seen_tcp_ports:
+            raise TcpScanFailed(
+                f"nmap XML for {target} records TCP port {port_value} more than once"
+            )
+        seen_tcp_ports.add(port_value)
 
     planned = _planned_port_count(root, target)
     recorded = _recorded_port_states(ports)
@@ -679,12 +710,23 @@ def _parse_tcp_xml_with_states(
         if ports_elem is None:
             continue
 
-        for port_elem in ports_elem.findall("port"):
-            if port_elem.get("protocol") != "tcp":
-                continue
+        tcp_ports = [
+            port_elem for port_elem in ports_elem.findall("port")
+            if port_elem.get("protocol") == "tcp"
+        ]
+        if any(_parse_portid(port_elem) is None for port_elem in tcp_ports):
+            # The host table contains a port number that cannot be interpreted.
+            # Ignore the whole host rather than invent port 0 or keep a partial
+            # state map; tcp_scan() already rejects this run in _check_tcp_xml.
+            display(
+                f"[red]nmap XML for {host_ip} has an invalid TCP portid; "
+                "host ignored.[/red]"
+            )
+            continue
 
+        for port_elem in tcp_ports:
             state_elem = port_elem.find("state")
-            port_num = int(port_elem.get("portid", 0))
+            port_num = _parse_portid(port_elem)
             state = state_elem.get("state", "unknown") if state_elem is not None else "unknown"
             states[port_num] = state
             if state != "open":
