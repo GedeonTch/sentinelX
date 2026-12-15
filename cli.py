@@ -43,6 +43,7 @@ from core.dependencies import (
 )
 from core.finding import Finding, Severity, format_finding_id
 from core.logger import display
+from core.target_validation import TargetValidationError, validate_target
 from core.user_paths import (
     CredentialHomeError,
     CredentialPrivilegeError,
@@ -123,6 +124,23 @@ class PipelineResult:
             1 for s in self.steps
             if s.status in ("partial", "failed")
         )
+
+    def exit_code(self, strict: bool = False) -> int:
+        """Return the process exit code for this pipeline result.
+
+        Default behaviour is unchanged for automation compatibility: only a
+        failure exits non-zero. --strict-exit opts into distinct codes:
+        2 for an empty discovery, 3 for a partial pipeline (SCAN-01 D-9).
+        """
+        if self.overall_status == "FAILED":
+            return 1
+        if not strict:
+            return 0
+        if any(s.name == "discover" and s.status == "empty" for s in self.steps):
+            return 2
+        if self.overall_status == "PARTIAL":
+            return 3
+        return 0
 
 
 # ---------------------------------------------------------------------------
@@ -874,11 +892,20 @@ def scan(
     profile: str           = typer.Option("normal", "--profile", "-p", help="Profil : normal (défaut), stealth ou aggressive."),
     session: Optional[str] = typer.Option(None, "--session", "-s", help="SESSION_ID du scan ; généré automatiquement si omis, affiché dans le bilan."),
     yes:     bool          = typer.Option(False, "--yes", "-y", help="Confirmer automatiquement les demandes du scan (sinon mode interactif)."),
+    strict_exit: bool      = typer.Option(False, "--strict-exit", help="Codes de sortie stricts : découverte vide = 2, pipeline partiel = 3 (défaut : 0)."),
 ) -> None:
     """Scanner une cible autorisée, donnée avec --target (pas en argument positionnel)."""
     if profile not in _VALID_PROFILES:
         display(f"[red]Invalid profile:[/red] '{profile}'. Choose from: {', '.join(_VALID_PROFILES)}")
         raise typer.Exit(code=1)
+
+    # D-12: validate the target grammar before any argv can be built. A target
+    # beginning with "-" is nmap option injection, never a host specification.
+    try:
+        target = validate_target(target)
+    except TargetValidationError as exc:
+        display(f"[red]Invalid target:[/red] {escape(str(exc))}")
+        raise typer.Exit(code=1) from None
 
     # Refuse a persistent operation before consent, discovery or any network
     # traffic when the effective UID is root (TOOL-01 L0 policy).
@@ -939,8 +966,9 @@ def scan(
         raise
     _render_scan_summary(result, findings)
 
-    if result.overall_status == "FAILED":
-        raise typer.Exit(code=1)
+    exit_code = result.exit_code(strict_exit)
+    if exit_code:
+        raise typer.Exit(code=exit_code)
 
 
 def _host_sort_key(value: str):
@@ -975,6 +1003,9 @@ def _run_pipeline(
     result: PipelineResult,
 ) -> List[Finding]:
     """Execute the full scan pipeline and return produced findings."""
+    # Defence in depth: direct callers must not bypass the CLI boundary check.
+    target = validate_target(target)
+
     from core.database import (
         SCAN_OUTCOME_CANCELLED, SCAN_OUTCOME_COMPLETED, SCAN_OUTCOME_FAILED,
         close_session, init_db, save_findings, save_scan_outcome, save_session,
