@@ -787,6 +787,37 @@ L'acceptation propriétaire du Lot 4A, la clôture technique de C06 et leur int�
 
 ---
 
+### Lot 5 — Adapter OpenCode et preuve FUNCTIONAL minimale
+
+**Objectif :** livrer le premier Renderer (manifeste, mapping des 15 composants, rendu, identifiant de release déterministe, enregistrement Registry `PENDING`, rollback testé) et un chemin Harness `FUNCTIONAL` honnête, sans activation et sans clôture du Lot 4B.
+**Branche :** `sxag/lot-5-opencode-adapter`
+**Statut :** `[-]` livré technique, preuve `FUNCTIONAL` `PARTIAL`, non activé, en attente de revue indépendante et de décision propriétaire
+
+- [x] Adapter déclaratif sous `sxag/adapters/opencode/` : `manifest.json`, mapping des 15 composants, README, procédure de rollback, artefacts dérivés
+  - Proof: ✓ `python3 -m sxag.tools.opencode_adapter validate` → `status: OK`, `lifecycle: PENDING`, `activation_authorization_ref: null` ; release `adapter:opencode-2.4.5:0.1.0:c5f29d640032e963dcdcf326701e81ed8b90bfa339eeacd98fcc3fb869639387` ; aucune capacité `FULL`.
+- [x] Digest de release non circulaire et rendu déterministe
+  - Proof: ✓ `release-id` et `render --check` (`{"current": true}`) ; le digest couvre le manifeste canonique sans `adapter_release_id` et les artefacts statiques ; les rendus sont vérifiés par `render --check`.
+- [x] Gate fail-closed, installation sandbox et rollback réel
+  - Proof: ✓ `PENDING` → `TEST_ONLY` ; `STALE` → `STALE` ; Core absent → `BLOCKED` ; activation forgée → `BLOCKED` ; installation refusée sans `--sandbox` et sur `STALE` ; rollback restaure les octets d'origine et supprime état/sauvegarde.
+- [x] Tests hermétiques Lot 5
+  - Proof: ✓ `python3 -m pytest -q tests/test_sxag_lot5_adapter.py` → `27 passed`.
+- [x] Chemin Harness `FUNCTIONAL` sur le moteur/CLI OpenCode 2.4.5 réel
+  - Proof: ✓ run `813715e8-1759-4a8d-bab0-de8a4f6052d5` : `evidence_level=FUNCTIONAL`, `suite_version=5.0-functional`, `overall=PARTIAL`, `return_code=0` ; C01/C02/C09/C10/C12 `PASS`, C03–C08/C11 `BLOCKED`, R01/R02/R03/R05/R06 `PASS`, R04 `BLOCKED` ; 12 instructions et 4 agents résolus, single document, aucun second vecteur ; C09 `113 passed, 5 skipped` lié au run ; preuves dans `sxag/evidence/lot-5/functional/`.
+- [x] Régression ciblée Harness/Registry/C09
+  - Proof: ✓ `pytest -q tests/test_sxag_harness_controls.py tests/test_sxag_harness_c09.py tests/test_sxag_harness_refusals.py tests/test_sxag_harness_runresult.py tests/test_sxag_registry_catalog.py tests/test_sxag_registry_governance.py` → `118 passed`.
+- [x] Réconciliation 2.5.1 documentée
+  - Proof: ✓ `sxag/evidence/lot-5/reconciliation-2.5.1.md` : state installé 2.5.1, invalidation du shell Desktop 2.4.5, portée exacte de la preuve CLI 2.4.5, conflit d'identifiants D3 descriptifié sans modification des décisions propriétaire.
+- [ ] Revue indépendante du Lot 5 et acceptation propriétaire
+  - Proof: à produire ; `reviewer_ref = NOT VERIFIED`, `C11 = BLOCKED`, `manifest_author` non attribuable (agent unique).
+- [ ] Alignement éventuel des identifiants de release sur D3 (`opencode-desktop-2.5.1` / `opencode-desktop`) et preuve Desktop 2.5.1
+  - Proof: conflit documenté dans `sxag/evidence/lot-5/reconciliation-2.5.1.md` ; nécessite décision propriétaire et nouvelle preuve fonctionnelle, non réalisé ici.
+- [ ] Lot 4B complet
+  - Proof: reste `OPEN — NON VALIDÉ` ; C03–C08, C11 et R04 restent `BLOCKED` ; C06 `BLOCKED` dans ce checkout ; le verdict brut `FAIL` code 1 du scénario C demeure le résultat attendu et jamais converti en `PASS`.
+
+**Limites du run :** preuve au niveau moteur/CLI `--standalone` 2.4.5 (SHA-256 `2447043d…`), shell Desktop 2.4.5 indisponible et Desktop 2.5.1 `NOT VERIFIED` ; compétences chargées en texte (`skills.native = UNSUPPORTED`) ; enforcement des permissions non exécuté ; aucune activation ; aucune capacité `FULL`.
+
+---
+
 ## Différé / hors périmètre
 
 | Item | Raison |

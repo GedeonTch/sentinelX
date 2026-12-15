@@ -322,6 +322,8 @@ def build_run_result(
     test_authorization_ref: str = "test-auth-lot-4a-mock",
     activation_authorization_ref: object = None,
     operational: bool = False,
+    evidence_level: str = "MOCK",
+    suite_version: str = SUITE_VERSION,
 ) -> dict:
     if operational and na_exceptions and evidence_root.resolve() == FIXTURES_ROOT.resolve():
         raise BlockedError(
@@ -330,13 +332,13 @@ def build_run_result(
         )
     doc = {
         "run_id": run_id,
-        "suite_version": SUITE_VERSION,
+        "suite_version": suite_version,
         "tuple": tuple_doc,
         "capacity": capacity,
         "test_authorization_ref": test_authorization_ref,
         "activation_authorization_ref": activation_authorization_ref,
         "date": date,
-        "evidence_level": "MOCK",
+        "evidence_level": evidence_level,
         "controls": control_rows,
         "refusals": refusal_rows,
         "na_exceptions": list(na_exceptions or []),

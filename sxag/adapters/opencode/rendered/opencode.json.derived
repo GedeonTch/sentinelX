@@ -1,0 +1,167 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "_sxag": {
+    "activation_authorization_ref": null,
+    "adapter_release_id": "adapter:opencode-2.4.5:0.1.0:c5f29d640032e963dcdcf326701e81ed8b90bfa339eeacd98fcc3fb869639387",
+    "core_release_id": "core:0.1.0:155b30c1ea70454bdfbee046308119f021b30e365f808d2896bec60fd2696d26",
+    "generated_by": "sxag/tools/opencode_adapter.py",
+    "non_normative": true,
+    "warning": "Derived artifact. Never grant authority over sxag/core/."
+  },
+  "agents": {
+    "build-error-resolver": {
+      "description": "SentinelX Core sx-agent-build-error-resolver (invocation explicite uniquement)",
+      "mode": "subagent",
+      "permissions": [
+        {
+          "action": "skill",
+          "effect": "deny",
+          "resource": "*"
+        },
+        {
+          "action": "subagent",
+          "effect": "deny",
+          "resource": "*"
+        }
+      ],
+      "system": "{file:sxag/core/agents/build-error-resolver.md}"
+    },
+    "code-reviewer": {
+      "description": "SentinelX Core sx-agent-code-reviewer (invocation explicite uniquement)",
+      "mode": "subagent",
+      "permissions": [
+        {
+          "action": "skill",
+          "effect": "deny",
+          "resource": "*"
+        },
+        {
+          "action": "subagent",
+          "effect": "deny",
+          "resource": "*"
+        }
+      ],
+      "system": "{file:sxag/core/agents/code-reviewer.md}"
+    },
+    "python-reviewer": {
+      "description": "SentinelX Core sx-agent-python-reviewer (invocation explicite uniquement)",
+      "mode": "subagent",
+      "permissions": [
+        {
+          "action": "skill",
+          "effect": "deny",
+          "resource": "*"
+        },
+        {
+          "action": "subagent",
+          "effect": "deny",
+          "resource": "*"
+        }
+      ],
+      "system": "{file:sxag/core/agents/python-reviewer.md}"
+    },
+    "security-reviewer": {
+      "description": "SentinelX Core sx-agent-security-reviewer (invocation explicite uniquement)",
+      "mode": "subagent",
+      "permissions": [
+        {
+          "action": "skill",
+          "effect": "deny",
+          "resource": "*"
+        },
+        {
+          "action": "subagent",
+          "effect": "deny",
+          "resource": "*"
+        }
+      ],
+      "system": "{file:sxag/core/agents/security-reviewer.md}"
+    }
+  },
+  "instructions": [
+    "{file:sxag/adapters/opencode/rendered/RELEASE.md}",
+    "{file:sxag/core/SENTINELX-COMPLIANCE.md}",
+    "{file:sxag/core/LICENSE}",
+    "{file:sxag/core/NOTICE.md}",
+    "{file:sxag/core/README.md}",
+    "{file:sxag/core/rules/python-sentinelx.md}",
+    "{file:sxag/core/skills/security-review/SKILL.md}",
+    "{file:sxag/core/skills/tdd-workflow/SKILL.md}",
+    "{file:sxag/core/skills/verification-loop/SKILL.md}",
+    "{file:sxag/core/templates/LOT-PLAN-TEMPLATE.md}",
+    "{file:sxag/core/templates/REVIEW-REPORT-TEMPLATE.md}",
+    "{file:sxag/core/templates/VERIFICATION-REPORT-TEMPLATE.md}"
+  ],
+  "permissions": [
+    {
+      "action": "*",
+      "effect": "deny",
+      "resource": "*"
+    },
+    {
+      "action": "read",
+      "effect": "allow",
+      "resource": "*"
+    },
+    {
+      "action": "glob",
+      "effect": "allow",
+      "resource": "*"
+    },
+    {
+      "action": "grep",
+      "effect": "allow",
+      "resource": "*"
+    },
+    {
+      "action": "question",
+      "effect": "allow",
+      "resource": "*"
+    },
+    {
+      "action": "skill",
+      "effect": "allow",
+      "resource": "*"
+    },
+    {
+      "action": "edit",
+      "effect": "deny",
+      "resource": "*"
+    },
+    {
+      "action": "shell",
+      "effect": "deny",
+      "resource": "*"
+    },
+    {
+      "action": "webfetch",
+      "effect": "deny",
+      "resource": "*"
+    },
+    {
+      "action": "websearch",
+      "effect": "deny",
+      "resource": "*"
+    },
+    {
+      "action": "subagent",
+      "effect": "deny",
+      "resource": "*"
+    },
+    {
+      "action": "external_directory",
+      "effect": "deny",
+      "resource": "*"
+    },
+    {
+      "action": "read",
+      "effect": "deny",
+      "resource": "*.env"
+    },
+    {
+      "action": "read",
+      "effect": "deny",
+      "resource": "*.env.*"
+    }
+  ]
+}

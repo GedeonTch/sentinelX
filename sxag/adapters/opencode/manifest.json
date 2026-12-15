@@ -1,0 +1,162 @@
+{
+  "manifest_version": "1",
+  "adapter_id": "opencode",
+  "adapter_release_id": "adapter:opencode-2.4.5:0.1.0:c5f29d640032e963dcdcf326701e81ed8b90bfa339eeacd98fcc3fb869639387",
+  "runtime_id": "opencode-2.4.5",
+  "adapter_version": "0.1.0",
+  "core_compatibility": ">=0.1.0 <0.2.0",
+  "core_release_id": "core:0.1.0:155b30c1ea70454bdfbee046308119f021b30e365f808d2896bec60fd2696d26",
+  "core_version_tested": "0.1.0",
+  "os_tested": "Linux Mint 22.1 (x86_64), kernel 7.0.0-43-generic",
+  "runtime_version_tested": "2.4.5",
+  "interface_context": "CLI",
+  "loading_mechanism": "Unique vecteur opencode.json a la racine du projet. Les documents racine, la rule, les templates et les skills sont charges dans instructions[] par expansion {file:...}. Les quatre agents sont charges dans agents.<id>.system par la meme expansion. Aucun fichier copie dans .opencode/agents/ ou .opencode/skills/, aucun second fichier de configuration, aucune dependance aux Automations.",
+  "source_refs": [
+    {
+      "id": "sx-agent-build-error-resolver",
+      "source": "agents/build-error-resolver.md"
+    },
+    {
+      "id": "sx-agent-code-reviewer",
+      "source": "agents/code-reviewer.md"
+    },
+    {
+      "id": "sx-agent-python-reviewer",
+      "source": "agents/python-reviewer.md"
+    },
+    {
+      "id": "sx-agent-security-reviewer",
+      "source": "agents/security-reviewer.md"
+    },
+    {
+      "id": "sx-doc-compliance",
+      "source": "SENTINELX-COMPLIANCE.md"
+    },
+    {
+      "id": "sx-doc-license",
+      "source": "LICENSE"
+    },
+    {
+      "id": "sx-doc-notice",
+      "source": "NOTICE.md"
+    },
+    {
+      "id": "sx-doc-readme",
+      "source": "README.md"
+    },
+    {
+      "id": "sx-rule-python-sentinelx",
+      "source": "rules/python-sentinelx.md"
+    },
+    {
+      "id": "sx-skill-security-review",
+      "source": "skills/security-review/SKILL.md"
+    },
+    {
+      "id": "sx-skill-tdd-workflow",
+      "source": "skills/tdd-workflow/SKILL.md"
+    },
+    {
+      "id": "sx-skill-verification-loop",
+      "source": "skills/verification-loop/SKILL.md"
+    },
+    {
+      "id": "sx-template-lot-plan",
+      "source": "templates/LOT-PLAN-TEMPLATE.md"
+    },
+    {
+      "id": "sx-template-review-report",
+      "source": "templates/REVIEW-REPORT-TEMPLATE.md"
+    },
+    {
+      "id": "sx-template-verification-report",
+      "source": "templates/VERIFICATION-REPORT-TEMPLATE.md"
+    }
+  ],
+  "exposed_components": [
+    "sx-agent-build-error-resolver",
+    "sx-agent-code-reviewer",
+    "sx-agent-python-reviewer",
+    "sx-agent-security-reviewer",
+    "sx-doc-compliance",
+    "sx-doc-license",
+    "sx-doc-notice",
+    "sx-doc-readme",
+    "sx-rule-python-sentinelx",
+    "sx-skill-security-review",
+    "sx-skill-tdd-workflow",
+    "sx-skill-verification-loop",
+    "sx-template-lot-plan",
+    "sx-template-review-report",
+    "sx-template-verification-report"
+  ],
+  "capabilities": {
+    "instructions.load": {
+      "status": "PARTIAL",
+      "evidence_level": "FUNCTIONAL",
+      "scope": "4 documents racine, 1 rule, 3 templates et 3 skills charges une seule fois via instructions[]",
+      "evidence_refs": [
+        "sxag/evidence/lot-5/functional"
+      ]
+    },
+    "agents.load": {
+      "status": "PARTIAL",
+      "evidence_level": "FUNCTIONAL",
+      "scope": "4 agents charges en mode subagent, texte system resolu identique au fichier Core",
+      "evidence_refs": [
+        "sxag/evidence/lot-5/functional"
+      ]
+    },
+    "skills.native": {
+      "status": "UNSUPPORTED",
+      "evidence_level": "NONE",
+      "scope": "Decouverte et invocation natives des skills non demontrees ; le texte est charge comme instruction",
+      "evidence_refs": []
+    },
+    "permissions.declared": {
+      "status": "PARTIAL",
+      "evidence_level": "FUNCTIONAL",
+      "scope": "Regles resolues inspectees : deny global, allow lecture, deny edit/shell/reseau/subagent/external_directory et fichiers .env",
+      "evidence_refs": [
+        "sxag/evidence/lot-5/functional"
+      ]
+    },
+    "activation": {
+      "status": "BLOCKED",
+      "evidence_level": "NONE",
+      "scope": "Aucune autorisation d'activation ; Gate du Lot 6 non atteinte",
+      "evidence_refs": []
+    },
+    "desktop.integration": {
+      "status": "BLOCKED",
+      "evidence_level": "NONE",
+      "scope": "Desktop 2.4.5 n'est plus installe ; le shell Desktop n'est pas exerce, seule l'identite du binaire CLI 2.4.5 est verifiee",
+      "evidence_refs": [
+        "sxag/evidence/lot-5/reconciliation-2.5.1.md"
+      ]
+    }
+  },
+  "limitations": [
+    "Aucune activation : lifecycle PENDING, activation_authorization_ref null.",
+    "Le tuple Desktop 2.4.5 de D3 n'est plus disponible : le service Desktop installe est 2.5.1. Le chargement est prouve sur le binaire CLI 2.4.5 byte-identique au CLI embarque Desktop 2.4.5 (SHA-256 2447043d446e3de367d76f2b9b46983d317c53ec058e020178b13ec096c02181). L'integration Desktop elle-meme reste NOT VERIFIED.",
+    "La decouverte native des skills n'est pas demontree ; les skills sont charges comme textes et ne sont pas invocables par l'outil skill.",
+    "L'enforcement des permissions n'est pas execute ; seules les regles resolues sont inspectees.",
+    "Aucune revue independante ; reviewer_ref reste NOT VERIFIED et C11 reste BLOCKED.",
+    "C06 reste BLOCKED : aucune preuve Linux reelle n'est presente dans ce checkout."
+  ],
+  "compensations": [],
+  "conformance_results": [],
+  "activation_authorization_ref": null,
+  "lifecycle": "PENDING",
+  "release_artifacts": [
+    "README.md",
+    "manifest.json",
+    "mapping/agents.md",
+    "mapping/rules.md",
+    "mapping/skills.md",
+    "mapping/templates.md",
+    "rendered/RELEASE.md",
+    "rendered/opencode.json.derived",
+    "rollback/procedure.md"
+  ]
+}
