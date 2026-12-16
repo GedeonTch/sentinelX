@@ -42,9 +42,15 @@ from core.dependencies import (
     check_status,
     environment_ready,
 )
-from core.finding import Finding, Severity, format_finding_id
+from core.finding import Evidence, Finding, FindingStatus, Severity, format_finding_id
 from core.logger import display
-from core.scan_phase import ScanPhaseResult, defect_summary
+from core.scan_context import Attribution, Completeness, ObservedPortState, PortProtocol, StateOrigin
+from core.scan_phase import (
+    ScanPhaseResult,
+    closure_proven,
+    defect_summary,
+    expand_scope,
+)
 from core.session_lock import SessionBusyError, acquire_session_lock
 from core.target_validation import TargetValidationError, validate_target
 from core.user_paths import (
@@ -1027,8 +1033,22 @@ def _run_pipeline(
             persisted_by_id[item.id] = item
 
     # ── Step 1 — Session ──────────────────────────────────────────────────
+    # D-13: when the caller chose the session ID (the only case where another
+    # process can know it), take the advisory lock before any session write.
+    # Auto-generated IDs are unique and cannot be targeted concurrently.
+    session_id = session or f"session-{uuid.uuid4().hex[:8]}"
+    session_lock = None
+    if session is not None:
+        try:
+            session_lock = acquire_session_lock(session_id)
+        except SessionBusyError as exc:
+            result.add("session", "failed", f"SESSION_BUSY: {exc}")
+            return []
+        except Exception as exc:
+            result.add("session", "failed", f"LOCK_ERROR: {exc}")
+            return []
+
     try:
-        session_id = session or f"session-{uuid.uuid4().hex[:8]}"
         init_db(session_id)
         save_session(
             session_id, target=target, profile=profile,
@@ -1036,24 +1056,10 @@ def _run_pipeline(
         )
         result.session_id = session_id
     except Exception as exc:
+        if session_lock is not None:
+            session_lock.release()
         result.add("session", "failed", str(exc))
         return []  # cannot continue without a session
-
-    # ── SCAN-01 D-13 — advisory single-writer lock ────────────────────────
-    # Acquired only when a real session database exists: tests that stub the
-    # database layer must not touch the user's real storage directory.
-    session_lock = None
-    try:
-        from core import database as _database
-
-        if _database.get_db_path(session_id).exists():
-            session_lock = acquire_session_lock(session_id)
-    except SessionBusyError as exc:
-        result.add("session", "failed", f"SESSION_BUSY: {exc}")
-        return []
-    except Exception as exc:
-        result.add("session", "failed", f"LOCK_ERROR: {exc}")
-        return []
 
     result.add("session", "ok", f"Session {session_id}")
 
@@ -1680,6 +1686,9 @@ def findings_rescan(
 
     try:
         outcome = _run_verify(session, finding)
+    except SessionBusyError as exc:
+        display(f"[red]SESSION_BUSY:[/red] {escape(str(exc))}")
+        raise typer.Exit(code=1)
     except Exception as exc:
         display(f"[red]VERIFY failed:[/red] {exc}")
         raise typer.Exit(code=1)
@@ -1689,23 +1698,239 @@ def findings_rescan(
         raise typer.Exit(code=1)
 
 
+_VERIFY_PREVIOUS_OBSERVATION = "[SCAN-01 VERIFY previous observation]"
+
+
 def _finding_fingerprint(finding: Finding, session: dict) -> str:
-    """Return a stable identity for a Finding inside its audit context."""
-    payload = {
-        "context": {
-            "session_id": session["id"],
-            "target": session["target"],
-        },
-        "finding": {
-            "module": finding.module,
-            "category": finding.category.value,
-            "target_ip": finding.target_ip,
-            "target_port": finding.target_port,
-            "target_service": finding.target_service,
-        },
-    }
+    """Return a stable identity for a Finding inside its audit context.
+
+    For port Findings the stable subject is the port itself (SCAN-01 D-6/B08):
+    ``(session, module/protocol, target_ip, target_port)``. The service name,
+    version and category are mutable observations and must not create a new
+    identity when they change.
+
+    Findings without a port keep the historic payload, including service and
+    category, because their identity was not part of the B08 decision.
+    """
+    if finding.target_port is not None:
+        payload = {
+            "context": {
+                "session_id": session["id"],
+            },
+            "finding": {
+                "module": finding.module,
+                "target_ip": finding.target_ip,
+                "target_port": finding.target_port,
+            },
+        }
+    else:
+        payload = {
+            "context": {
+                "session_id": session["id"],
+                "target": session["target"],
+            },
+            "finding": {
+                "module": finding.module,
+                "category": finding.category.value,
+                "target_ip": finding.target_ip,
+                "target_port": finding.target_port,
+                "target_service": finding.target_service,
+            },
+        }
     canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def _merge_evidence(previous: Evidence, fresh: Evidence) -> Evidence:
+    """Preserve the previous observation next to the fresh one (D-6).
+
+    The Finding contract has a single ``Evidence`` slot. Without adding a new
+    field (which would require an explicit contract change), the fresh raw
+    fragment stays first and the immediately previous observation is appended
+    in a clearly delimited block carrying its command and run_ref. Older
+    observations remain available in the append-only ``scan_run_details``
+    table through their own ``run_ref``; only the immediate predecessor is
+    duplicated in the Finding itself to avoid unbounded growth.
+    """
+    previous_raw = previous.raw or ""
+    marker = f"\n\n{_VERIFY_PREVIOUS_OBSERVATION}\n"
+    if marker in previous_raw:
+        # Keep one level of history only: drop the block preserved by the
+        # previous VERIFY instead of nesting copies indefinitely.
+        previous_raw = previous_raw.split(marker, 1)[0]
+    block = (
+        f"{marker}"
+        f"command: {previous.command or ''}\n"
+        f"run_ref: {previous.run_ref or ''}\n"
+        f"raw:\n{previous_raw}"
+    )
+    return Evidence(
+        raw=f"{fresh.raw or ''}{block}",
+        command=fresh.command,
+        run_ref=fresh.run_ref,
+    )
+
+
+def _verify_closure_authorized(outcome: dict, original: Finding) -> bool:
+    """Return whether a successful control proves this Finding is closed.
+
+    SCAN-01 D-2 is strict for port Findings: the run must be COMPLETE, the port
+    must belong to the effective scanned scope, an explicit ``<port>`` element
+    must carry CLOSED with ATTRIBUTED provenance, and the protocol must match.
+    UDP never closes while its completeness gate is unavailable.
+
+    Rule Findings (misconfigurations) are not port identities: their absence is
+    accepted only when a COMPLETE certified TCP run observed every port in the
+    control scope explicitly as OPEN or CLOSED. A UDP-backed rule can never
+    close. This keeps "absence of a Finding" from becoming proof by itself.
+    """
+    phase_result = outcome.get("phase_result")
+    if phase_result is None:
+        return False
+    if phase_result.protocol is PortProtocol.UDP:
+        return False
+    if phase_result.target != original.target_ip:
+        return False
+
+    if original.module in ("tcp_scan", "udp_scan"):
+        if original.module != "tcp_scan":
+            # No UDP closure is possible while the SCAN-01 gate is unavailable.
+            return False
+        if phase_result.protocol is not PortProtocol.TCP:
+            return False
+        if original.target_port is None:
+            return False
+        scope = expand_scope(phase_result.scope_signature)
+        if scope is None or original.target_port not in scope:
+            return False
+        return closure_proven(phase_result, original.target_port)
+
+    # Misconfiguration / rule Findings: prove that the control observed every
+    # port of its scope explicitly, on a COMPLETE certified run, then trust the
+    # rule re-evaluation. UDP-backed rules were already rejected above.
+    if original.target_port is None:
+        return False
+    scope = expand_scope(phase_result.scope_signature)
+    if scope is None or not scope:
+        return False
+    if phase_result.completeness is not Completeness.COMPLETE:
+        return False
+    for port in scope:
+        state = phase_result.port_states.get(port)
+        if state is None:
+            return False
+        if state.attribution is not Attribution.ATTRIBUTED:
+            return False
+        if state.state_origin is not StateOrigin.EXPLICIT_PORT_ELEMENT:
+            return False
+        if state.state not in (ObservedPortState.OPEN, ObservedPortState.CLOSED):
+            return False
+    return True
+
+
+def _recalculate_verified_finding(
+    current: Finding,
+    original: Finding,
+    asset_context: Optional[dict],
+) -> Finding:
+    """Merge a fresh observation into an existing Finding (D-6).
+
+    Identity and historical metadata come from the original Finding. Mutable
+    observation data (service, version, category) comes from the fresh scan.
+    When the service or version changed, CVEs, severity, CVSS and explanation
+    are recomputed from the real local knowledge base instead of copying the
+    stale values. When they did not change, the previous analysis is preserved.
+    ``score_findings`` remains the only risk-score calculator.
+    """
+    changed = (
+        current.target_service != original.target_service
+        or current.service_version != original.service_version
+    )
+    if changed:
+        from detect.service_detection import enrich_findings
+
+        enriched = enrich_findings(
+            [current], asset_context=asset_context or None,
+        )[0]
+        from knowledge.knowledge_base import get_explanation_for_finding
+
+        explanation = get_explanation_for_finding(
+            enriched.module,
+            enriched.target_service,
+            cve_refs=enriched.cve_refs,
+        )
+        severity = enriched.severity
+        cvss_score = enriched.cvss_score
+        cve_refs = list(enriched.cve_refs)
+        remediation_cmd = (
+            original.remediation_cmd
+            if enriched.target_service == original.target_service
+            else enriched.remediation_cmd
+        )
+        evidence = _merge_evidence(original.evidence, current.evidence)
+    else:
+        enriched = current
+        explanation = original.explanation
+        severity = original.severity
+        cvss_score = original.cvss_score
+        cve_refs = list(original.cve_refs)
+        remediation_cmd = original.remediation_cmd
+        # No observation changed: keep the same proof rather than duplicating
+        # it on every identical re-observation.
+        evidence = original.evidence
+
+    return dataclasses.replace(
+        enriched,
+        id=original.id,
+        session_id=original.session_id,
+        created_at=original.created_at,
+        # Port certainty and exposure are properties of the Finding/host, not
+        # of the service banner observed in this run.
+        confidence=original.confidence,
+        exposure=original.exposure,
+        severity=severity,
+        cvss_score=cvss_score,
+        cve_refs=cve_refs,
+        evidence=evidence,
+        explanation=explanation,
+        remediation_cmd=remediation_cmd,
+        status=FindingStatus.OPEN,
+        # score_findings() recomputes this from the fields above.
+        risk_score=None,
+    )
+
+
+def _record_verify_run_detail(session_id: str, phase_result) -> None:
+    """Persist the proof row of one VERIFY scanner execution (D-6/D-8).
+
+    The fresh Finding's ``evidence.run_ref`` must point to a real append-only
+    row. Failures stay visible but never turn a completed VERIFY into a crash.
+    """
+    if phase_result is None:
+        return
+    try:
+        from core.database import save_scan_run_detail
+
+        save_scan_run_detail(
+            session_id,
+            target_ip=phase_result.target,
+            phase=phase_result.phase or "verify",
+            protocol=phase_result.protocol.value,
+            run_ref=phase_result.run_ref,
+            completeness=phase_result.completeness.value,
+            argv_redacted=shlex.join(phase_result.invoked_argv),
+            returncode=phase_result.process_rc,
+            scope_signature=phase_result.scope_signature,
+            defect_reasons=",".join(defect_summary(phase_result.defects)),
+            timed_out=phase_result.timed_out,
+            cancelled=phase_result.cancelled,
+            launch_error=phase_result.launch_error,
+        )
+    except Exception as exc:
+        display(
+            "[yellow]Warning: VERIFY scan proof could not be stored for "
+            f"{escape(phase_result.target)}: {escape(str(exc))}[/yellow]"
+        )
 
 
 def _verify_control(finding: Finding, session: dict) -> dict:
@@ -1723,7 +1948,7 @@ def _verify_control(finding: Finding, session: dict) -> dict:
     session_id = session["id"]
 
     def run_tcp_control(ports: str) -> dict:
-        """Run one TCP control and preserve the target port state."""
+        """Run one TCP control and preserve the target port state and proof."""
         result = tcp_scan_port_state(
             target_ip, session_id, profile=profile,
             ports=ports, auto_confirm=True,
@@ -1741,7 +1966,12 @@ def _verify_control(finding: Finding, session: dict) -> dict:
                 "findings": [],
                 "detail": f"TCP port {finding.target_port} state is unknown",
             }
-        return {"state": "SUCCESS", "findings": result.findings, "detail": "TCP control completed"}
+        return {
+            "state": "SUCCESS",
+            "findings": result.findings,
+            "detail": "TCP control completed",
+            "phase_result": getattr(result, "phase_result", None),
+        }
 
     try:
         if module == "tcp_scan":
@@ -1752,26 +1982,36 @@ def _verify_control(finding: Finding, session: dict) -> dict:
         if module == "udp_scan":
             if finding.target_port is None:
                 return {"state": "PARTIAL", "findings": [], "detail": "UDP Finding has no port"}
+            from detect.udp_scan import UDP_COMPLETENESS_UNAVAILABLE_MESSAGE
+
             current = udp_scan(
                 target_ip, session_id, profile=profile,
                 ports=str(finding.target_port), auto_confirm=True,
             )
-            return {"state": "SUCCESS", "findings": current, "detail": "UDP control completed"}
+            return {
+                "state": "SUCCESS",
+                "findings": current,
+                "detail": UDP_COMPLETENESS_UNAVAILABLE_MESSAGE,
+                "phase_result": getattr(current, "phase_result", None),
+            }
 
         if not module.startswith("misconfig_detection."):
             return {"state": "PARTIAL", "findings": [], "detail": f"Unsupported module: {module}"}
 
         rule = module.split(".", 1)[1]
+        control_phase_result = None
         if rule == "snmp_exposed":
             current = udp_scan(
                 target_ip, session_id, profile=profile,
                 ports="161", auto_confirm=True,
             )
+            control_phase_result = getattr(current, "phase_result", None)
         elif rule == "http_no_https":
             tcp_result = run_tcp_control("80,443")
             if tcp_result["state"] != "SUCCESS":
                 return tcp_result
             current = tcp_result["findings"]
+            control_phase_result = tcp_result.get("phase_result")
         elif rule in {
             "telnet_exposed",
             "ftp_plaintext",
@@ -1785,6 +2025,7 @@ def _verify_control(finding: Finding, session: dict) -> dict:
             if tcp_result["state"] != "SUCCESS":
                 return tcp_result
             current = tcp_result["findings"]
+            control_phase_result = tcp_result.get("phase_result")
         else:
             return {
                 "state": "PARTIAL",
@@ -1810,6 +2051,7 @@ def _verify_control(finding: Finding, session: dict) -> dict:
             "state": "SUCCESS",
             "findings": current_misconfigs,
             "detail": f"{rule} control completed",
+            "phase_result": control_phase_result,
         }
     except (TcpScanCancelled, TcpScanFailed, UdpScanCancelled, UdpScanFailed) as exc:
         return {"state": "FAILED", "findings": [], "detail": str(exc)}
@@ -1818,123 +2060,135 @@ def _verify_control(finding: Finding, session: dict) -> dict:
 
 
 def _run_verify(session_id: str, finding_id: Optional[str] = None) -> dict:
-    """Verify eligible Findings in the existing session and persist the diff."""
+    """Verify eligible Findings in the existing session and persist the diff.
+
+    One advisory session lock covers the whole operation, exactly like the scan
+    pipeline (SCAN-01 D-13): scan and VERIFY can never write the same session at
+    the same time.
+    """
     from core.database import (
         get_findings, get_session,
         save_findings, update_finding_status,
     )
-    from core.finding import FindingStatus
     from core.risk_scorer import score_findings
 
     session = get_session(session_id)
     if session is None:
         raise ValueError(f"Session '{session_id}' not found")
 
-    if finding_id is not None:
-        selected = _resolve_cli_finding(session_id, finding_id)
-        findings = [selected]
-    else:
-        findings = get_findings(session_id)
-
-    inventory_observations = [
-        item for item in findings if item.module == "device_fingerprint"
-    ]
-    eligible = [
-        item for item in findings
-        if item.module != "device_fingerprint"
-        and item.status in (FindingStatus.OPEN, FindingStatus.VERIFIED)
-    ]
-    excluded = [
-        item for item in findings
-        if item not in eligible and item not in inventory_observations
-    ]
-    outcomes = []
-    current_by_fingerprint = {}
-    old_by_fingerprint = {
-        _finding_fingerprint(item, session): item for item in eligible
-    }
-
-    for item in eligible:
-        outcome = _verify_control(item, session)
-        outcome["original"] = item
-        outcomes.append(outcome)
-        if outcome["state"] != "SUCCESS":
-            continue
-        for current in outcome["findings"]:
-            current_by_fingerprint[_finding_fingerprint(current, session)] = current
-
-    failed = sum(item["state"] == "FAILED" for item in outcomes)
-    partial = sum(item["state"] == "PARTIAL" for item in outcomes)
-    verified = []
-    still_present = []
-    inconclusive = list(excluded)
-
-    for outcome in outcomes:
-        original = outcome["original"]
-        if outcome["state"] != "SUCCESS":
-            inconclusive.append(original)
-            continue
-        fingerprint = _finding_fingerprint(original, session)
-        if fingerprint in current_by_fingerprint:
-            still_present.append(original)
+    verify_lock = acquire_session_lock(session_id)
+    try:
+        all_findings = get_findings(session_id)
+        if finding_id is not None:
+            selected = _resolve_cli_finding(session_id, finding_id)
+            findings = [selected]
         else:
-            update_finding_status(session_id, original.id, FindingStatus.VERIFIED)
-            verified.append(original)
+            findings = all_findings
 
-    current_to_persist = []
-    original_by_current_id = {}
-    for fingerprint, current in current_by_fingerprint.items():
-        original = old_by_fingerprint.get(fingerprint)
-        if original is not None:
-            # The scanner result is the current observation, while the Finding
-            # retains its identity and historical metadata across VERIFY.
-            current = dataclasses.replace(
-                current,
-                id=original.id,
-                session_id=original.session_id,
-                created_at=original.created_at,
-                severity=original.severity,
-                confidence=original.confidence,
-                exposure=original.exposure,
-                cvss_score=original.cvss_score,
-                cve_refs=list(original.cve_refs),
-                evidence=original.evidence,
-                explanation=original.explanation,
-                remediation_cmd=original.remediation_cmd,
-                status=FindingStatus.OPEN,
-            )
-            original_by_current_id[current.id] = original
-        current_to_persist.append(current)
+        # Inventory observations are never VERIFY controls, but they carry the
+        # OS context needed by CVE entries that require version confirmation.
+        inventory_observations = [
+            item for item in all_findings if item.module == "device_fingerprint"
+        ]
+        asset_context = {
+            item.target_ip: item.service_version
+            for item in inventory_observations
+            if item.service_version
+        }
+        eligible = [
+            item for item in findings
+            if item.module != "device_fingerprint"
+            and item.status in (FindingStatus.OPEN, FindingStatus.VERIFIED)
+        ]
+        excluded = [
+            item for item in findings
+            if item not in eligible and item not in inventory_observations
+        ]
+        outcomes = []
+        current_by_fingerprint = {}
+        old_by_fingerprint = {
+            _finding_fingerprint(item, session): item for item in eligible
+        }
 
-    # VERIFY produces current Findings just like the scan pipeline does: all
-    # persisted OPEN observations must pass through the single risk scorer.
-    scored_current = score_findings(current_to_persist)
-    persisted_new = []
-    for current in scored_current:
-        if current.id not in original_by_current_id:
-            persisted_new.append(current)
-        save_findings([current])
+        for item in eligible:
+            outcome = _verify_control(item, session)
+            outcome["original"] = item
+            outcomes.append(outcome)
+            if outcome["state"] != "SUCCESS":
+                continue
+            _record_verify_run_detail(session_id, outcome.get("phase_result"))
+            for current in outcome["findings"]:
+                current_by_fingerprint[_finding_fingerprint(current, session)] = current
 
-    if not outcomes:
-        # Inventory-only sessions have no VERIFY control to fail. Other
-        # sessions with no eligible control remain inconclusive as before.
-        status = "SUCCESS" if inventory_observations and not excluded else "PARTIAL"
-    elif failed == len(outcomes):
-        status = "FAILED"
-    elif failed or partial or excluded:
-        status = "PARTIAL"
-    else:
-        status = "SUCCESS"
+        # Recalculate merged Findings before any status write: an enrichment
+        # failure must leave the session untouched rather than half-verified.
+        current_to_persist = []
+        original_by_current_id = {}
+        for fingerprint, current in current_by_fingerprint.items():
+            original = old_by_fingerprint.get(fingerprint)
+            if original is not None:
+                current = _recalculate_verified_finding(
+                    current, original, asset_context,
+                )
+                original_by_current_id[current.id] = original
+            current_to_persist.append(current)
 
-    return {
-        "status": status,
-        "still_present": still_present,
-        "verified": verified,
-        "new": persisted_new,
-        "inconclusive": inconclusive,
-        "excluded": excluded,
-        "skipped": inventory_observations,
-    }
+        failed = sum(item["state"] == "FAILED" for item in outcomes)
+        partial = sum(item["state"] == "PARTIAL" for item in outcomes)
+        verified = []
+        still_present = []
+        inconclusive = list(excluded)
+        unproven = 0
+
+        for outcome in outcomes:
+            original = outcome["original"]
+            if outcome["state"] != "SUCCESS":
+                inconclusive.append(original)
+                continue
+            fingerprint = _finding_fingerprint(original, session)
+            if fingerprint in current_by_fingerprint:
+                still_present.append(original)
+            elif _verify_closure_authorized(outcome, original):
+                update_finding_status(session_id, original.id, FindingStatus.VERIFIED)
+                verified.append(original)
+            else:
+                # Absence of a current Finding is not proof of closure (INV-1).
+                # Keep the Finding unchanged and make the run explicitly partial.
+                unproven += 1
+                inconclusive.append(original)
+
+        # VERIFY produces current Findings just like the scan pipeline does: all
+        # persisted OPEN observations must pass through the single risk scorer.
+        scored_current = score_findings(current_to_persist)
+        persisted_new = []
+        for current in scored_current:
+            if current.id not in original_by_current_id:
+                persisted_new.append(current)
+            save_findings([current])
+
+        if not outcomes:
+            # Inventory-only sessions have no VERIFY control to fail. Other
+            # sessions with no eligible control remain inconclusive as before.
+            status = "SUCCESS" if inventory_observations and not excluded else "PARTIAL"
+        elif failed == len(outcomes):
+            status = "FAILED"
+        elif failed or partial or excluded or unproven:
+            status = "PARTIAL"
+        else:
+            status = "SUCCESS"
+
+        return {
+            "status": status,
+            "still_present": still_present,
+            "verified": verified,
+            "new": persisted_new,
+            "inconclusive": inconclusive,
+            "excluded": excluded,
+            "skipped": inventory_observations,
+        }
+    finally:
+        verify_lock.release()
+
 
 
 def _render_verify_summary(outcome: dict) -> None:

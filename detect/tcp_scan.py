@@ -302,10 +302,17 @@ class TcpScanFindings(list):
 
 @dataclass(frozen=True)
 class TcpPortScanResult:
-    """Open findings and Nmap states returned by one TCP scan."""
+    """Open findings, Nmap states and proof returned by one TCP scan.
+
+    ``phase_result`` is the certified run proof produced by the same scan. It
+    is optional so historic callers/tests that replace ``tcp_scan`` with a plain
+    list keep working; when absent, VERIFY treats the run as uncertified and
+    never closes a Finding from it (SCAN-01 D-2).
+    """
 
     findings: List[Finding]
     states: Dict[int, str]
+    phase_result: Optional[ScanPhaseResult] = None
 
 
 # ---------------------------------------------------------------------------
@@ -431,15 +438,21 @@ def tcp_scan_port_state(
     )
     if isinstance(findings, TcpScanFindings):
         states = findings.states
+        phase_result = findings.phase_result
     else:
         # Compatibility for callers/tests replacing tcp_scan with the historic
-        # plain List[Finding] contract. Real scans always carry Nmap states.
+        # plain List[Finding] contract. Real scans always carry Nmap states and
+        # a certified phase result; without the latter VERIFY cannot prove a
+        # closure.
         states = {
             item.target_port: "open"
             for item in findings
             if item.target_port is not None
         }
-    return TcpPortScanResult(findings=list(findings), states=states)
+        phase_result = None
+    return TcpPortScanResult(
+        findings=list(findings), states=states, phase_result=phase_result,
+    )
 
 
 # ---------------------------------------------------------------------------

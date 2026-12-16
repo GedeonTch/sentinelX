@@ -1,28 +1,44 @@
 """
 core/session_lock.py — advisory single-writer lock per scan session (SCAN-01 D-13)
 
-The pipeline and any future coverage verifier may not run two scan operations
-on the same session at the same time. This module provides one small advisory
-lock, derived from the session database path so that tests patching
-``core.database.get_db_path`` stay fully isolated.
+The scan pipeline and VERIFY may not run two operations on the same session at
+the same time. This module provides one small advisory lock, derived from the
+session database path so that tests patching ``core.database.get_db_path``
+stay fully isolated.
 
 Contract:
 - path = ``<session database path with .lock suffix>`` (e.g. ``<id>.lock``);
-- acquisition uses ``O_CREAT | O_EXCL`` and never guesses/mutates an existing
-  lock: a held lock is reported as ``SessionBusyError`` (explicit refusal);
-- release removes only the lock this object created;
+- acquisition uses Linux/POSIX ``fcntl.flock`` in exclusive, non-blocking mode;
+  a held lock is reported as ``SessionBusyError`` (explicit refusal);
+- release unlocks and closes the file descriptor but NEVER removes the lock
+  file: unlinking a lock file while another process may be waiting on it is a
+  classic race that breaks mutual exclusion;
+- a stale ``.lock`` file left by a killed process is harmless: ``flock`` is
+  tied to the open file description and the kernel releases it on process
+  death. There is no PID file, heartbeat or automatic stale-lock breaking;
 - no network, no sqlite3, no print().
 
-This lock is currently acquired by the scan pipeline only. VERIFY coverage is
-NOT covered yet: changing ``_run_verify`` belongs to a later decision (D-13 is
-partial until scan + VERIFY coverage is demonstrated).
+Platform limits:
+- ``fcntl.flock`` is POSIX-only. On a platform without ``fcntl`` this module
+  raises an explicit ``RuntimeError`` rather than silently falling back to a
+  weaker ``O_CREAT|O_EXCL`` scheme whose stale files would block forever.
+- Advisory locks are reliable on local filesystems. NFS and some FUSE mounts
+  have historically inconsistent ``flock`` semantics; operators must keep
+  session storage on a local filesystem.
 """
 
 from __future__ import annotations
 
+import errno
 import os
 from pathlib import Path
 from typing import Optional
+
+try:  # POSIX only. Imported as a module attribute so tests can prove the
+    # unsupported-platform path explicitly.
+    import fcntl
+except ImportError:  # pragma: no cover - exercised through monkeypatching
+    fcntl = None  # type: ignore[assignment]
 
 
 class SessionBusyError(Exception):
@@ -32,9 +48,9 @@ class SessionBusyError(Exception):
 class SessionLock:
     """A held advisory lock. ``release()`` is idempotent.
 
-    Release removes the lock file only when it is still the exact inode this
-    object created: a lock file deleted and re-created by another process is
-    never removed by the previous owner.
+    The lock file is intentionally left in place on release. ``flock`` state
+    lives in the kernel, not in the file contents, so the next owner simply
+    re-locks the same inode.
     """
 
     def __init__(self, path: Path, fd: int):
@@ -44,27 +60,20 @@ class SessionLock:
     def release(self) -> None:
         if self._fd is None:
             return
-        fd_stat = None
+        fd = self._fd
+        self._fd = None
         try:
-            fd_stat = os.fstat(self._fd)
-        except OSError:
-            fd_stat = None
+            if fcntl is not None:
+                try:
+                    fcntl.flock(fd, fcntl.LOCK_UN)
+                except OSError:
+                    # Closing the descriptor below also releases the lock.
+                    pass
         finally:
-            os.close(self._fd)
-            self._fd = None
-        if fd_stat is None:
-            return
-        try:
-            path_stat = os.stat(self.path)
-        except FileNotFoundError:
-            return
-        if (path_stat.st_dev, path_stat.st_ino) != (fd_stat.st_dev, fd_stat.st_ino):
-            # The path now belongs to someone else: do not delete their lock.
-            return
-        try:
-            self.path.unlink()
-        except FileNotFoundError:
-            pass
+            try:
+                os.close(fd)
+            except OSError:
+                pass
 
     def __enter__(self) -> "SessionLock":
         return self
@@ -84,26 +93,28 @@ def acquire_session_lock(session_id: str) -> SessionLock:
     """Acquire the advisory lock or raise ``SessionBusyError``.
 
     The parent directory is created when missing so the lock can precede
-    database initialisation. No stale-lock breaking is attempted.
+    database initialisation. The lock file is opened without ``O_EXCL``: its
+    mere existence proves nothing, only the kernel ``flock`` does.
     """
     if not session_id:
         raise ValueError("session_id must not be empty")
+    if fcntl is None:
+        raise RuntimeError(
+            "Session locking requires POSIX fcntl.flock; this platform is "
+            "unsupported and no weaker lock fallback is provided."
+        )
+
     path = session_lock_path(session_id)
     path.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(path, os.O_CREAT | os.O_RDWR, 0o600)
     try:
-        fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-    except FileExistsError as exc:
-        raise SessionBusyError(
-            f"session {session_id!r} is already in use by another scan operation "
-            f"(lock: {path})"
-        ) from exc
-    try:
-        os.write(fd, str(os.getpid()).encode("ascii"))
-    except OSError:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError as exc:
         os.close(fd)
-        try:
-            path.unlink()
-        except FileNotFoundError:
-            pass
+        if exc.errno in (errno.EACCES, errno.EAGAIN):
+            raise SessionBusyError(
+                f"session {session_id!r} is already in use by another scan "
+                f"operation (lock: {path})"
+            ) from exc
         raise
     return SessionLock(path, fd)

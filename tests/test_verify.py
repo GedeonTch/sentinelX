@@ -20,6 +20,14 @@ from core.finding import (
     format_finding_id,
 )
 from core.risk_scorer import score_findings
+from core.scan_context import (
+    Attribution,
+    Completeness,
+    ObservedPortState,
+    PortProtocol,
+    StateOrigin,
+)
+from core.scan_phase import PortPhaseState, ScanPhaseResult
 from detect.tcp_scan import TcpPortScanResult, _parse_tcp_xml_with_states
 
 SESSION = "verify-session"
@@ -33,10 +41,47 @@ def isolated_db(tmp_path: Path, monkeypatch):
     db.save_session(SESSION, target="192.168.10.0/24", profile="normal")
 
 
-def _tcp_result(findings, states=None):
+def _certified_tcp_phase(
+    port,
+    state="closed",
+    *,
+    completeness=Completeness.COMPLETE,
+    origin=StateOrigin.EXPLICIT_PORT_ELEMENT,
+    attribution=Attribution.ATTRIBUTED,
+    target="192.168.10.10",
+    scope=None,
+    run_ref="verify-run-1",
+):
+    return ScanPhaseResult(
+        protocol=PortProtocol.TCP,
+        target=target,
+        completeness=completeness,
+        process_rc=0,
+        timed_out=False,
+        cancelled=False,
+        launch_error=None,
+        port_states={
+            port: PortPhaseState(
+                state=ObservedPortState(state),
+                attribution=attribution,
+                state_origin=origin,
+            )
+        },
+        findings=(),
+        defects=(),
+        run_ref=run_ref,
+        invoked_argv=("nmap", "-p", str(port), target),
+        scope_signature=scope if scope is not None else str(port),
+        phase="tcp_scan",
+    )
+
+
+def _tcp_result(findings, states=None, phase_result=None):
     if states is None:
         states = {item.target_port: "open" for item in findings if item.target_port is not None}
-    return TcpPortScanResult(findings=findings, states=states)
+    return TcpPortScanResult(
+        findings=findings, states=states, phase_result=phase_result,
+    )
 
 
 def make_finding(module="tcp_scan", port=23, service="telnet", status=FindingStatus.OPEN):
@@ -138,7 +183,12 @@ def test_verified_finding_keeps_history_and_reopening_recalculates_risk():
     db.save_finding(original)
     assert format_finding_id(db.get_finding_by_id(SESSION, original.id).id) == user_id
 
-    with patch("detect.tcp_scan.tcp_scan_port_state", return_value=_tcp_result([], {23: "closed"})):
+    with patch(
+        "detect.tcp_scan.tcp_scan_port_state",
+        return_value=_tcp_result(
+            [], {23: "closed"}, phase_result=_certified_tcp_phase(23),
+        ),
+    ):
         result = _run_verify(SESSION, original.id)
 
     verified = db.get_finding_by_id(SESSION, original.id)
@@ -184,7 +234,12 @@ def test_successful_absence_marks_open_finding_verified():
     original = make_finding()
     db.save_finding(original)
 
-    with patch("detect.tcp_scan.tcp_scan_port_state", return_value=_tcp_result([], {23: "closed"})):
+    with patch(
+        "detect.tcp_scan.tcp_scan_port_state",
+        return_value=_tcp_result(
+            [], {23: "closed"}, phase_result=_certified_tcp_phase(23),
+        ),
+    ):
         result = _run_verify(SESSION, original.id)
 
     stored = db.get_finding_by_id(SESSION, original.id)
@@ -255,7 +310,11 @@ def test_new_finding_is_persisted_without_merging_with_old_one():
 
     with patch(
         "detect.tcp_scan.tcp_scan_port_state",
-        return_value=_tcp_result([new_finding], {23: "closed", 80: "open"}),
+        return_value=_tcp_result(
+            [new_finding],
+            {23: "closed", 80: "open"},
+            phase_result=_certified_tcp_phase(23),
+        ),
     ):
         result = _run_verify(SESSION, original.id)
 
@@ -405,7 +464,12 @@ def test_persistence_error_never_reports_verify_success():
     original = make_finding()
     db.save_finding(original)
 
-    with patch("detect.tcp_scan.tcp_scan_port_state", return_value=_tcp_result([], {23: "closed"})), \
+    with patch(
+        "detect.tcp_scan.tcp_scan_port_state",
+        return_value=_tcp_result(
+            [], {23: "closed"}, phase_result=_certified_tcp_phase(23),
+        ),
+    ), \
          patch.object(db, "update_finding_status", side_effect=RuntimeError("database locked")):
         result = runner.invoke(
             app,
