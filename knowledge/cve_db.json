@@ -281,14 +281,17 @@
       "product": "ProFTPD",
       "version_gte": "1.3.7",
       "version_lte": "1.3.7",
+      "requires_version_confirmation": true,
+      "not_affected_versions": ["1.3.7"],
       "cve_refs": ["CVE-2020-9273"],
       "cvss_score": 8.8,
       "severity": "high",
-      "description": "ProFTPD 1.3.7 use-after-free in alloc_pool via an interrupted FTP data transfer channel; possible remote code execution. NVD lists ProFTPD 1.3.7 as affected; vendor Issue #903 NEWS lists the fix in 1.3.7rc3 and backport 1.3.6c (1.3.7 final was released after the fix, so exact released-version applicability is uncertain). CVSS 3.1 base score 8.8 (NVD), vector CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H. PRECONDITION (not verifiable from banner): authenticated FTP session (PR:L) able to start a data transfer; SentinelX does not authenticate or interrupt transfers. APPLICABILITY UNKNOWN — NOT CONFIRMED: a matching version only identifies potential exposure.",
-      "source": "NVD CVE record and ProFTPD Issue #903 release notes (CVE-2020-9273)",
+      "description": "ProFTPD 1.3.7 use-after-free in alloc_pool via an interrupted FTP data transfer channel; possible remote code execution. NVD lists ProFTPD 1.3.7 as affected; vendor Issue #903 NEWS lists the fix in 1.3.7rc3 (2020-02-20) and backport 1.3.6c, and final 1.3.7 was released on 2020-07-21 after that fix. DOCUMENTED RESERVE — NOT ACTIVE: because the NVD entry and vendor chronology conflict, 1.3.7 is listed in not_affected_versions and requires_version_confirmation is true, so an exact ProFTPD 1.3.7 banner is not matched; a banner without a version stays POSSIBLE with APPLICABILITY UNKNOWN — NOT CONFIRMED. CVSS 3.1 base score 8.8 (NVD), vector CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H. PRECONDITION (not verifiable from banner): authenticated FTP session (PR:L) able to start a data transfer; SentinelX does not authenticate or interrupt transfers.",
+      "source": "NVD CVE record, ProFTPD Issue #903 and v1.3.7 release notes (CVE-2020-9273)",
       "source_url": [
         "https://nvd.nist.gov/vuln/detail/CVE-2020-9273",
-        "https://github.com/proftpd/proftpd/issues/903"
+        "https://github.com/proftpd/proftpd/issues/903",
+        "https://github.com/proftpd/proftpd/releases/tag/v1.3.7"
       ],
       "last_verified": "2026-12-16"
     }

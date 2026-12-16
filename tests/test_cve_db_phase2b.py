@@ -138,7 +138,6 @@ class TestPositiveDetection:
             ("CVE-2024-39573", "http", "Apache httpd 2.4.59", "2.4.59"),
             ("CVE-2023-44487", "http", "nginx 1.24.0", "1.24.0"),
             ("CVE-2023-42115", "smtp", "220 host ESMTP Exim 4.95", "4.95"),
-            ("CVE-2020-9273", "ftp", "220 ProFTPD 1.3.7 Server (ProFTPD)", "1.3.7"),
         ],
     )
     def test_entry_matches_own_banner(self, cve, service, banner, version):
@@ -181,14 +180,30 @@ class TestPositiveDetection:
         assert results[0].severity == Severity.CRITICAL
         assert results[0].cvss_score == 9.8
 
-    def test_proftpd_finding_enriched(self):
+    def test_proftpd_entry_preserved_with_documented_reserve(self):
+        entry = _entry_for("CVE-2020-9273")
+        assert entry["service"] == "ftp"
+        assert entry["product"] == "ProFTPD"
+        assert entry["version_gte"] == "1.3.7"
+        assert entry["version_lte"] == "1.3.7"
+        assert entry["requires_version_confirmation"] is True
+        assert "1.3.7" in entry["not_affected_versions"]
+        assert entry["cvss_score"] == 8.8 and entry["severity"] == "high"
+        description = entry["description"]
+        for keyword in ("1.3.7rc3", "1.3.6c", "2020-07-21", "DOCUMENTED RESERVE"):
+            assert keyword in description
+
+    def test_proftpd_exact_137_finding_is_not_enriched(self):
+        entry = _entry_for("CVE-2020-9273")
+        assert _lookup_cve(
+            "ftp", "ProFTPD 1.3.7", "1.3.7", kb_entries=[entry]
+        ) is None
         finding = _make_finding(
             "ftp", "220 ProFTPD 1.3.7 Server (ProFTPD)", port=21
         )
         results = enrich_findings([finding])
-        assert results[0].cve_refs == ["CVE-2020-9273"]
-        assert results[0].severity == Severity.HIGH
-        assert results[0].cvss_score == 8.8
+        assert results[0].cve_refs == []
+        assert results[0].severity == Severity.INFO
 
 
 # ---------------------------------------------------------------------------
@@ -224,7 +239,8 @@ class TestNegativeDetection:
             ("CVE-2023-42115", "smtp", "4.96.1", False),
             ("CVE-2023-42115", "smtp", "4.97", False),
             ("CVE-2020-9273", "ftp", "1.3.6", False),
-            ("CVE-2020-9273", "ftp", "1.3.7", True),
+            ("CVE-2020-9273", "ftp", "1.3.7", False),
+            ("CVE-2020-9273", "ftp", "1.3.7rc3", False),
             ("CVE-2020-9273", "ftp", "1.3.8", False),
         ],
     )
@@ -260,9 +276,10 @@ class TestNegativeDetection:
         result = _lookup_cve("smtp", "Exim 4.96.1", "4.96.1")
         assert result is None
 
-    def test_proftpd_138_real_kb(self):
-        result = _lookup_cve("ftp", "ProFTPD 1.3.8", "1.3.8")
-        assert result is None
+    def test_proftpd_137_and_138_real_kb_do_not_match(self):
+        assert _lookup_cve("ftp", "ProFTPD 1.3.7", "1.3.7") is None
+        assert _lookup_cve("ftp", "ProFTPD 1.3.8", "1.3.8") is None
+        assert _lookup_cve("ftp", "ProFTPD 1.3.7rc3", "1.3.7rc3") is None
 
     @pytest.mark.parametrize(
         "service,product,banner,version",
@@ -301,6 +318,16 @@ class TestNegativeDetection:
             result = _lookup_cve(
                 entry["service"], entry["product"], None, kb_entries=[entry]
             )
+            if cve == "CVE-2020-9273":
+                # The entry requires version confirmation: a versionless banner
+                # stays POSSIBLE with the Phase 1 warning and is never CONFIRMED.
+                assert result is not None
+                enriched = enrich_findings(
+                    [_make_finding("ftp", "ProFTPD", port=21)]
+                )[0]
+                assert enriched.confidence == Confidence.POSSIBLE
+                assert "APPLICABILITY UNKNOWN — NOT CONFIRMED" in enriched.evidence.raw
+                continue
             assert result is None, cve
 
 
@@ -335,7 +362,6 @@ class TestApplicability:
         for cve, service, banner, version, port in [
             ("CVE-2023-44487", "http", "nginx 1.24.0", "1.24.0", 80),
             ("CVE-2023-42115", "smtp", "220 host ESMTP Exim 4.95", "4.95", 25),
-            ("CVE-2020-9273", "ftp", "220 ProFTPD 1.3.7 Server", "1.3.7", 21),
         ]:
             finding = _make_finding(
                 service, banner, port=port, confidence=Confidence.POSSIBLE
@@ -349,7 +375,6 @@ class TestApplicability:
         for service, banner, port in [
             ("http", "Apache httpd 2.4.65", 80),
             ("smtp", "220 host ESMTP Exim 4.95", 25),
-            ("ftp", "220 ProFTPD 1.3.7 Server", 21),
         ]:
             result = enrich_findings([_make_finding(service, banner, port=port)])[0]
             assert result.risk_score is None
