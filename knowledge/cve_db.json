@@ -179,6 +179,118 @@
         "https://nvd.nist.gov/vuln/detail/CVE-2016-6664"
       ],
       "last_verified": "2026-12-16"
+    },
+    {
+      "service": "http",
+      "product": "Apache httpd",
+      "version_gte": "2.4.17",
+      "version_lte": "2.4.71",
+      "cve_refs": ["CVE-2026-137827"],
+      "cvss_score": 9.8,
+      "severity": "critical",
+      "description": "Apache HTTP Server 2.4.17–2.4.71 missing synchronization in mod_http2: concurrent HTTP/2 requests to a resource requiring a reverse DNS lookup can corrupt heap memory and crash a child process, possibly leading to remote code execution. Fix: 2.4.72 (2026-12-09). CVSS 3.1 base score 9.8 (CISA-ADP/NVD), vector CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H. PRECONDITIONS (not verifiable from banner): HTTP/2 enabled AND a configuration that performs reverse DNS lookups of the client address (such as Require host or HostnameLookups On). APPLICABILITY UNKNOWN — NOT CONFIRMED: a matching version only identifies potential exposure; exploitability depends on server configuration.",
+      "source": "Apache HTTP Server 2.4 security advisory and NVD CVE record (CVE-2026-137827)",
+      "source_url": [
+        "https://nvd.nist.gov/vuln/detail/CVE-2026-137827",
+        "https://httpd.apache.org/security/vulnerabilities_24.html"
+      ],
+      "last_verified": "2026-12-16"
+    },
+    {
+      "service": "http",
+      "product": "Apache httpd",
+      "version_gte": "2.4.17",
+      "version_lte": "2.4.71",
+      "cve_refs": ["CVE-2026-130807"],
+      "cvss_score": 9.8,
+      "severity": "critical",
+      "description": "Apache HTTP Server 2.4.17–2.4.71 use-after-free in mod_ssl during connection shutdown with HTTP/2: an unauthenticated TLS protocol error on an HTTP/2 connection with requests in progress can crash a child process or possibly execute arbitrary code. Fix: 2.4.72 (2026-12-09). CVSS 3.1 base score 9.8 (CISA-ADP/NVD; Apache rates it important), vector CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H. PRECONDITIONS (not verifiable from banner): mod_ssl enabled and HTTP/2 over TLS (Protocols h2). APPLICABILITY UNKNOWN — NOT CONFIRMED: a matching version only identifies potential exposure; exploitability depends on server configuration.",
+      "source": "Apache HTTP Server 2.4 security advisory and NVD CVE record (CVE-2026-130807)",
+      "source_url": [
+        "https://nvd.nist.gov/vuln/detail/CVE-2026-130807",
+        "https://httpd.apache.org/security/vulnerabilities_24.html"
+      ],
+      "last_verified": "2026-12-16"
+    },
+    {
+      "service": "http",
+      "product": "Apache httpd",
+      "version_gte": "2.4.0",
+      "version_lte": "2.4.59",
+      "cve_refs": ["CVE-2024-38475"],
+      "cvss_score": 9.1,
+      "severity": "critical",
+      "description": "Apache HTTP Server 2.4.0–2.4.59 improper output escaping in mod_rewrite when the first segment of a server-context substitution uses backreferences or variables; can map URLs to filesystem locations for code execution or source disclosure. Fix: 2.4.60 (2024-07-01). CVSS 3.1 base score 9.1 (NVD), vector CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:N. PRECONDITIONS (not verifiable from banner): mod_rewrite loaded with a server-context RewriteRule using a backreference or variable as the first substitution segment. APPLICABILITY UNKNOWN — NOT CONFIRMED: a matching version only identifies potential exposure; exploitability depends on RewriteRule configuration.",
+      "source": "Apache HTTP Server 2.4 security advisory and NVD CVE record (CVE-2024-38475)",
+      "source_url": [
+        "https://nvd.nist.gov/vuln/detail/CVE-2024-38475",
+        "https://httpd.apache.org/security/vulnerabilities_24.html"
+      ],
+      "last_verified": "2026-12-16"
+    },
+    {
+      "service": "http",
+      "product": "Apache httpd",
+      "version_gte": "2.4.0",
+      "version_lte": "2.4.59",
+      "cve_refs": ["CVE-2024-39573"],
+      "cvss_score": 7.5,
+      "severity": "high",
+      "description": "Apache HTTP Server 2.4.0–2.4.59 potential SSRF in mod_rewrite when unsafe RewriteRules unexpectedly set up URLs to be handled by mod_proxy. Fix: 2.4.60 (2024-07-01). CVSS 3.1 base score 7.5 (CISA-ADP/NVD), vector CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N; Apache rates it moderate. PRECONDITIONS (not verifiable from banner): mod_proxy and mod_rewrite loaded, and unsafe RewriteRule configuration. APPLICABILITY UNKNOWN — NOT CONFIRMED: a matching version only identifies potential exposure; exploitability depends on server configuration.",
+      "source": "Apache HTTP Server 2.4 security advisory and NVD CVE record (CVE-2024-39573)",
+      "source_url": [
+        "https://nvd.nist.gov/vuln/detail/CVE-2024-39573",
+        "https://httpd.apache.org/security/vulnerabilities_24.html"
+      ],
+      "last_verified": "2026-12-16"
+    },
+    {
+      "service": "http",
+      "product": "nginx",
+      "version_gte": "1.9.5",
+      "version_lte": "1.25.2",
+      "cve_refs": ["CVE-2023-44487"],
+      "cvss_score": 7.5,
+      "severity": "high",
+      "description": "nginx 1.9.5–1.25.2 HTTP/2 Rapid Reset denial of service via rapid stream cancellation (RST_STREAM) and server resource exhaustion. Fix: 1.25.3 (2023-10-24). CVSS 3.1 base score 7.5 (NVD), vector CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H. PRECONDITION (not verifiable from banner): HTTP/2 must be enabled; nginx default keepalive_requests limits may reduce impact. APPLICABILITY UNKNOWN — NOT CONFIRMED: a matching version only identifies potential exposure; exploitability depends on HTTP/2 configuration.",
+      "source": "NVD CVE record and nginx CHANGES (CVE-2023-44487)",
+      "source_url": [
+        "https://nvd.nist.gov/vuln/detail/CVE-2023-44487",
+        "https://nginx.org/en/CHANGES"
+      ],
+      "last_verified": "2026-12-16"
+    },
+    {
+      "service": "smtp",
+      "product": "Exim",
+      "version_gte": null,
+      "version_lte": "4.96.0",
+      "cve_refs": ["CVE-2023-42115"],
+      "cvss_score": 9.8,
+      "severity": "critical",
+      "description": "Exim before 4.96.1 AUTH out-of-bounds write in the SMTP EXTERNAL authentication subsystem: an unauthenticated attacker can send malformed data and possibly execute code as the Exim service account. Fix: 4.96.1 (and 4.97). CVSS 3.0 base score 9.8 (ZDI/NVD), vector CVSS:3.0/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H. PRECONDITION (not verifiable from banner): AUTH EXTERNAL must be configured/offered; SentinelX reads the SMTP banner and does not perform an EHLO handshake. APPLICABILITY UNKNOWN — NOT CONFIRMED: a matching version only identifies potential exposure. Distribution backports may fix the issue while keeping an older upstream version.",
+      "source": "NVD CVE record and Exim security advisory CVE-2023-zdi.txt (CVE-2023-42115)",
+      "source_url": [
+        "https://nvd.nist.gov/vuln/detail/CVE-2023-42115",
+        "https://www.exim.org/static/doc/security/CVE-2023-zdi.txt"
+      ],
+      "last_verified": "2026-12-16"
+    },
+    {
+      "service": "ftp",
+      "product": "ProFTPD",
+      "version_gte": "1.3.7",
+      "version_lte": "1.3.7",
+      "cve_refs": ["CVE-2020-9273"],
+      "cvss_score": 8.8,
+      "severity": "high",
+      "description": "ProFTPD 1.3.7 use-after-free in alloc_pool via an interrupted FTP data transfer channel; possible remote code execution. NVD lists ProFTPD 1.3.7 as affected; vendor Issue #903 NEWS lists the fix in 1.3.7rc3 and backport 1.3.6c (1.3.7 final was released after the fix, so exact released-version applicability is uncertain). CVSS 3.1 base score 8.8 (NVD), vector CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H. PRECONDITION (not verifiable from banner): authenticated FTP session (PR:L) able to start a data transfer; SentinelX does not authenticate or interrupt transfers. APPLICABILITY UNKNOWN — NOT CONFIRMED: a matching version only identifies potential exposure.",
+      "source": "NVD CVE record and ProFTPD Issue #903 release notes (CVE-2020-9273)",
+      "source_url": [
+        "https://nvd.nist.gov/vuln/detail/CVE-2020-9273",
+        "https://github.com/proftpd/proftpd/issues/903"
+      ],
+      "last_verified": "2026-12-16"
     }
   ]
 }
