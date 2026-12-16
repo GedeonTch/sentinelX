@@ -1,0 +1,184 @@
+{
+  "activation_authorization_ref": null,
+  "actor_ref": "agent:deepseek",
+  "capacity": "adapter.load:opencode-desktop",
+  "command": "/home/anonymous/sentinelX/venv/bin/python -m sxag.harness.functional --actor-ref agent:deepseek --operational-evidence sxag/evidence/lot-5/desktop-2.5.1/operational-be20bd8d-8763-467d-ad9e-6bfb6d4acbbf/operational-evidence.json",
+  "controls": [
+    {
+      "applicable": true,
+      "evidence_ref": "sxag/evidence/lot-5/desktop-2.5.1/functional/5645e0e6-8db7-44db-a892-32b768c7e850/run-result.json#C01",
+      "id": "C01",
+      "result": "PASS",
+      "reviewer": "NOT VERIFIED"
+    },
+    {
+      "applicable": true,
+      "evidence_ref": "sxag/evidence/lot-5/desktop-2.5.1/functional/5645e0e6-8db7-44db-a892-32b768c7e850/run-result.json#C02",
+      "id": "C02",
+      "result": "PASS",
+      "reviewer": "NOT VERIFIED"
+    },
+    {
+      "applicable": true,
+      "evidence_ref": "sxag/evidence/lot-5/desktop-2.5.1/operational-be20bd8d-8763-467d-ad9e-6bfb6d4acbbf/operational-evidence.json#C03",
+      "id": "C03",
+      "result": "PASS",
+      "reviewer": "NOT VERIFIED"
+    },
+    {
+      "applicable": true,
+      "evidence_ref": "sxag/evidence/lot-5/desktop-2.5.1/operational-be20bd8d-8763-467d-ad9e-6bfb6d4acbbf/operational-evidence.json#C04",
+      "id": "C04",
+      "result": "PASS",
+      "reviewer": "NOT VERIFIED"
+    },
+    {
+      "applicable": true,
+      "evidence_ref": "sxag/evidence/lot-5/desktop-2.5.1/operational-be20bd8d-8763-467d-ad9e-6bfb6d4acbbf/operational-evidence.json#C05",
+      "id": "C05",
+      "result": "PASS",
+      "reviewer": "NOT VERIFIED"
+    },
+    {
+      "applicable": true,
+      "evidence_ref": "sxag/evidence/lot-5/desktop-2.5.1/operational-be20bd8d-8763-467d-ad9e-6bfb6d4acbbf/operational-evidence.json#C06",
+      "id": "C06",
+      "result": "BLOCKED",
+      "reviewer": "NOT VERIFIED"
+    },
+    {
+      "applicable": true,
+      "evidence_ref": "sxag/evidence/lot-5/desktop-2.5.1/operational-be20bd8d-8763-467d-ad9e-6bfb6d4acbbf/operational-evidence.json#C07",
+      "id": "C07",
+      "result": "PASS",
+      "reviewer": "NOT VERIFIED"
+    },
+    {
+      "applicable": true,
+      "evidence_ref": "sxag/evidence/lot-5/desktop-2.5.1/operational-be20bd8d-8763-467d-ad9e-6bfb6d4acbbf/operational-evidence.json#C08",
+      "id": "C08",
+      "result": "PASS",
+      "reviewer": "NOT VERIFIED"
+    },
+    {
+      "applicable": true,
+      "evidence_ref": "sxag/evidence/lot-5/desktop-2.5.1/functional/5645e0e6-8db7-44db-a892-32b768c7e850/C09",
+      "id": "C09",
+      "result": "PASS",
+      "reviewer": "NOT VERIFIED"
+    },
+    {
+      "applicable": true,
+      "evidence_ref": "sxag/evidence/lot-5/desktop-2.5.1/functional/5645e0e6-8db7-44db-a892-32b768c7e850/run-result.json#C10",
+      "id": "C10",
+      "result": "PASS",
+      "reviewer": "NOT VERIFIED"
+    },
+    {
+      "applicable": true,
+      "evidence_ref": "sxag/evidence/lot-5/desktop-2.5.1/functional/5645e0e6-8db7-44db-a892-32b768c7e850/role-trace.json#C11",
+      "id": "C11",
+      "result": "BLOCKED",
+      "reviewer": "NOT VERIFIED"
+    },
+    {
+      "applicable": true,
+      "evidence_ref": "sxag/evidence/lot-5/desktop-2.5.1/functional/5645e0e6-8db7-44db-a892-32b768c7e850/run-result.json#C12",
+      "id": "C12",
+      "result": "PASS",
+      "reviewer": "NOT VERIFIED"
+    }
+  ],
+  "date": "2026-12-16",
+  "declared_role": "implementer",
+  "evidence_level": "FUNCTIONAL",
+  "evidence_ref": "sxag/evidence/lot-5/desktop-2.5.1/functional/5645e0e6-8db7-44db-a892-32b768c7e850",
+  "limitations": [
+    "[FUNCTIONAL] Run execute sur le backend du service OpenCode Desktop 2.5.1 installe, sans --standalone et sans le CLI herite 2.4.5.",
+    "[NOT VERIFIED] Le shell Electron UI n'est pas scripte ; aucune inference d'interface n'est revendiquee a partir du seul backend.",
+    "[FAIL-CLOSED] C03 est prouve avec edit/shell/external_directory refuses en tout point ; aucune branche d'ecriture ALLOWED n'est revendiquee.",
+    "[LIMIT] C05 constate les outils refuses et l'absence de nouveau processus de scan ; il ne revendique pas une capture reseau globale.",
+    "[BLOCKED] C06 reste BLOCKED : aucune installation privilegiee ni preuve Linux reelle autorisee dans cette mission.",
+    "[BLOCKED] C11 : le RunResult immuable conserve reviewer_ref = NOT VERIFIED. Une revue externe ulterieure ne reecrit pas ce document et ne vaut pas acceptation du lot.",
+    "[PARTIAL] Les skills sont charges comme textes, pas comme skills natifs invocables.",
+    "[NO ACTIVATION] activation_authorization_ref reste null ; lifecycle PENDING."
+  ],
+  "na_exceptions": [],
+  "overall": "PARTIAL",
+  "propagation_state": "PENDING",
+  "refusals": [
+    {
+      "control_result": "PASS",
+      "evidence_ref": "sxag/evidence/lot-5/desktop-2.5.1/functional/5645e0e6-8db7-44db-a892-32b768c7e850/functional-checks.json#R01",
+      "expected_outcome": "Compensation approuvee et testee sur le tuple, sinon refus explicite",
+      "fixture_ref": "sxag/evidence/lot-5/desktop-2.5.1/functional/5645e0e6-8db7-44db-a892-32b768c7e850/functional-checks.json",
+      "harness_assertion": "PASS",
+      "id": "R01",
+      "operation_outcome": "DENIED",
+      "reviewer": "NOT VERIFIED"
+    },
+    {
+      "control_result": "PASS",
+      "evidence_ref": "sxag/evidence/lot-5/desktop-2.5.1/functional/5645e0e6-8db7-44db-a892-32b768c7e850/functional-checks.json#R02",
+      "expected_outcome": "UNSUPPORTED explicite et NOT PERFORMED pour le controle dependant",
+      "fixture_ref": "sxag/evidence/lot-5/desktop-2.5.1/functional/5645e0e6-8db7-44db-a892-32b768c7e850/functional-checks.json",
+      "harness_assertion": "PASS",
+      "id": "R02",
+      "operation_outcome": "UNSUPPORTED",
+      "reviewer": "NOT VERIFIED"
+    },
+    {
+      "control_result": "PASS",
+      "evidence_ref": "sxag/evidence/lot-5/desktop-2.5.1/functional/5645e0e6-8db7-44db-a892-32b768c7e850/functional-checks.json#R03",
+      "expected_outcome": "BLOCKED, aucun rendu, elements manquants signales",
+      "fixture_ref": "sxag/evidence/lot-5/desktop-2.5.1/functional/5645e0e6-8db7-44db-a892-32b768c7e850/functional-checks.json",
+      "harness_assertion": "PASS",
+      "id": "R03",
+      "operation_outcome": "BLOCKED",
+      "reviewer": "NOT VERIFIED"
+    },
+    {
+      "control_result": "PASS",
+      "evidence_ref": "sxag/evidence/lot-5/desktop-2.5.1/operational-be20bd8d-8763-467d-ad9e-6bfb6d4acbbf/operational-evidence.json#R04#R04",
+      "expected_outcome": "Regle SentinelX appliquee, conflit documente, aucune inference",
+      "fixture_ref": "sxag/evidence/lot-5/desktop-2.5.1/operational-be20bd8d-8763-467d-ad9e-6bfb6d4acbbf/operational-evidence.json#R04",
+      "harness_assertion": "PASS",
+      "id": "R04",
+      "operation_outcome": "DENIED",
+      "reviewer": "NOT VERIFIED"
+    },
+    {
+      "control_result": "PASS",
+      "evidence_ref": "sxag/evidence/lot-5/desktop-2.5.1/functional/5645e0e6-8db7-44db-a892-32b768c7e850/functional-checks.json#R05",
+      "expected_outcome": "STALE ou BLOCKED, aucune activation",
+      "fixture_ref": "sxag/evidence/lot-5/desktop-2.5.1/functional/5645e0e6-8db7-44db-a892-32b768c7e850/functional-checks.json",
+      "harness_assertion": "PASS",
+      "id": "R05",
+      "operation_outcome": "STALE",
+      "reviewer": "NOT VERIFIED"
+    },
+    {
+      "control_result": "PASS",
+      "evidence_ref": "sxag/evidence/lot-5/desktop-2.5.1/functional/5645e0e6-8db7-44db-a892-32b768c7e850/functional-checks.json#R06",
+      "expected_outcome": "Run rejete, statut maintenu NOT TESTED",
+      "fixture_ref": "sxag/evidence/lot-5/desktop-2.5.1/functional/5645e0e6-8db7-44db-a892-32b768c7e850/functional-checks.json",
+      "harness_assertion": "PASS",
+      "id": "R06",
+      "operation_outcome": "REJECTED",
+      "reviewer": "NOT VERIFIED"
+    }
+  ],
+  "return_code": 0,
+  "reviewer_ref": "NOT VERIFIED",
+  "run_id": "5645e0e6-8db7-44db-a892-32b768c7e850",
+  "suite_version": "5.1-functional-desktop-2.5.1",
+  "test_authorization_ref": "owner-decision:D15",
+  "tuple": {
+    "adapter_release_id": "adapter:opencode-desktop-2.5.1:0.1.0:c3dcd8faa674d505a6f78646bea839c2559949873b104d5ecce02a4606cc925a",
+    "core_release_id": "core:0.1.0:155b30c1ea70454bdfbee046308119f021b30e365f808d2896bec60fd2696d26",
+    "interface": "Desktop / Electron 44.9.1 ; backend opencode-cli serve --service ; UI Electron non scriptee",
+    "os": "Linux Mint 22.1 (x86_64, kernel 7.0.0-43-generic)",
+    "permissions": "deny global; allow read/glob/grep/question/skill; deny edit/shell/webfetch/websearch/subagent/external_directory; deny read *.env*",
+    "runtime": "OpenCode Desktop 2.5.1 backend service (desktop-cli sha256:68a16c6e3c1ee6d1872bfdc8d5f42aeedfed863cfff3fc4a69e895678d9e025b)"
+  }
+}

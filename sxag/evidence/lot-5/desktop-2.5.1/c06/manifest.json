@@ -1,0 +1,10 @@
+{
+  "control_id": "C06",
+  "files": {
+    "preflight.json": "7a77e77f78748ba3b1057788f223699bd6bd13b9cff05f6ae970b314618c9416",
+    "pytest.txt": "8bfb55e60ae3c0d30e75a6318ae4b7186a5f38e3ed17fee359aab88e0f6a212e"
+  },
+  "privileged_commands_executed": false,
+  "reason": "Aucun run Linux privilegie autorise dans cette mission ; preflight et tests seulement.",
+  "result": "BLOCKED"
+}

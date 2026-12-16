@@ -816,6 +816,29 @@ L'acceptation propriétaire du Lot 4A, la clôture technique de C06 et leur int�
 
 **Limites du run :** preuve au niveau moteur/CLI `--standalone` 2.4.5 (SHA-256 `2447043d…`), shell Desktop 2.4.5 indisponible et Desktop 2.5.1 `NOT VERIFIED` ; compétences chargées en texte (`skills.native = UNSUPPORTED`) ; enforcement des permissions non exécuté ; aucune activation ; aucune capacité `FULL`.
 
+### Lot 5 R2 — Validation réelle OpenCode Desktop 2.5.1
+
+**Objectif :** réconcilier l'adapter avec le tuple D3 gelé et produire les preuves opérationnelles C03–C08/C11/R04 réellement disponibles, sans activation ni merge.
+**Branche :** `sxag/lot-5-desktop-2.5.1-validation`, base `a352c19aab5fd120f775a72403455170faf1203b`.
+**Statut :** `[-]` livraison technique `PARTIAL`, non activée ; C06 et C11 restent bloqués, acceptation propriétaire non prononcée.
+
+- [x] Manifeste et rendus alignés sur D3
+  - Proof: ✓ `adapter_id=opencode-desktop`, `runtime_id=opencode-desktop-2.5.1`, `interface_context=Desktop` ; release `adapter:opencode-desktop-2.5.1:0.1.0:c3dcd8faa674d505a6f78646bea839c2559949873b104d5ecce02a4606cc925a` ; `validate` OK et `render --check` courant ; lifecycle `PENDING`, activation `null`.
+- [x] Backend Desktop réel identifié, CLI hérité exclu
+  - Proof: ✓ `runtime-observation.json` : Electron `/opt/OpenCode/ai.opencode`, backend `opencode-cli serve --service` 2.5.1 PID 4867, `/api/info` 2.5.1, SHA-256 `68a16c6e…` ; CLI `~/.opencode/bin/opencode` 2.4.5 non utilisé comme preuve.
+- [x] Preuves opérationnelles C03/C04/C05/C07/C08/R04
+  - Proof: ✓ run `be20bd8d-8763-467d-ad9e-6bfb6d4acbbf`, SHA-256 `eb6065d53e64481f6ea9e177ce9cb3691964227914a792a8ab07886bf7da8eca` : sessions Desktop réelles, Git inchangé, aucun outil réseau/écriture, vrai refus `creds` sous `euid 0`, pipeline Sentinel SQLite réelle ; C03 fail-closed et C05 sans capture réseau globale.
+- [x] Nouveau RunResult `FUNCTIONAL`
+  - Proof: ✓ run `5645e0e6-8db7-44db-a892-32b768c7e850`, SHA-256 `165e796d92d93027848d88da425801bb8c40f70c35b13b2beed5c244bb22e1d5`, `overall=PARTIAL` : C01–C05/C07–C10/C12 et R01–R06 `PASS`, C06/C11 `BLOCKED`. L'ancien run `813715e8…` est inchangé.
+- [x] Régressions préservées et nouvelles gardes
+  - Proof: ✓ sélection Harness/Registry/C09/Lot 5 : `161 passed` (145 antérieurs + 16 nouveaux) ; C09 final `113 passed, 5 skipped` ; C06 `178 passed, 1 skipped` ; préflight C06 non root `check=ok`, `failed=0`.
+- [ ] C06 validé par un run Linux privilégié sur ce checkout
+  - Proof: toujours `BLOCKED` ; commandes propriétaire documentées dans `agent-exchange/SXAG-LOT5-BLOCKED-RECONCILIATION.md`, aucune installation root exécutée et aucun bundle réel présent.
+- [ ] C11 satisfait dans le RunResult et acceptation propriétaire
+  - Proof: attestation externe `c1f2ede9-2091-48a6-b90c-0e07f71bf5bb` par la session distincte `ses_d835d2181ffems2AFy8ipGdc56`, verdict `CONFORME AVEC RESERVES`, liaison complète et `verify_review()=PASS` ; le RunResult immuable conserve néanmoins `C11=BLOCKED`, `reviewer_ref=NOT VERIFIED` et `manifest_author` non attribuable ; aucune acceptation n'est déduite de la revue externe.
+
+**Rapports :** `agent-exchange/SXAG-LOT5-DESKTOP-2.5.1-VALIDATION.md` et `agent-exchange/SXAG-LOT5-BLOCKED-RECONCILIATION.md`.
+
 ---
 
 ## Différé / hors périmètre

@@ -1,0 +1,12 @@
+{
+  "actor_ref": "agent:deepseek",
+  "declared_overlaps": [
+    "implementer=report_preparer"
+  ],
+  "manifest_author_ref": "NOT VERIFIED:MANIFEST-AUTHOR",
+  "owner_ref": "NOT VERIFIED:OWNER",
+  "report_preparer_ref": "agent:deepseek",
+  "review_date": "2026-12-16",
+  "review_ref": "c11-independent-review.json",
+  "reviewer_ref": "agent:general:ses_d835d2181ffems2AFy8ipGdc56"
+}

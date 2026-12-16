@@ -1,0 +1,58 @@
+{
+  "evidence_kind": "desktop_runtime_observation",
+  "identity": {
+    "api": {
+      "hostname": "Guardian",
+      "pid": 4867,
+      "urls": [
+        "http://127.0.0.1:49374"
+      ],
+      "version": "2.5.1"
+    },
+    "desktop_cli": "/home/anonymous/.config/ai.opencode.desktop/cli/2.5.1-x64/opencode-cli",
+    "desktop_cli_sha256": "68a16c6e3c1ee6d1872bfdc8d5f42aeedfed863cfff3fc4a69e895678d9e025b",
+    "desktop_cli_version": "opencode v2.5.1",
+    "electron_ui_automated": false,
+    "runtime_id": "opencode-desktop-2.5.1",
+    "service": {
+      "id": "826207f6-3042-4fe7-9608-38b537db49d4",
+      "pid": 4867,
+      "url": "http://127.0.0.1:49374",
+      "version": "2.5.1"
+    },
+    "standalone": false
+  },
+  "legacy_cli": {
+    "path": "/home/anonymous/.opencode/bin/opencode",
+    "used_as_desktop_proof": false,
+    "version": "opencode v2.4.5"
+  },
+  "note": "Preuve backend Desktop 2.5.1 ; UI Electron observee comme processus mais non scriptee.",
+  "observed_at": "2026-12-16T01:57:50.375711+00:00",
+  "processes": [
+    {
+      "executable": "/opt/OpenCode/ai.opencode",
+      "pid": 4750,
+      "role": "electron_application"
+    },
+    {
+      "annotations": {
+        "_version": "2.5.1",
+        "lsb-release": "Linux Mint 22.1",
+        "plat": "Linux",
+        "ver": "44.9.1"
+      },
+      "pid": 4858,
+      "role": "crashpad_annotations"
+    },
+    {
+      "arguments": [
+        "serve",
+        "--service"
+      ],
+      "executable": "/home/anonymous/.config/ai.opencode.desktop/cli/2.5.1-x64/opencode-cli",
+      "pid": 4867,
+      "role": "desktop_backend"
+    }
+  ]
+}
