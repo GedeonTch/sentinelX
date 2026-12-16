@@ -11,7 +11,9 @@ Les documents sont conservés **tels quels**, avec leurs noms, manifestes, somme
 | Référence | Rôle |
 |---|---|
 | `docs/MASTER-REFERENCE.md` | **Référence canonique** des décisions approuvées, du périmètre, de l'architecture et de l'ordre de la feuille de route. |
-| `docs/IMPLEMENTATION-TRACKING.md` | **État opérationnel** des tickets : statuts, commits, preuves, réserves et points en attente. |
+| `docs/IMPLEMENTATION-TRACKING.md` | **État opérationnel** des tickets : statuts, commits, preuves, réserves et points en attente. SCAN-01 y est consigné `OWNER ACCEPTED WITH RESERVATIONS`. |
+| `agent-exchange/scan-01/SCAN-01-LOT-3-IMPLEMENTATION-REPORT.md` | Rapport d'implémentation SCAN-01 (Lots 1–3 ; détail du Lot 3) : D-2/D-6/D-13, résultats de tests et réserves. |
+| `agent-exchange/scan-01/SCAN-01-GLOBAL-INDEPENDENT-REVIEW-GLM53.md` | Contre-revue indépendante globale GLM-5.3 (`PASS WITH RESERVATIONS`), conservée **telle que livrée** ; en-tête `IN_PROGRESS` d'origine, verdict en §14. |
 | `docs/project-reference/roadmap-v2.2-final/` | **Paquet de référence V2.2** conservé intégralement : plan global, table des tickets, spécifications A1, master reference et tracking proposés, transmission, diffs, manifeste, sommes SHA-256 et skills proposés. Fichiers originaux non réécrits. |
 | `docs/project-reference/historical-references/docs-proposses/` | **Documents historiques** : versions antérieures, audits et variantes de travail. Aucune autorité actuelle. |
 | `docs/project-reference/dec-05-cred-01-preparation.md` | **Proposition de travail** pour DEC-05 et CRED-01. Ce n'est pas une décision. |
