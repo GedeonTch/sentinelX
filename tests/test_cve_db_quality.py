@@ -56,11 +56,15 @@ def _make_finding(service, service_version, port=22):
     )
 
 
-def _entry(entries, service, product):
-    matches = [
+def _entries(entries, service, product):
+    return [
         e for e in entries
         if e["service"] == service and e.get("product", "").lower() == product.lower()
     ]
+
+
+def _entry(entries, service, product):
+    matches = _entries(entries, service, product)
     assert len(matches) == 1, f"expected one {service}/{product} entry, got {len(matches)}"
     return matches[0]
 
@@ -114,8 +118,12 @@ class TestProvenance:
         entries = _load_entries()
         dnsmasq = _entry(entries, "domain", "dnsmasq")
         assert any("thekelleys.org.uk/dnsmasq/CHANGELOG" in u for u in dnsmasq["source_url"])
-        nginx = _entry(entries, "http", "nginx")
-        assert any("nginx-announce/2018/000220.html" in u for u in nginx["source_url"])
+        nginx_entries = _entries(entries, "http", "nginx")
+        assert any(
+            "nginx-announce/2018/000220.html" in u
+            for entry in nginx_entries
+            for u in entry["source_url"]
+        )
 
     def test_no_duplicate_cve_refs_in_entries(self):
         for entry in _load_entries():
@@ -256,10 +264,22 @@ class TestNginxRange:
     """nginx advisory: both CVEs affect 1.9.5-1.15.5, fixed in 1.15.6 and
     1.14.1. The single-range entry covers the stable branch 1.9.5-1.14.0.
     The 1.15.0-1.15.5 mainline branch is a documented limitation.
+    Phase 2B adds a separate CVE-2023-44487 nginx entry; these tests stay
+    scoped to the Phase 2A entry (CVE-2018-16843, CVE-2018-16844).
     """
 
+    def _entry_2018(self):
+        matches = [
+            e for e in _load_entries()
+            if e.get("service") == "http"
+            and e.get("product") == "nginx"
+            and "CVE-2018-16843" in e.get("cve_refs", [])
+        ]
+        assert len(matches) == 1
+        return matches[0]
+
     def test_entry_bounds(self):
-        entry = _entry(_load_entries(), "http", "nginx")
+        entry = self._entry_2018()
         assert entry["version_gte"] == "1.9.5"
         assert entry["version_lte"] == "1.14.0"
         assert entry["cve_refs"] == ["CVE-2018-16843", "CVE-2018-16844"]
@@ -267,7 +287,7 @@ class TestNginxRange:
     @pytest.mark.parametrize("version", ["1.9.5", "1.10.0", "1.14.0"])
     def test_affected_versions_match_both_cves(self, version):
         result = _lookup_cve(
-            "http", f"nginx {version}", version, kb_entries=_load_entries()
+            "http", f"nginx {version}", version, kb_entries=[self._entry_2018()]
         )
         assert result is not None
         assert set(result["cve_refs"]) == {"CVE-2018-16843", "CVE-2018-16844"}
@@ -275,28 +295,39 @@ class TestNginxRange:
     @pytest.mark.parametrize("version", ["1.9.4", "1.14.1", "1.15.6"])
     def test_just_outside_or_fixed_versions_do_not_match(self, version):
         result = _lookup_cve(
-            "http", f"nginx {version}", version, kb_entries=_load_entries()
+            "http", f"nginx {version}", version, kb_entries=[self._entry_2018()]
         )
         assert result is None
 
 
 class TestApacheAndMysqlRanges:
+    def _legacy_apache_entry(self, cve):
+        matches = [
+            e for e in _load_entries()
+            if e.get("service") == "http" and e.get("cve_refs") == [cve]
+        ]
+        assert len(matches) == 1
+        return matches[0]
+
     def test_apache_2450_matches_only_cve_2021_42013_entry(self):
         result = _lookup_cve(
-            "http", "Apache httpd 2.4.50", "2.4.50", kb_entries=_load_entries()
+            "http", "Apache httpd 2.4.50", "2.4.50",
+            kb_entries=[self._legacy_apache_entry("CVE-2021-42013")],
         )
         assert result is not None
         assert result["cve_refs"] == ["CVE-2021-42013"]
 
     def test_apache_2451_fixed_does_not_match(self):
         result = _lookup_cve(
-            "http", "Apache httpd 2.4.51", "2.4.51", kb_entries=_load_entries()
+            "http", "Apache httpd 2.4.51", "2.4.51",
+            kb_entries=[self._legacy_apache_entry("CVE-2021-42013")],
         )
         assert result is None
 
     def test_apache_2449_still_matches_cve_2021_41773(self):
         result = _lookup_cve(
-            "http", "Apache httpd 2.4.49", "2.4.49", kb_entries=_load_entries()
+            "http", "Apache httpd 2.4.49", "2.4.49",
+            kb_entries=[self._legacy_apache_entry("CVE-2021-41773")],
         )
         assert result is not None
         assert result["cve_refs"] == ["CVE-2021-41773"]
@@ -333,7 +364,11 @@ class TestApacheAndMysqlRanges:
         entries = _load_entries()
         dnsmasq = _entry(entries, "domain", "dnsmasq")
         assert (dnsmasq["cvss_score"], dnsmasq["severity"]) == (9.8, "critical")
-        nginx = _entry(entries, "http", "nginx")
+        nginx_entries = _entries(entries, "http", "nginx")
+        assert len(nginx_entries) == 2
+        nginx = next(
+            e for e in nginx_entries if "CVE-2018-16843" in e["cve_refs"]
+        )
         assert (nginx["cvss_score"], nginx["severity"]) == (7.5, "high")
         mysql_entries = [
             e for e in entries
