@@ -1215,6 +1215,19 @@ def _run_pipeline(
             except Exception as exc:
                 result.add("cve_enrichment", "failed", str(exc))
 
+        try:
+            from detect.service_detection import get_cve_kb_status
+            kb_status = get_cve_kb_status()
+        except (KeyboardInterrupt, typer.Abort):
+            raise
+        except Exception:
+            kb_status = None
+        if kb_status is not None and kb_status != "ok":
+            display(
+                f"[yellow]CVE enrichment degraded: knowledge base {kb_status}. "
+                "Findings may lack CVE references.[/yellow]"
+            )
+
         # ── Step 6 — Misconfiguration detection ───────────────────────────────
         active_step = "misconfig_detection"
         misconfig_findings = []
