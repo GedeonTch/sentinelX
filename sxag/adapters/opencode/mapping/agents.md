@@ -28,6 +28,6 @@ restent dans `sxag/core/agents/` et sont charges par reference `{file:...}`.
 ## Etat
 
 `PARTIAL / FUNCTIONAL` pour le chargement des quatre agents : presence,
-mode, description et texte resolu verifies sur OpenCode 2.4.5. Aucune
+mode, description et texte resolu verifies sur le backend Desktop 2.5.1. Aucune
 invocation d'agent n'est executee ; l'enforcement des permissions reste
 `NOT TESTED`.

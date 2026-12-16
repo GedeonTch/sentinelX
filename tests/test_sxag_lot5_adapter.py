@@ -504,21 +504,34 @@ def test_functional_helpers_on_the_real_repository():
 
 
 def test_functional_requires_the_declared_runtime_version(tmp_path):
-    from sxag.harness import functional
+    from sxag.harness.desktop import verify_backend_identity
 
-    if sys.platform != "linux":
-        pytest.skip("faux binaire linux uniquement")
-    cli = tmp_path / "opencode"
-    cli.write_text("#!/bin/sh\necho 2.5.1\n", encoding="utf-8")
-    cli.chmod(0o755)
+    executable = tmp_path / "opencode-cli"
+    executable.write_bytes(b"desktop-2.5.1-test-binary\n")
+    service = {
+        "id": "service-test",
+        "version": "2.4.5",
+        "url": "http://127.0.0.1:49374",
+        "pid": 1234,
+    }
+    info = {"version": "2.5.1", "pid": 1234, "hostname": "test", "urls": []}
     with pytest.raises(BlockedError):
-        functional.build_functional_document(
-            repo=REPO_ROOT,
-            cli=cli,
-            out=tmp_path / "out",
-            actor_ref=ACTOR,
-            registry_root=tmp_path / "registry",
+        verify_backend_identity(
+            service,
+            info,
+            executable=executable,
+            cli_version="opencode v2.5.1",
         )
+    service["version"] = "2.5.1"
+    identity = verify_backend_identity(
+        service,
+        info,
+        executable=executable,
+        cli_version="opencode v2.5.1",
+    )
+    assert identity["runtime_id"] == "opencode-desktop-2.5.1"
+    assert identity["standalone"] is False
+    assert identity["electron_ui_automated"] is False
 
 
 def test_functional_invariants_are_preserved():
@@ -528,7 +541,7 @@ def test_functional_invariants_are_preserved():
     manifest = adapter.load_manifest()
     assert len(CONTROL_IDS) == 12
     assert len(REFUSAL_IDS) == 6
-    assert functional.SUITE_VERSION == "5.0-functional"
+    assert functional.SUITE_VERSION == "5.1-functional-desktop-2.5.1"
     assert functional.TEST_AUTHORIZATION_REF == "owner-decision:D15"
     assert any("[NOT VERIFIED]" in line for line in functional.LIMITATIONS)
     assert manifest["activation_authorization_ref"] is None

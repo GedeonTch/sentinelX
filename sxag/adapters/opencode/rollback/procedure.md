@@ -46,8 +46,8 @@ Lot 6.
 
    ```bash
    cd "$SANDBOX"
-   "$OPENCODE_245" debug config --standalone
-   "$OPENCODE_245" debug agents --standalone
+   "$OPENCODE_DESKTOP_CLI" debug config --standalone
+   "$OPENCODE_DESKTOP_CLI" debug agents --standalone
    ```
 
    Les deux commandes doivent reussir et contenir les 15 composants, chacun

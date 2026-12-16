@@ -1,7 +1,7 @@
 # Adapter OpenCode — SXAG Lot 5
 
-Renderer declaratif minimal pour le runtime OpenCode 2.4.5. Il n'est **pas
-active**, ne declare aucune capacite `FULL` et ne modifie aucun composant de
+Renderer declaratif minimal pour le runtime OpenCode Desktop 2.5.1
+(`runtime_id = opencode-desktop-2.5.1`). Il n'est **pas active**, ne declare aucune capacite `FULL` et ne modifie aucun composant de
 `sxag/core/`.
 
 ## Contenu
@@ -63,10 +63,14 @@ Lot 5. Le rollback restaure l'octet original et supprime son etat.
 ## Limites
 
 - Aucune activation : `activation_authorization_ref` reste `null`.
-- Le shell Desktop 2.4.5 n'est plus installe sur l'hote ; le binaire CLI
-  2.4.5 testé est byte-identique au CLI embarque Desktop 2.4.5 (SHA-256
-  `2447043d446e3de367d76f2b9b46983d317c53ec058e020178b13ec096c02181`).
-  L'integration Desktop elle-meme reste `NOT VERIFIED`.
-- L'enforcement des permissions n'est pas execute ; seules les regles
-  resolues sont inspectees.
+- Le tuple observe est le backend du service Desktop 2.5.1 installe
+  (`service.json` 2.5.1, `http://127.0.0.1:49374`, CLI Desktop SHA-256
+  `68a16c6e3c1ee6d1872bfdc8d5f42aeedfed863cfff3fc4a69e895678d9e025b`).
+  Le shell Electron n'est pas scripte ; aucune inference d'interface n'est
+  revendiquee.
+- L'ecriture est refusee en tout point (`deny edit` global), y compris dans le
+  projet : la frontiere est *fail-closed* et ne repose sur aucune exception.
+- La decouverte native des skills reste `UNSUPPORTED`.
+- C06 reste `BLOCKED` ; l'installation privilegiee exige une autorisation
+  proprietaire.
 - Aucune revue independante ; le manifeste reste `PENDING`.
