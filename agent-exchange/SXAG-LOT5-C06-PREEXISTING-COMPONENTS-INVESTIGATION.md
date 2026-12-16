@@ -622,7 +622,7 @@ grep -aE 'sxag|installer|sxag-c06-run|user(add|del)' /var/log/auth.log /var/log/
 | START | `551aec03-fdb4-4490-a23f-8f68954df637` | `e7bf609bb3a3e938424cb5650e47573b2f1fb1db` |
 | STEP (inspection des composants) | `77d498ba-f9a4-4034-ab4b-7c5b209fdc82` | `e7bf609bb3a3e938424cb5650e47573b2f1fb1db` |
 | STEP (analyse `--uninstall`, risques et rédaction du rapport) | `89b1e816-e603-4f16-8ac9-e5588a664331` | `e7bf609bb3a3e938424cb5650e47573b2f1fb1db` |
-| END | à compléter avant handoff | — |
+| END | `6ddff023-26f6-4e65-ab3b-15129c022056` | `5b46886999ca0bb4bfb63f6afa27091e92edf509` |
 
 ## Annexe C — Références
 
