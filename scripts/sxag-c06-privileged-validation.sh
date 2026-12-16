@@ -4,13 +4,15 @@
 #
 # Purpose
 #   Prepare and run, only when the owner explicitly asks for it, the documented
-#   privileged C06 scenario for the OpenCode Desktop 2.5.1 Lot 5 delivery.
+#   privileged C06 scenario for the OpenCode Desktop 2.5.1 Lot 5 delivery by
+#   verifying and reusing the conforming pre-existing Lot 4B C06 installation.
 #   The agent must never execute the privileged scenario; this script is for the
 #   owner to review and run from the normal user account.
 #
 # Source of truth
 #   - agent-exchange/SXAG-LOT5-BLOCKED-RECONCILIATION.md
 #   - sxag/harness/c06_linux/README.md
+#   - agent-exchange/SXAG-LOT5-C06-PREEXISTING-COMPONENTS-INVESTIGATION.md
 #
 # Usage
 #   bash scripts/sxag-c06-privileged-validation.sh --plan
@@ -18,39 +20,40 @@
 #       the exact privileged commands, and stops. No sudo is invoked.
 #
 #   bash scripts/sxag-c06-privileged-validation.sh --execute
-#       Runs the full documented C06 sequence. Sudo is invoked only for the
-#       four exact commands listed below; the sudo password is typed by the
-#       owner in the terminal and is never captured or logged.
+#       Verifies the pre-existing installation (read-only root-only file reads,
+#       metadata/hash checks), runs the documented installer --check, launches
+#       the real C06 scenario and collects the results and bundle. Sudo is
+#       invoked only for the four exact commands listed below; the sudo password
+#       is typed by the owner in the terminal and is never captured or logged.
 #
 #   Options: --yes (skip the interactive confirmation), --skip-tests,
 #            --evidence-root DIR, --help.
 #
-# Privileged commands (exact, documented)
-#   1. sudo -- python3 -m sxag.harness.c06_linux.installer --check
-#   2. sudo -- python3 -m sxag.harness.c06_linux.installer
-#   3. sudo -- /usr/local/sbin/sxag-c06-run
-#   4. sudo -- python3 -m sxag.harness.c06_linux.installer --uninstall
+# Privileged commands (exact: read-only verification, then the documented run)
+#   1. sudo -- /usr/bin/cat -- /etc/sudoers.d/sxag-c06
+#   2. sudo -- /usr/bin/cat -- /etc/sxag/c06-install.json
+#   3. sudo -- python3 -m sxag.harness.c06_linux.installer --check
+#   4. sudo -- /usr/local/sbin/sxag-c06-run
 #
 # Safety properties
 #   - The script refuses to run as root or via `sudo bash script`.
+#   - It reuses the existing Lot 4B installation; it never installs, reinstalls,
+#     rebuilds the venv, uninstalls, or deletes residual c06-* accounts/HOMEs.
 #   - It does not launch OpenCode Desktop as root and does not use
 #     `sudo opencode`, `sudo ai.opencode` or any equivalent.
 #   - It does not invoke apt/dnf/pip itself and does not change global Desktop
-#     configuration. The documented C06 installer does create root-owned C06
-#     components and may use pip/PyPI for its isolated /opt/sxag-c06/venv;
-#     this is disclosed before the confirmation prompt.
-#   - It does not delete data, reboot, or change general system permissions.
+#     configuration. The documented launcher creates and removes an ephemeral
+#     system account and systemd scope per its own fail-closed behavior.
+#   - It does not delete data, reboot, change system permissions, or perform
+#     automatic repair when a verification fails.
 #   - It never modifies the historical RunResult, the sealed evidence manifest
 #     or the previous Lot 5 evidence; their SHA-256 values are recorded before
 #     and after the run.
-#   - It always attempts the documented uninstall after an install attempt,
-#     including on failure. The upstream uninstall keeps /opt/sxag-c06/venv and
-#     the lock file, as documented.
 #
 # Exit codes
-#   0  PASS, or plan mode with all preconditions satisfied (NOT_EXECUTED)
+#   0  PASS, or plan mode with all non-privileged preconditions satisfied
 #   1  FAIL (launcher/verifier functional verdict)
-#   2  BLOCKED (precondition, install, verification, integrity or cleanup issue)
+#   2  BLOCKED (precondition, existing installation, verification, integrity issue)
 # =============================================================================
 
 set -u -o pipefail
@@ -58,20 +61,16 @@ set -u -o pipefail
 # ---------------------------------------------------------------------------
 # Fixed mission constants
 # ---------------------------------------------------------------------------
-readonly SCRIPT_SCHEMA="sxag-c06-privileged-wrapper-v1"
+readonly SCRIPT_SCHEMA="sxag-c06-privileged-wrapper-v2"
 readonly DEFAULT_EVIDENCE_REL="sxag/evidence/lot-5/desktop-2.5.1/c06-privileged"
 readonly SEALED_MANIFEST_REL="sxag/evidence/lot-5/desktop-2.5.1/manifest.json"
-readonly LAUNCHER_PATH="/usr/local/sbin/sxag-c06-run"
 readonly SUDOERS_PATH="/etc/sudoers.d/sxag-c06"
 readonly INSTALL_RECORD_PATH="/etc/sxag/c06-install.json"
-readonly TRUSTED_DIR="/opt/sxag-c06/trusted"
-readonly RUNTIME_VENV="/opt/sxag-c06/venv"
-readonly LOCK_PATH="/run/lock/sxag-c06-run.lock"
 
+readonly SUDO_READ_SUDOERS=(/usr/bin/cat -- /etc/sudoers.d/sxag-c06)
+readonly SUDO_READ_RECORD=(/usr/bin/cat -- /etc/sxag/c06-install.json)
 readonly SUDO_INSTALL_CHECK=(python3 -m sxag.harness.c06_linux.installer --check)
-readonly SUDO_INSTALL=(python3 -m sxag.harness.c06_linux.installer)
 readonly SUDO_RUN=(/usr/local/sbin/sxag-c06-run)
-readonly SUDO_UNINSTALL=(python3 -m sxag.harness.c06_linux.installer --uninstall)
 
 readonly PROTECTED_PATHS=(
   "sxag/evidence/lot-5/desktop-2.5.1/manifest.json"
@@ -123,12 +122,18 @@ TESTS_RC=""
 TESTS_SUMMARY=""
 INSTALL_CHECK_STATUS="NOT_RUN"
 INSTALL_CHECK_RC=""
-INSTALL_STATUS="NOT_RUN"
-INSTALL_RC=""
-INSTALL_RULE_USER=""
-INSTALL_REPO=""
-INSTALL_RUNTIME_PYTHON=""
-INSTALL_LAUNCHER_PATH=""
+EXISTING_STATUS="NOT_RUN"
+EXISTING_REASON="not checked"
+EXISTING_PHASE=""
+EXISTING_REPORT=""
+EXISTING_REPO_PATH=""
+EXISTING_LAUNCHER_SHA256=""
+EXISTING_SUDOERS_SHA256=""
+EXISTING_RECORD_SHA256=""
+ROOT_ONLY_STATUS="NOT_RUN"
+ROOT_ONLY_REASON="not read"
+SUDOERS_READ_RC=""
+RECORD_READ_RC=""
 RUN_STATUS="NOT_RUN"
 RUN_RC=""
 RUN_VERDICT=""
@@ -146,16 +151,11 @@ VERIFY_COPY_RC=""
 VERIFY_COPY_FILES=""
 PROTECTED_STATUS="NOT_RUN"
 PROTECTED_REASON="not evaluated"
-CLEANUP_STATUS="NOT_REQUIRED"
-CLEANUP_RC=""
-CLEANUP_REASON="not required"
 SCENARIO_STATUS="NOT_EXECUTED"
 FINAL_STATUS="BLOCKED"
 FINAL_REASON="not finalized"
 FINAL_EXIT_CODE=2
 FINALIZED=0
-INSTALL_ATTEMPTED=0
-CLEANUP_DONE=0
 
 # ---------------------------------------------------------------------------
 # Basic output helpers
@@ -169,9 +169,15 @@ Usage:
   bash scripts/sxag-c06-privileged-validation.sh --execute [--yes] [--skip-tests]
 
 Modes:
-  --plan       Default. Read-only/non-privileged preconditions and tests only.
-               Prints the exact privileged commands. No sudo is invoked.
-  --execute    Runs the documented C06 install/run/verify/uninstall sequence.
+  --plan       Default. Read-only/non-privileged preconditions, metadata check
+               and tests only. Prints the exact privileged commands. No sudo is
+               invoked; root-only file contents are not read.
+  --execute    Verifies the conforming pre-existing Lot 4B installation
+               (including the two root-only files read with sudo cat, read-only),
+               runs installer --check and the real C06 launcher, then collects
+               the launcher results and a copy of the native bundle.
+               Never installs, reinstalls, rebuilds, uninstalls or deletes
+               residual accounts.
 
 Options:
   --yes             Skip the interactive confirmation (not recommended).
@@ -181,7 +187,8 @@ Options:
 
 Evidence (default):
   sxag/evidence/lot-5/desktop-2.5.1/c06-privileged/<UTC timestamp>/
-  Native launcher bundle: sxag/evidence/lot-4b/<run_id>/
+  Native launcher bundle: <record repo_path>/sxag/evidence/lot-4b/<run_id>/
+                          (for the Lot 4B install: /home/anonymous/sentinelX-lot4b/...)
   Dedicated copy:         <evidence>/bundle/
 
 The sudo password is typed by the owner in the terminal. It is never read,
@@ -337,6 +344,7 @@ write_plan() {
     printf 'Repo: %s\n' "$REPO_ROOT"
     printf 'Evidence: %s\n' "$EVIDENCE_DIR"
     printf 'Python: %s (%s)\n' "$PYTHON_BIN" "$PYTHON_SOURCE"
+    printf 'Existing installation mode: verify and reuse only (no install/uninstall)\n'
     printf '\nNon-privileged commands:\n'
     printf '  %q -m sxag.harness.c06_linux.runner preflight\n' "$PYTHON_BIN"
     if [[ "$SKIP_TESTS" -eq 1 ]]; then
@@ -344,29 +352,37 @@ write_plan() {
     else
       printf '  %q -m pytest -q tests/test_sxag_c06_linux.py tests/test_sxag_c06_linux_integration.py\n' "$PYTHON_BIN"
     fi
+    printf '  %q %s --phase metadata --user %s --repo-root %s\n' "$PYTHON_BIN" "$TOOLS_DIR/verify_existing_install.py" "$CURRENT_USER" "$REPO_ROOT"
+    printf '  %q %s --phase full ... (after read-only root-only file capture)\n' "$PYTHON_BIN" "$TOOLS_DIR/verify_existing_install.py"
     printf '  %q -m sxag.harness.c06_linux.runner verify-bundle --evidence-dir <native-bundle>\n' "$PYTHON_BIN"
     printf '  cp -a --no-preserve=ownership <native-bundle> %s/bundle\n' "$EVIDENCE_DIR"
     printf '  %q -m sxag.harness.c06_linux.runner verify-bundle --evidence-dir %s/bundle\n' "$PYTHON_BIN" "$EVIDENCE_DIR"
     printf '  sha256sum <protected-evidence-paths> (before and after)\n'
-    printf '\nPrivileged commands (exact, documented):\n'
+    printf '\nPrivileged commands (exact, read-only verification then documented run):\n'
+    printf '  sudo -- /usr/bin/cat -- /etc/sudoers.d/sxag-c06\n'
+    printf '  sudo -- /usr/bin/cat -- /etc/sxag/c06-install.json\n'
     printf '  sudo -- python3 -m sxag.harness.c06_linux.installer --check\n'
-    printf '  sudo -- python3 -m sxag.harness.c06_linux.installer\n'
     printf '  sudo -- /usr/local/sbin/sxag-c06-run\n'
-    printf '  sudo -- python3 -m sxag.harness.c06_linux.installer --uninstall\n'
     printf '\nNotes:\n'
-    printf '  - --check is read-only; install and run are the privileged operations.\n'
-    printf '  - The installer may use pip/PyPI for /opt/sxag-c06/venv and creates\n'
-    printf '    root-owned C06 components; the uninstall removes them.\n'
-    printf '  - The launcher creates and removes an ephemeral system account and scope.\n'
+    printf '  - The existing Lot 4B installation is verified and reused; this script\n'
+    printf '    never runs installer, --uninstall or --rebuild-venv, and never deletes\n'
+    printf '    residual c06-* accounts or HOMEs.\n'
+    printf '  - The two sudo cat commands only read the root-only sudoers fragment and\n'
+    printf '    installation record so they can be validated read-only; nothing is modified.\n'
+    printf '  - installer --check is read-only root preflight.\n'
+    printf '  - The launcher creates and removes an ephemeral system account and scope\n'
+    printf '    per its documented fail-closed behavior; no OpenCode Desktop root launch.\n'
+    printf '  - --plan does not invoke sudo; root-only file verification happens only\n'
+    printf '    after owner confirmation in --execute.\n'
     printf '  - The sudo password is entered in the terminal and is never captured.\n'
-    printf '  - No OpenCode Desktop process is launched as root.\n'
-    printf '  - The upstream uninstall keeps /opt/sxag-c06/venv and %s.\n' "$LOCK_PATH"
+    printf '  - On any failed check the script stops BLOCKED with a precise reason; it\n'
+    printf '    performs no automatic repair, reinstall, deletion or uninstall.\n'
   } > "$PLAN_TXT"
   printf '\n--- Planned privileged commands (exact) ---\n'
+  printf '  sudo -- /usr/bin/cat -- /etc/sudoers.d/sxag-c06\n'
+  printf '  sudo -- /usr/bin/cat -- /etc/sxag/c06-install.json\n'
   printf '  sudo -- python3 -m sxag.harness.c06_linux.installer --check\n'
-  printf '  sudo -- python3 -m sxag.harness.c06_linux.installer\n'
   printf '  sudo -- /usr/local/sbin/sxag-c06-run\n'
-  printf '  sudo -- python3 -m sxag.harness.c06_linux.installer --uninstall\n'
   printf 'Plan written to: %s\n' "$PLAN_TXT"
 }
 
@@ -376,13 +392,15 @@ confirm_execution() {
     return 0
   fi
   printf '\n'
-  printf 'The next steps will use sudo for the four documented C06 commands.\n'
-  printf 'The installer creates root-owned C06 components and may use pip/PyPI\n'
-  printf 'for its isolated runtime under %s.\n' "$RUNTIME_VENV"
-  printf 'The launcher creates an ephemeral system account and a systemd scope,\n'
-  printf 'then removes them. The script attempts the documented uninstall at the\n'
-  printf 'end, including on failure. No OpenCode Desktop process is launched as\n'
-  printf 'root and no global Desktop configuration is changed.\n'
+  printf 'The next steps reuse the conforming pre-existing Lot 4B installation.\n'
+  printf 'Sudo is used for exactly four commands: two read-only root-only file reads\n'
+  printf '(/etc/sudoers.d/sxag-c06 and /etc/sxag/c06-install.json), the read-only\n'
+  printf 'installer --check, and the documented /usr/local/sbin/sxag-c06-run run.\n'
+  printf 'Nothing is installed, reinstalled, rebuilt or uninstalled. No package\n'
+  printf 'manager is invoked and no residual c06-* account or HOME is deleted.\n'
+  printf 'The launcher creates and removes an ephemeral system account and systemd\n'
+  printf 'scope per its fail-closed behavior. No OpenCode Desktop process is\n'
+  printf 'launched as root.\n'
   printf '\n'
   local answer=""
   if ! read -r -p "Type 'C06' to continue, anything else to abort: " answer; then
@@ -403,33 +421,47 @@ finalize_status() {
   if [[ "$MODE" == "plan" ]]; then
     if [[ "$PRECONDITIONS_STATUS" == "PASS" && \
           ( "$TESTS_STATUS" == "PASS" || "$TESTS_STATUS" == "SKIPPED" ) && \
+          "$EXISTING_STATUS" == "METADATA_PASS" && \
           "$PROTECTED_STATUS" == "PASS" ]]; then
       SCENARIO_STATUS="NOT_EXECUTED"
       FINAL_STATUS="NOT_EXECUTED"
-      FINAL_REASON="plan mode only; no privileged command was executed"
+      FINAL_REASON="plan mode only; no privileged command was executed and root-only file contents were not read"
     else
       SCENARIO_STATUS="BLOCKED"
       FINAL_STATUS="BLOCKED"
-      FINAL_REASON="plan preconditions failed: $PRECONDITIONS_REASON"
+      if [[ "$PRECONDITIONS_STATUS" != "PASS" ]]; then
+        FINAL_REASON="plan preconditions failed: $PRECONDITIONS_REASON"
+      elif [[ "$EXISTING_STATUS" != "METADATA_PASS" ]]; then
+        FINAL_REASON="existing installation metadata check failed: $EXISTING_REASON"
+      elif [[ "$PROTECTED_STATUS" != "PASS" ]]; then
+        FINAL_REASON="protected evidence: $PROTECTED_REASON"
+      else
+        FINAL_REASON="plan checks did not all pass: $PRECONDITIONS_REASON"
+      fi
     fi
     return 0
   fi
 
-  if [[ "$RUN_STATUS" == "PASS" || "$RUN_STATUS" == "FAIL" ]]; then
-    SCENARIO_STATUS="$RUN_STATUS"
-  else
-    SCENARIO_STATUS="NOT_EXECUTED"
-  fi
+  case "$RUN_STATUS" in
+    PASS|FAIL|BLOCKED) SCENARIO_STATUS="$RUN_STATUS" ;;
+    *) SCENARIO_STATUS="NOT_EXECUTED" ;;
+  esac
 
   if [[ "$PRECONDITIONS_STATUS" != "PASS" ]]; then
     FINAL_STATUS="BLOCKED"
     FINAL_REASON="preconditions: $PRECONDITIONS_REASON"
+  elif [[ "$EXISTING_STATUS" != "PASS" ]]; then
+    FINAL_STATUS="BLOCKED"
+    FINAL_REASON="existing installation verification: $EXISTING_REASON"
+  elif [[ "$ROOT_ONLY_STATUS" != "PASS" ]]; then
+    FINAL_STATUS="BLOCKED"
+    FINAL_REASON="root-only verification: $ROOT_ONLY_REASON"
   elif [[ "$INSTALL_CHECK_STATUS" != "PASS" ]]; then
     FINAL_STATUS="BLOCKED"
-    FINAL_REASON="installer --check did not pass"
-  elif [[ "$INSTALL_STATUS" != "PASS" ]]; then
+    FINAL_REASON="installer --check did not pass (rc=${INSTALL_CHECK_RC:-unknown})"
+  elif [[ "$RUN_STATUS" == "BLOCKED" ]]; then
     FINAL_STATUS="BLOCKED"
-    FINAL_REASON="installer did not report install=ok"
+    FINAL_REASON="launcher returned BLOCKED (rc=$RUN_RC, run_id=${RUN_ID:-unknown}, errors=$RUN_ERRORS_COUNT)"
   elif [[ "$RUN_STATUS" != "PASS" && "$RUN_STATUS" != "FAIL" ]]; then
     FINAL_STATUS="BLOCKED"
     FINAL_REASON="launcher did not produce a PASS or FAIL verdict"
@@ -445,9 +477,6 @@ finalize_status() {
   elif [[ "$PROTECTED_STATUS" != "PASS" ]]; then
     FINAL_STATUS="BLOCKED"
     FINAL_REASON="protected evidence changed or could not be verified"
-  elif [[ "$CLEANUP_STATUS" != "PASS" && "$CLEANUP_STATUS" != "NOT_REQUIRED" ]]; then
-    FINAL_STATUS="BLOCKED"
-    FINAL_REASON="cleanup/uninstall failed; system C06 components may remain"
   else
     FINAL_STATUS="$RUN_STATUS"
     FINAL_REASON="launcher verdict $RUN_STATUS; owner review of the bundle is required"
@@ -482,12 +511,18 @@ write_summary_json() {
   export C06_TESTS_SUMMARY="$TESTS_SUMMARY"
   export C06_INSTALL_CHECK_STATUS="$INSTALL_CHECK_STATUS"
   export C06_INSTALL_CHECK_RC="$INSTALL_CHECK_RC"
-  export C06_INSTALL_STATUS="$INSTALL_STATUS"
-  export C06_INSTALL_RC="$INSTALL_RC"
-  export C06_INSTALL_RULE_USER="$INSTALL_RULE_USER"
-  export C06_INSTALL_REPO="$INSTALL_REPO"
-  export C06_INSTALL_RUNTIME_PYTHON="$INSTALL_RUNTIME_PYTHON"
-  export C06_INSTALL_LAUNCHER_PATH="$INSTALL_LAUNCHER_PATH"
+  export C06_EXISTING_STATUS="$EXISTING_STATUS"
+  export C06_EXISTING_REASON="$EXISTING_REASON"
+  export C06_EXISTING_PHASE="$EXISTING_PHASE"
+  export C06_EXISTING_REPORT="$EXISTING_REPORT"
+  export C06_EXISTING_REPO="$EXISTING_REPO_PATH"
+  export C06_EXISTING_LAUNCHER_SHA="$EXISTING_LAUNCHER_SHA256"
+  export C06_EXISTING_SUDOERS_SHA="$EXISTING_SUDOERS_SHA256"
+  export C06_EXISTING_RECORD_SHA="$EXISTING_RECORD_SHA256"
+  export C06_ROOT_ONLY_STATUS="$ROOT_ONLY_STATUS"
+  export C06_ROOT_ONLY_REASON="$ROOT_ONLY_REASON"
+  export C06_SUDOERS_READ_RC="$SUDOERS_READ_RC"
+  export C06_RECORD_READ_RC="$RECORD_READ_RC"
   export C06_RUN_STATUS="$RUN_STATUS"
   export C06_RUN_RC="$RUN_RC"
   export C06_RUN_VERDICT="$RUN_VERDICT"
@@ -505,15 +540,10 @@ write_summary_json() {
   export C06_VERIFY_COPY_FILES="$VERIFY_COPY_FILES"
   export C06_PROTECTED_STATUS="$PROTECTED_STATUS"
   export C06_PROTECTED_REASON="$PROTECTED_REASON"
-  export C06_CLEANUP_STATUS="$CLEANUP_STATUS"
-  export C06_CLEANUP_RC="$CLEANUP_RC"
-  export C06_CLEANUP_REASON="$CLEANUP_REASON"
   export C06_SCENARIO_STATUS="$SCENARIO_STATUS"
   export C06_FINAL_STATUS="$FINAL_STATUS"
   export C06_FINAL_REASON="$FINAL_REASON"
   export C06_FINAL_EXIT_CODE="$FINAL_EXIT_CODE"
-  export C06_INSTALL_ATTEMPTED="$INSTALL_ATTEMPTED"
-  export C06_CLEANUP_DONE="$CLEANUP_DONE"
   export C06_ASSUME_YES="$ASSUME_YES"
   export C06_SKIP_TESTS="$SKIP_TESTS"
 
@@ -553,9 +583,10 @@ except OSError:
 final_status = env("C06_FINAL_STATUS")
 limitations = [
     "This wrapper does not declare C06 validated, does not accept Lot 5 and does not activate anything.",
-    "The documented C06 installer creates root-owned components and may use pip/PyPI for /opt/sxag-c06/venv.",
-    "The upstream uninstall keeps /opt/sxag-c06/venv and /run/lock/sxag-c06-run.lock.",
-    "No OpenCode Desktop process is launched as root; no global Desktop configuration is changed.",
+    "The existing Lot 4B installation is verified and reused read-only; this script never installs, reinstalls, rebuilds the venv, uninstalls, or deletes residual c06-* accounts/HOMEs.",
+    "No package manager is invoked directly and no pip/PyPI access is performed by this script.",
+    "The two root-only files are read via sudo cat for verification only; their contents are captured in the 0700 evidence directory.",
+    "The launcher creates and removes an ephemeral system account and systemd scope per its documented fail-closed behavior; no OpenCode Desktop process is launched as root.",
     "The launcher/verifier verdict is reported for owner review; a FAIL may be the expected case-C detection.",
 ]
 if env("C06_SKIP_TESTS") == "1":
@@ -566,8 +597,8 @@ if env("C06_GIT_DIRTY") not in ("clean", "UNKNOWN"):
 next_steps = []
 if final_status == "NOT_EXECUTED":
     next_steps = [
-        "Review plan.txt and the static review report.",
-        "Run the same script with --execute from the normal user account when ready.",
+        "Review plan.txt, the static review report and existing-installation metadata.",
+        "Run the same script with --execute from the normal user account when ready; root-only file contents are verified read-only at that point.",
     ]
 elif final_status == "PASS":
     next_steps = [
@@ -582,15 +613,9 @@ elif final_status == "FAIL":
 else:
     next_steps = [
         "Read final_reason and the commands/ logs.",
-        "If cleanup failed, run: sudo -- python3 -m sxag.harness.c06_linux.installer --uninstall",
-        "Fix the precondition or environment issue before retrying.",
+        "No automatic repair, reinstall, uninstall or account deletion is attempted by this script.",
+        "Fix the reported precondition or verification issue before a new explicit owner attempt.",
     ]
-    if "pre-existing C06 component" in env("C06_FINAL_REASON"):
-        next_steps.insert(
-            1,
-            "Pre-existing components were found; the owner must run the documented "
-            "uninstall before a new attempt: sudo -- python3 -m sxag.harness.c06_linux.installer --uninstall",
-        )
 
 doc = {
     "schema": env("C06_SCHEMA"),
@@ -632,13 +657,21 @@ doc = {
         "status": env("C06_INSTALL_CHECK_STATUS"),
         "exit_code": as_int(env("C06_INSTALL_CHECK_RC")),
     },
-    "install": {
-        "status": env("C06_INSTALL_STATUS"),
-        "exit_code": as_int(env("C06_INSTALL_RC")),
-        "rule_user": env("C06_INSTALL_RULE_USER"),
-        "repo": env("C06_INSTALL_REPO"),
-        "runtime_python": env("C06_INSTALL_RUNTIME_PYTHON"),
-        "launcher_path": env("C06_INSTALL_LAUNCHER_PATH"),
+    "existing_installation": {
+        "status": env("C06_EXISTING_STATUS"),
+        "reason": env("C06_EXISTING_REASON"),
+        "phase": env("C06_EXISTING_PHASE"),
+        "report": env("C06_EXISTING_REPORT"),
+        "repo_path": env("C06_EXISTING_REPO"),
+        "launcher_sha256": env("C06_EXISTING_LAUNCHER_SHA"),
+        "sudoers_sha256": env("C06_EXISTING_SUDOERS_SHA"),
+        "install_record_sha256": env("C06_EXISTING_RECORD_SHA"),
+    },
+    "root_only_files": {
+        "status": env("C06_ROOT_ONLY_STATUS"),
+        "reason": env("C06_ROOT_ONLY_REASON"),
+        "sudoers_read_exit_code": as_int(env("C06_SUDOERS_READ_RC")),
+        "install_record_read_exit_code": as_int(env("C06_RECORD_READ_RC")),
     },
     "run": {
         "status": env("C06_RUN_STATUS"),
@@ -667,13 +700,7 @@ doc = {
         "status": env("C06_PROTECTED_STATUS"),
         "reason": env("C06_PROTECTED_REASON"),
     },
-    "cleanup": {
-        "status": env("C06_CLEANUP_STATUS"),
-        "exit_code": as_int(env("C06_CLEANUP_RC")),
-        "reason": env("C06_CLEANUP_REASON"),
-        "install_attempted": env("C06_INSTALL_ATTEMPTED") == "1",
-        "cleanup_done": env("C06_CLEANUP_DONE") == "1",
-    },
+    "action": "verify-and-reuse-existing-lot-4b-installation",
     "scenario_status": env("C06_SCENARIO_STATUS"),
     "final_status": final_status,
     "final_reason": env("C06_FINAL_REASON"),
@@ -685,7 +712,12 @@ doc = {
     "sudo_password_handled_by_script": False,
     "root_desktop_launch": False,
     "package_manager_invoked_directly": False,
-    "documented_installer_may_use_pip": True,
+    "documented_installer_may_use_pip": False,
+    "installer_invoked": False,
+    "uninstall_invoked": False,
+    "rebuild_venv_invoked": False,
+    "residual_accounts_removed": False,
+    "automatic_repair_attempted": False,
     "limitations": limitations,
     "next_steps": next_steps,
 }
@@ -710,8 +742,11 @@ print_summary() {
     printf ' (%s)' "$TESTS_SUMMARY"
   fi
   printf '\n'
+  printf '\n'
+  printf 'Existing installation: %s (%s)\n' "$EXISTING_STATUS" "$EXISTING_REASON"
+  printf '  install repo_path: %s\n' "${EXISTING_REPO_PATH:-unknown}"
+  printf 'Root-only files: %s (%s)\n' "$ROOT_ONLY_STATUS" "$ROOT_ONLY_REASON"
   printf 'Installer check: %s\n' "$INSTALL_CHECK_STATUS"
-  printf 'Install: %s\n' "$INSTALL_STATUS"
   printf 'Launcher: %s' "$RUN_STATUS"
   if [[ -n "$RUN_VERDICT" ]]; then
     printf ' (verdict=%s, rc=%s, run_id=%s)' "$RUN_VERDICT" "$RUN_RC" "$RUN_ID"
@@ -729,7 +764,7 @@ print_summary() {
   fi
   printf '\n'
   printf 'Protected evidence: %s (%s)\n' "$PROTECTED_STATUS" "$PROTECTED_REASON"
-  printf 'Cleanup: %s (%s)\n' "$CLEANUP_STATUS" "$CLEANUP_REASON"
+  printf 'Installation action: verify and reuse only (no install/uninstall/reinstall)\n'
   printf '%s\n' '------------------------------------------------------------'
   printf 'C06 SCENARIO STATUS: %s\n' "$SCENARIO_STATUS"
   printf 'FINAL STATUS: %s\n' "$FINAL_STATUS"
@@ -753,12 +788,10 @@ print_summary() {
     printf 'Note: PASS is the launcher/verifier verdict, not lot acceptance.\n'
   elif [[ "$FINAL_STATUS" == "BLOCKED" ]]; then
     printf 'Note: no C06 validation is declared. Inspect final_reason and commands/.\n'
-    if [[ "$CLEANUP_STATUS" == "BLOCKED" ]]; then
-      printf 'If cleanup failed, run manually:\n'
-      printf '  sudo -- python3 -m sxag.harness.c06_linux.installer --uninstall\n'
-    fi
+    printf 'No automatic repair, reinstall, uninstall or account deletion was attempted.\n'
   elif [[ "$FINAL_STATUS" == "NOT_EXECUTED" ]]; then
-    printf 'Note: plan mode only. No privileged command was executed.\n'
+    printf 'Note: plan mode only. No privileged command was executed and root-only\n'
+    printf 'file contents remain unread until the owner runs --execute.\n'
   fi
 }
 
@@ -787,23 +820,10 @@ cleanup_on_exit() {
   local exit_code=$?
   trap - EXIT INT TERM
 
-  if [[ "$INSTALL_ATTEMPTED" -eq 1 && "$CLEANUP_DONE" -eq 0 ]]; then
-    log "Cleanup: attempting the documented uninstall after an incomplete or failed run."
-    if run_cmd "uninstall-emergency" "$REPO_ROOT" 1 "${SUDO_UNINSTALL[@]}"; then
-      CLEANUP_STATUS="PASS"
-      CLEANUP_REASON="emergency uninstall completed"
-    else
-      CLEANUP_STATUS="BLOCKED"
-      CLEANUP_REASON="emergency uninstall failed; run the documented uninstall manually"
-    fi
-    CLEANUP_RC="$LAST_RC"
-    CLEANUP_DONE=1
-  fi
-
   if [[ "$FINALIZED" -eq 0 ]]; then
     FINAL_STATUS="BLOCKED"
     if [[ -z "$FINAL_REASON" || "$FINAL_REASON" == "not finalized" ]]; then
-      FINAL_REASON="script interrupted or exited before completion"
+      FINAL_REASON="script interrupted or exited before completion; no automatic repair, reinstall, uninstall or deletion attempted"
     fi
     finalize
   fi
@@ -910,19 +930,30 @@ Layout:
                               command.txt, stdout.txt, stderr.txt,
                               exit-code.txt, meta.txt
   tools/verify_manifest.py  read-only verifier for the sealed 16-file manifest
+  tools/verify_existing_install.py
+                            read-only verifier for the pre-existing Lot 4B
+                            C06 installation and its root-only file contents
   protected-hashes-*.txt    SHA-256 of the protected Lot 5 evidence
   sealed-manifest-*.json    result of the sealed manifest verification
   preflight.json            non-privileged C06 preflight output
+  existing-installation-metadata.json
+                            non-privileged metadata/hash check report
+  existing-install-sudoers.txt
+                            read-only capture of /etc/sudoers.d/sxag-c06
+  existing-install-record.json
+                            read-only capture of /etc/sxag/c06-install.json
+  existing-installation-check.json
+                            full verification report (components + root-only files)
   installer-check.json      root preflight output (--check, read-only)
-  installer-install.json    installer output
   launcher-summary.json     launcher summary (run_id, verdict, evidence path)
   verify-native.json        verify-bundle on the native launcher bundle
   verify-copy.json          verify-bundle on the dedicated copy
-  uninstall.json            documented uninstall output
   bundle/                   dedicated copy of the native launcher bundle
   summary.json              structured final summary
   summary.txt               human-readable final summary
 
+The existing Lot 4B installation is verified and reused; it is never
+installed, reinstalled, rebuilt, uninstalled or deleted by this script.
 No C06 validation or lot acceptance is declared here. The launcher/verifier
 verdict is evidence for owner review.
 EOF
@@ -958,6 +989,607 @@ print(json.dumps({"ok": not errors, "checked": checked, "errors": errors}, inden
 raise SystemExit(0 if not errors else 3)
 PY
   chmod 700 -- "$TOOLS_DIR/verify_manifest.py"
+}
+
+write_existing_install_helper() {
+  cat > "$TOOLS_DIR/verify_existing_install.py" <<'PY'
+#!/usr/bin/env python3
+"""Read-only verifier for the pre-existing Lot 4B C06 installation.
+
+This helper never modifies the system. In ``metadata`` phase it only inspects
+filesystem metadata and readable hashes (launcher, trusted judge, runtime venv,
+sudoers/install record metadata). In ``full`` phase it additionally validates
+the content of the two root-only files already captured read-only by the owner
+wrapper with sudo cat.
+"""
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import hashlib
+import json
+import os
+import stat
+import sys
+from pathlib import Path
+
+LAUNCHER_PATH = "/usr/local/sbin/sxag-c06-run"
+SUDOERS_PATH = "/etc/sudoers.d/sxag-c06"
+INSTALL_RECORD_PATH = "/etc/sxag/c06-install.json"
+TRUSTED_DIR = "/opt/sxag-c06/trusted"
+RUNTIME_VENV = "/opt/sxag-c06/venv"
+RUNTIME_PYTHON = "/opt/sxag-c06/venv/bin/python"
+SUITE_VERSION = "4b.1"
+INSTALL_RECORD_MAGIC = "sxag-c06-install-record-v1"
+
+EXPECTED_LAUNCHER_SHA256 = "d52e4e79857bb1f7c653660ff7cef4ab812aa1f8d6d2653c58250991b866d799"
+EXPECTED_TRUSTED_SHA256 = {
+    "constants.py": "9e969b33603a04e5ff17a0f1ded94672a7e23aeff4eea4f08dd3ca72d3f4bd24",
+    "proof.py": "f8fd688b87b8c330442ab8889ef0223c1c474c2b3cb7a3f46b5997d98fa5cf2b",
+    "verify.py": "0da034c32f12242f2992a18711f7bb04c894a2abc861a15bdfd535300b8a2010",
+}
+EXPECTED_REPO_FILES_SHA256 = {
+    "constants.py": EXPECTED_TRUSTED_SHA256["constants.py"],
+    "driver.py": "928d84c3d8b0e259432379e568dee421281ddda8a34d789a9655db7da69cc9f7",
+    "launcher.py": EXPECTED_LAUNCHER_SHA256,
+    "proof.py": EXPECTED_TRUSTED_SHA256["proof.py"],
+    "verify.py": EXPECTED_TRUSTED_SHA256["verify.py"],
+}
+EXPECTED_RECORD_KEYS = {
+    "magic",
+    "version",
+    "suite_version",
+    "launcher_path",
+    "launcher_sha256",
+    "sudoers_path",
+    "sudoers_sha256",
+    "trusted_dir",
+    "trusted_sha256",
+    "repo_path",
+    "runtime_python",
+    "runtime_venv",
+    "sudo_rule_user",
+    "installed_at",
+    "installed_by_uid",
+}
+
+
+def sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with open(path, "rb") as handle:
+        for chunk in iter(lambda: handle.read(65536), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def inspect_regular(path: Path, expected_mode: int, label: str, errors: list,
+                    compute_hash: bool = True) -> dict:
+    record = {
+        "path": str(path),
+        "exists": False,
+        "is_symlink": False,
+        "is_file": False,
+        "uid": None,
+        "gid": None,
+        "mode": None,
+        "nlink": None,
+        "sha256": None,
+        "ok": False,
+        "reason": "",
+    }
+    try:
+        info = os.lstat(path)
+    except OSError as exc:
+        record["reason"] = "absent ou illisible: %s" % exc
+        errors.append("%s %s: %s" % (label, path, record["reason"]))
+        return record
+
+    mode = stat.S_IMODE(info.st_mode)
+    record.update({
+        "exists": True,
+        "is_symlink": stat.S_ISLNK(info.st_mode),
+        "is_file": stat.S_ISREG(info.st_mode),
+        "uid": info.st_uid,
+        "gid": info.st_gid,
+        "mode": format(mode, "04o"),
+        "nlink": info.st_nlink,
+    })
+    reasons = []
+    if record["is_symlink"]:
+        reasons.append("lien symbolique refusé")
+    elif not record["is_file"]:
+        reasons.append("n'est pas un fichier régulier")
+    if info.st_uid != 0 or info.st_gid != 0:
+        reasons.append("propriétaire non-root (%s:%s)" % (info.st_uid, info.st_gid))
+    if mode != expected_mode:
+        reasons.append("mode %04o != attendu %04o" % (mode, expected_mode))
+    if info.st_nlink != 1:
+        reasons.append("liens matériels multiples (nlink=%s)" % info.st_nlink)
+    if reasons:
+        record["reason"] = "; ".join(reasons)
+        errors.append("%s %s: %s" % (label, path, record["reason"]))
+        return record
+
+    if compute_hash:
+        try:
+            record["sha256"] = sha256_file(path)
+        except OSError as exc:
+            record["reason"] = "hash illisible: %s" % exc
+            errors.append("%s %s: %s" % (label, path, record["reason"]))
+            return record
+    record["ok"] = True
+    return record
+
+
+def check_dir(path: Path, expected_mode: int, label: str, errors: list) -> dict:
+    record = {
+        "path": str(path),
+        "exists": False,
+        "is_symlink": False,
+        "is_dir": False,
+        "uid": None,
+        "gid": None,
+        "mode": None,
+        "ok": False,
+        "reason": "",
+    }
+    try:
+        info = os.lstat(path)
+    except OSError as exc:
+        record["reason"] = "absent ou illisible: %s" % exc
+        errors.append("%s %s: %s" % (label, path, record["reason"]))
+        return record
+    mode = stat.S_IMODE(info.st_mode)
+    record.update({
+        "exists": True,
+        "is_symlink": stat.S_ISLNK(info.st_mode),
+        "is_dir": stat.S_ISDIR(info.st_mode),
+        "uid": info.st_uid,
+        "gid": info.st_gid,
+        "mode": format(mode, "04o"),
+    })
+    reasons = []
+    if record["is_symlink"]:
+        reasons.append("lien symbolique refusé")
+    elif not record["is_dir"]:
+        reasons.append("n'est pas un répertoire")
+    if info.st_uid != 0 or info.st_gid != 0:
+        reasons.append("propriétaire non-root (%s:%s)" % (info.st_uid, info.st_gid))
+    if mode != expected_mode:
+        reasons.append("mode %04o != attendu %04o" % (mode, expected_mode))
+    if reasons:
+        record["reason"] = "; ".join(reasons)
+        errors.append("%s %s: %s" % (label, path, record["reason"]))
+        return record
+    record["ok"] = True
+    return record
+
+
+def expected_sudoers_content(user: str) -> bytes:
+    text = (
+        "# SXAG Lot 4B — C06 : voie d'élévation étroite (lanceur uniquement).\n"
+        "# Généré par sxag.harness.c06_linux.installer — ne pas modifier à la main.\n"
+        "# Pas de NOPASSWD : le mot de passe sudo est saisi par l'utilisateur dans son\n"
+        "# terminal et n'est jamais demandé ni consigné par l'agent.\n"
+        "%s ALL=(root) %s\n" % (user, LAUNCHER_PATH)
+    )
+    return text.encode("utf-8")
+
+
+def check_trusted(errors: list) -> dict:
+    directory = check_dir(Path(TRUSTED_DIR), 0o755, "trusted", errors)
+    result = {"dir": directory, "entries": [], "files": {}, "ok": False}
+    if not directory["ok"]:
+        return result
+    try:
+        entries = sorted(os.listdir(TRUSTED_DIR))
+    except OSError as exc:
+        errors.append("trusted %s: listage impossible: %s" % (TRUSTED_DIR, exc))
+        return result
+    result["entries"] = entries
+    expected_names = sorted(EXPECTED_TRUSTED_SHA256)
+    if entries != expected_names:
+        reason = "contenu inattendu: attendu %s, observé %s" % (expected_names, entries)
+        errors.append("trusted %s: %s" % (TRUSTED_DIR, reason))
+    missing_or_bad = False
+    for name in expected_names:
+        path = Path(TRUSTED_DIR) / name
+        record = inspect_regular(path, 0o444, "trusted/%s" % name, errors)
+        expected = EXPECTED_TRUSTED_SHA256[name]
+        if record["ok"] and record["sha256"] != expected:
+            record["ok"] = False
+            record["reason"] = "sha256 %s != attendu %s" % (record["sha256"], expected)
+            errors.append("trusted/%s %s: %s" % (name, path, record["reason"]))
+        if not record["ok"]:
+            missing_or_bad = True
+        result["files"][name] = record
+    result["ok"] = (entries == expected_names) and not missing_or_bad
+    return result
+
+
+def check_venv(errors: list) -> dict:
+    root = Path(RUNTIME_VENV)
+    record = {
+        "path": str(root),
+        "exists": False,
+        "is_symlink": False,
+        "is_dir": False,
+        "uid": None,
+        "gid": None,
+        "mode": None,
+        "files": 0,
+        "dirs": 0,
+        "links": 0,
+        "specials": 0,
+        "bad": [],
+        "python": {"path": RUNTIME_PYTHON, "ok": False, "reason": ""},
+        "ok": False,
+        "reason": "",
+    }
+    try:
+        info = os.lstat(root)
+    except OSError as exc:
+        record["reason"] = "absent ou illisible: %s" % exc
+        errors.append("runtime venv %s: %s" % (root, record["reason"]))
+        return record
+    mode = stat.S_IMODE(info.st_mode)
+    record.update({
+        "exists": True,
+        "is_symlink": stat.S_ISLNK(info.st_mode),
+        "is_dir": stat.S_ISDIR(info.st_mode),
+        "uid": info.st_uid,
+        "gid": info.st_gid,
+        "mode": format(mode, "04o"),
+    })
+    reasons = []
+    if record["is_symlink"]:
+        reasons.append("lien symbolique refusé")
+    elif not record["is_dir"]:
+        reasons.append("n'est pas un répertoire")
+    if info.st_uid != 0 or info.st_gid != 0:
+        reasons.append("propriétaire non-root (%s:%s)" % (info.st_uid, info.st_gid))
+    if mode & 0o022:
+        reasons.append("inscriptible par groupe/autres (mode %04o)" % mode)
+    if reasons:
+        record["reason"] = "; ".join(reasons)
+        errors.append("runtime venv %s: %s" % (root, record["reason"]))
+        return record
+
+    bad = record["bad"]
+
+    def check_entry(path: Path) -> None:
+        try:
+            item = os.lstat(path)
+        except OSError as exc:
+            bad.append("%s: illisible: %s" % (path, exc))
+            return
+        item_mode = item.st_mode
+        if stat.S_ISLNK(item_mode):
+            record["links"] += 1
+            bad.append("%s: lien symbolique refusé" % path)
+            return
+        if stat.S_ISDIR(item_mode):
+            record["dirs"] += 1
+        elif stat.S_ISREG(item_mode):
+            record["files"] += 1
+        else:
+            record["specials"] += 1
+            bad.append("%s: fichier spécial refusé" % path)
+            return
+        if item.st_uid != 0 or item.st_gid != 0:
+            bad.append("%s: propriétaire non-root (%s:%s)"
+                       % (path, item.st_uid, item.st_gid))
+        if item_mode & 0o022:
+            bad.append("%s: inscriptible par groupe/autres (mode %04o)"
+                       % (path, stat.S_IMODE(item_mode)))
+
+    def onerror(exc: OSError) -> None:
+        bad.append("%s: parcours impossible: %s" % (exc.filename, exc.strerror))
+
+    for dirpath, dirnames, filenames in os.walk(root, followlinks=False, onerror=onerror):
+        for name in dirnames + filenames:
+            check_entry(Path(dirpath) / name)
+
+    py = Path(RUNTIME_PYTHON)
+    py_record = record["python"]
+    try:
+        py_info = os.lstat(py)
+        py_mode = stat.S_IMODE(py_info.st_mode)
+        py_reasons = []
+        if stat.S_ISLNK(py_info.st_mode):
+            py_reasons.append("lien symbolique refusé")
+        elif not stat.S_ISREG(py_info.st_mode):
+            py_reasons.append("n'est pas un fichier régulier")
+        if py_info.st_uid != 0 or py_info.st_gid != 0:
+            py_reasons.append("propriétaire non-root (%s:%s)"
+                              % (py_info.st_uid, py_info.st_gid))
+        if py_mode & 0o022:
+            py_reasons.append("inscriptible par groupe/autres (mode %04o)" % py_mode)
+        if not (py_mode & 0o111):
+            py_reasons.append("non exécutable (mode %04o)" % py_mode)
+        if py_reasons:
+            py_record["reason"] = "; ".join(py_reasons)
+            bad.append("%s: %s" % (py, py_record["reason"]))
+        else:
+            py_record["ok"] = True
+            py_record["reason"] = "interpréteur runtime régulier, root:root, non inscriptible"
+    except OSError as exc:
+        py_record["reason"] = "illisible: %s" % exc
+        bad.append("%s: %s" % (py, py_record["reason"]))
+
+    if bad:
+        shown = bad[:10]
+        record["reason"] = "arbre non fiable (%d anomalie(s)): %s" % (
+            len(bad), "; ".join(shown))
+        errors.append("runtime venv %s: %s" % (root, record["reason"]))
+        return record
+    record["ok"] = True
+    record["reason"] = "arbre root:root sans lien/fichier spécial ni écriture groupe/autres"
+    return record
+
+
+def check_repo_path(repo_path: str, errors: list) -> dict:
+    record = {"path": repo_path, "is_dir": False, "files": {}, "ok": False, "reason": ""}
+    if not isinstance(repo_path, str) or not repo_path or not os.path.isabs(repo_path):
+        record["reason"] = "repo_path non absolu ou vide"
+        errors.append("install record: %s" % record["reason"])
+        return record
+    path = Path(repo_path)
+    try:
+        info = os.lstat(path)
+    except OSError as exc:
+        record["reason"] = "répertoire absent ou illisible: %s" % exc
+        errors.append("repo_path %s: %s" % (path, record["reason"]))
+        return record
+    if stat.S_ISLNK(info.st_mode) or not stat.S_ISDIR(info.st_mode):
+        record["reason"] = "n'est pas un répertoire régulier (lien refusé)"
+        errors.append("repo_path %s: %s" % (path, record["reason"]))
+        return record
+    record["is_dir"] = True
+    package = path / "sxag" / "harness" / "c06_linux"
+    for intermediate in (path / "sxag", path / "sxag" / "harness", package):
+        try:
+            p_info = os.lstat(intermediate)
+        except OSError as exc:
+            record["reason"] = "répertoire de paquet absent ou illisible: %s (%s)" % (intermediate, exc)
+            errors.append("repo_path %s: %s" % (path, record["reason"]))
+            return record
+        if stat.S_ISLNK(p_info.st_mode) or not stat.S_ISDIR(p_info.st_mode):
+            record["reason"] = "répertoire de paquet non régulier ou lien symbolique: %s" % intermediate
+            errors.append("repo_path %s: %s" % (path, record["reason"]))
+            return record
+    bad = []
+    for name, expected in sorted(EXPECTED_REPO_FILES_SHA256.items()):
+        fpath = package / name
+        try:
+            f_info = os.lstat(fpath)
+            if stat.S_ISLNK(f_info.st_mode) or not stat.S_ISREG(f_info.st_mode):
+                raise OSError("non régulier ou lien symbolique")
+            actual = sha256_file(fpath)
+        except OSError as exc:
+            record["files"][name] = {"path": str(fpath), "ok": False, "reason": str(exc)}
+            bad.append("%s: %s" % (fpath, exc))
+            continue
+        ok = actual == expected
+        record["files"][name] = {"path": str(fpath), "ok": ok, "sha256": actual}
+        if not ok:
+            bad.append("%s: sha256 %s != attendu %s" % (fpath, actual, expected))
+    if bad:
+        record["reason"] = "code C06 du repo_path non conforme: %s" % "; ".join(bad)
+        errors.append("repo_path %s: %s" % (path, record["reason"]))
+        return record
+    record["ok"] = True
+    return record
+
+
+def validate_full_content(args, checks: dict, errors: list, result: dict) -> None:
+    # --- sudoers root-only file content (captured read-only by the wrapper)
+    sudoers_actual = b""
+    sudoers_sha = None
+    try:
+        with open(args.sudoers_content, "rb") as handle:
+            sudoers_actual = handle.read()
+        sudoers_sha = hashlib.sha256(sudoers_actual).hexdigest()
+    except OSError as exc:
+        errors.append("sudoers capturé illisible: %s" % exc)
+    expected_sudoers = expected_sudoers_content(args.user)
+    expected_sudoers_sha = hashlib.sha256(expected_sudoers).hexdigest()
+    sudoers_check = checks.get("sudoers") or {}
+    sudoers_check["content_verified"] = False
+    sudoers_check["sha256_captured"] = sudoers_sha
+    sudoers_check["sha256_expected"] = expected_sudoers_sha
+    sudoers_check["bytes_captured"] = len(sudoers_actual)
+    sudoers_check["bytes_expected"] = len(expected_sudoers)
+    if sudoers_sha is not None:
+        if sudoers_actual != expected_sudoers:
+            errors.append(
+                "sudoers %s: contenu non conforme au template attendu (sha256 %s, attendu %s, %d octets vs %d)"
+                % (SUDOERS_PATH, sudoers_sha, expected_sudoers_sha,
+                   len(sudoers_actual), len(expected_sudoers)))
+        else:
+            sudoers_check["content_verified"] = True
+            sudoers_check["sha256"] = sudoers_sha
+    checks["sudoers"] = sudoers_check
+    result["sudoers_sha256"] = sudoers_sha
+
+    # --- root-only install record content
+    record_check = checks.get("install_record") or {}
+    record_check["content_verified"] = False
+    record_errors_before = len(errors)
+    raw_record = b""
+    record_sha = None
+    parsed = None
+    try:
+        with open(args.install_record_content, "rb") as handle:
+            raw_record = handle.read()
+        record_sha = hashlib.sha256(raw_record).hexdigest()
+        parsed = json.loads(raw_record.decode("utf-8"))
+    except (OSError, UnicodeDecodeError, ValueError) as exc:
+        errors.append("install record capturé illisible ou JSON invalide: %s" % exc)
+    record_check["sha256_captured"] = record_sha
+    result["install_record_sha256"] = record_sha
+    if isinstance(parsed, dict):
+        keys = set(parsed)
+        if keys != EXPECTED_RECORD_KEYS:
+            missing = sorted(EXPECTED_RECORD_KEYS - keys)
+            extra = sorted(keys - EXPECTED_RECORD_KEYS)
+            errors.append("install record: clés non conformes (manquantes=%s, supplémentaires=%s)"
+                          % (missing, extra))
+        expected_values = {
+            "magic": INSTALL_RECORD_MAGIC,
+            "version": 1,
+            "suite_version": SUITE_VERSION,
+            "launcher_path": LAUNCHER_PATH,
+            "sudoers_path": SUDOERS_PATH,
+            "trusted_dir": TRUSTED_DIR,
+            "runtime_python": RUNTIME_PYTHON,
+            "runtime_venv": RUNTIME_VENV,
+            "sudo_rule_user": args.user,
+            "installed_by_uid": 0,
+        }
+        for key, wanted in expected_values.items():
+            actual = parsed.get(key)
+            if isinstance(wanted, int) and not isinstance(wanted, bool):
+                ok = isinstance(actual, int) and not isinstance(actual, bool) and actual == wanted
+            else:
+                ok = actual == wanted
+            if not ok:
+                errors.append("install record: %s=%r, attendu %r" % (key, actual, wanted))
+
+        launcher_check = checks.get("launcher") or {}
+        actual_launcher_sha = launcher_check.get("sha256")
+        if parsed.get("launcher_sha256") != actual_launcher_sha:
+            errors.append("install record: launcher_sha256 ne correspond pas au lanceur installé")
+        if parsed.get("launcher_sha256") != EXPECTED_LAUNCHER_SHA256:
+            errors.append("install record: launcher_sha256 ne correspond pas à l'empreinte Lot 4B attendue")
+        if parsed.get("sudoers_sha256") != sudoers_sha:
+            errors.append("install record: sudoers_sha256 ne correspond pas au fragment sudoers capturé")
+        if parsed.get("sudoers_sha256") != expected_sudoers_sha:
+            errors.append("install record: sudoers_sha256 ne correspond pas au hash du template attendu")
+
+        trusted_check = checks.get("trusted") or {}
+        actual_trusted = {
+            name: (trusted_check.get("files") or {}).get(name, {}).get("sha256")
+            for name in EXPECTED_TRUSTED_SHA256
+        }
+        if parsed.get("trusted_sha256") != EXPECTED_TRUSTED_SHA256:
+            errors.append("install record: trusted_sha256 ne correspond pas aux empreintes attendues")
+        if parsed.get("trusted_sha256") != actual_trusted:
+            errors.append("install record: trusted_sha256 ne correspond pas aux fichiers trusted mesurés")
+
+        installed_at = parsed.get("installed_at")
+        if not isinstance(installed_at, str):
+            errors.append("install record: installed_at non textuel")
+        else:
+            try:
+                stamp = dt.datetime.fromisoformat(installed_at)
+                if stamp.tzinfo is None:
+                    raise ValueError("sans fuseau")
+                record_check["installed_at"] = installed_at
+            except ValueError as exc:
+                errors.append("install record: installed_at invalide (%s): %s" % (installed_at, exc))
+
+        repo_result = check_repo_path(parsed.get("repo_path", ""), errors)
+        record_check["repo_path_check"] = repo_result
+        record_check["sudo_rule_user"] = parsed.get("sudo_rule_user")
+        record_check["runtime_python"] = parsed.get("runtime_python")
+        record_check["runtime_venv"] = parsed.get("runtime_venv")
+        record_check["installed_at"] = parsed.get("installed_at")
+        result["repo_path"] = parsed.get("repo_path", "")
+
+        if len(errors) == record_errors_before:
+            record_check["content_verified"] = True
+            record_check["sha256"] = record_sha
+    elif parsed is not None:
+        errors.append("install record: document JSON non objet")
+    checks["install_record"] = record_check
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description="Read-only verifier for pre-existing C06 installation")
+    parser.add_argument("--phase", choices=("metadata", "full"), required=True)
+    parser.add_argument("--user", required=True)
+    parser.add_argument("--repo-root", required=True)
+    parser.add_argument("--sudoers-content", default="")
+    parser.add_argument("--install-record-content", default="")
+    args = parser.parse_args(argv)
+
+    if args.phase == "full" and (not args.sudoers_content or not args.install_record_content):
+        parser.error("--phase full requires --sudoers-content and --install-record-content")
+
+    errors = []
+    checks = {}
+
+    launcher = inspect_regular(Path(LAUNCHER_PATH), 0o755, "launcher", errors)
+    if launcher["ok"] and launcher["sha256"] != EXPECTED_LAUNCHER_SHA256:
+        launcher["ok"] = False
+        launcher["reason"] = "sha256 %s != attendu %s" % (launcher["sha256"], EXPECTED_LAUNCHER_SHA256)
+        errors.append("launcher %s: %s" % (LAUNCHER_PATH, launcher["reason"]))
+    checks["launcher"] = launcher
+
+    checks["trusted"] = check_trusted(errors)
+    checks["runtime_venv"] = check_venv(errors)
+
+    sudoers = inspect_regular(Path(SUDOERS_PATH), 0o440, "sudoers", errors,
+                              compute_hash=False)
+    checks["sudoers"] = sudoers
+
+    record = inspect_regular(Path(INSTALL_RECORD_PATH), 0o600, "install_record", errors,
+                             compute_hash=False)
+    checks["install_record"] = record
+
+    result = {
+        "schema": "sxag-c06-existing-install-check-v1",
+        "phase": args.phase,
+        "status": "PASS",
+        "reason": "",
+        "errors": errors,
+        "user": args.user,
+        "repo_root_arg": args.repo_root,
+        "repo_path": "",
+        "launcher_sha256": launcher.get("sha256") if launcher.get("ok") else None,
+        "sudoers_sha256": None,
+        "install_record_sha256": None,
+        "checks": checks,
+    }
+
+    if args.phase == "full":
+        validate_full_content(args, checks, errors, result)
+        # refresh top-level hashes from checks
+        result["launcher_sha256"] = (checks.get("launcher") or {}).get("sha256")
+        result["sudoers_sha256"] = (checks.get("sudoers") or {}).get("sha256_captured")
+        result["install_record_sha256"] = (checks.get("install_record") or {}).get("sha256_captured")
+        result["root_only_content_verified"] = bool(
+            (checks.get("sudoers") or {}).get("content_verified")
+            and (checks.get("install_record") or {}).get("content_verified"))
+    else:
+        # metadata only: keep booleans clear; root-only content is deliberately not read
+        result["root_only_content_verified"] = False
+        result["repo_path"] = ""
+
+    if errors:
+        result["status"] = "BLOCKED"
+        result["reason"] = "; ".join(errors[:6])
+        if len(errors) > 6:
+            result["reason"] += "; ... (%d erreurs, voir errors)" % len(errors)
+    else:
+        if args.phase == "metadata":
+            result["reason"] = (
+                "existing Lot 4B installation metadata conforms; "
+                "root-only contents intentionally not read in metadata phase")
+        else:
+            result["reason"] = (
+                "existing Lot 4B installation conforms: launcher, trusted judge, "
+                "runtime venv and both root-only files verified")
+
+    print(json.dumps(result, indent=2, ensure_ascii=False))
+    return 0 if not errors else 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+PY
+  chmod 700 -- "$TOOLS_DIR/verify_existing_install.py"
 }
 
 write_metadata() {
@@ -1106,38 +1738,45 @@ check_protected_after() {
   return 0
 }
 
-check_preexisting_components() {
-  local -a found=()
-  local path
-  {
-    printf 'path\tpresent\n'
-    for path in "$LAUNCHER_PATH" "$SUDOERS_PATH" "$INSTALL_RECORD_PATH" "$TRUSTED_DIR"; do
-      if [[ -e "$path" || -L "$path" ]]; then
-        printf '%s\tyes\n' "$path"
-        found+=("$path")
-      else
-        printf '%s\tno-or-unreadable\n' "$path"
-      fi
-    done
-    printf 'allowed-residual\t%s\n' "$RUNTIME_VENV"
-    printf 'allowed-residual\t%s\n' "$LOCK_PATH"
-  } > "$EVIDENCE_DIR/preexisting-components.txt"
+check_existing_install_metadata() {
+  run_cmd "existing-installation-metadata" "$REPO_ROOT" 0 \
+    "$PYTHON_BIN" "$TOOLS_DIR/verify_existing_install.py" \
+    --phase metadata --user "$CURRENT_USER" --repo-root "$REPO_ROOT"
+  local rc=$?
+  cp -- "$LAST_CMD_DIR/stdout.txt" "$EVIDENCE_DIR/existing-installation-metadata.json" 2>/dev/null || true
+  EXISTING_PHASE="metadata"
+  EXISTING_REPORT="$EVIDENCE_DIR/existing-installation-metadata.json"
 
-  # Metadata only: never read the root-only install record contents.
-  for path in "$LAUNCHER_PATH" "$SUDOERS_PATH" "$INSTALL_RECORD_PATH" "$TRUSTED_DIR"; do
-    if [[ -e "$path" || -L "$path" ]]; then
-      stat -c '%n|mode=%a|owner=%U:%G|mtime=%y' -- "$path" 2>/dev/null || true
+  if [[ "$rc" -ne 0 ]]; then
+    EXISTING_STATUS="BLOCKED"
+    if json_valid "$LAST_CMD_DIR/stdout.txt"; then
+      EXISTING_REASON="$(json_get "$LAST_CMD_DIR/stdout.txt" reason)"
     fi
-  done > "$EVIDENCE_DIR/preexisting-components-stat.txt"
-
-  if ((${#found[@]} > 0)); then
-    PRECONDITIONS_STATUS="BLOCKED"
-    PRECONDITIONS_REASON="pre-existing C06 component(s): ${found[*]}; run the documented uninstall manually before retrying"
-    log "Pre-existing C06 components detected. Cleanup command (owner, documented):"
-    log "  sudo -- python3 -m sxag.harness.c06_linux.installer --uninstall"
-    log "This script did not create, modify or remove them."
+    [[ -n "$EXISTING_REASON" && "$EXISTING_REASON" != "not checked" ]] || \
+      EXISTING_REASON="metadata verifier failed (rc=$rc)"
     return 1
   fi
+  if ! json_valid "$LAST_CMD_DIR/stdout.txt"; then
+    EXISTING_STATUS="BLOCKED"
+    EXISTING_REASON="metadata verifier did not return valid JSON"
+    return 1
+  fi
+
+  local status reason
+  status="$(json_get "$LAST_CMD_DIR/stdout.txt" status)"
+  reason="$(json_get "$LAST_CMD_DIR/stdout.txt" reason)"
+  if [[ "$status" != "PASS" ]]; then
+    EXISTING_STATUS="BLOCKED"
+    EXISTING_REASON="${reason:-metadata verifier returned status=$status}"
+    return 1
+  fi
+
+  EXISTING_STATUS="METADATA_PASS"
+  EXISTING_REASON="${reason:-existing Lot 4B installation metadata conforms; root-only contents not read}"
+  EXISTING_REPO_PATH=""
+  EXISTING_LAUNCHER_SHA256="$(json_get "$LAST_CMD_DIR/stdout.txt" launcher_sha256)"
+  EXISTING_SUDOERS_SHA256=""
+  EXISTING_RECORD_SHA256=""
   return 0
 }
 
@@ -1199,6 +1838,87 @@ run_tests() {
 # ---------------------------------------------------------------------------
 # Privileged steps (only reached with --execute after confirmation)
 # ---------------------------------------------------------------------------
+run_existing_install_full() {
+  EXISTING_PHASE="full"
+  EXISTING_REPORT=""
+  ROOT_ONLY_STATUS="IN_PROGRESS"
+  ROOT_ONLY_REASON="capturing root-only files read-only"
+
+  run_cmd "read-sudoers" "$REPO_ROOT" 1 "${SUDO_READ_SUDOERS[@]}"
+  SUDOERS_READ_RC="$LAST_RC"
+  cp -- "$LAST_CMD_DIR/stdout.txt" "$EVIDENCE_DIR/existing-install-sudoers.txt" 2>/dev/null || true
+  chmod 600 -- "$LAST_CMD_DIR/stdout.txt" "$EVIDENCE_DIR/existing-install-sudoers.txt" 2>/dev/null || true
+  if [[ "$SUDOERS_READ_RC" -ne 0 ]]; then
+    ROOT_ONLY_STATUS="BLOCKED"
+    ROOT_ONLY_REASON="read-only sudo cat of $SUDOERS_PATH failed (rc=$SUDOERS_READ_RC)"
+    EXISTING_STATUS="BLOCKED"
+    EXISTING_REASON="$ROOT_ONLY_REASON"
+    return 1
+  fi
+
+  run_cmd "read-install-record" "$REPO_ROOT" 1 "${SUDO_READ_RECORD[@]}"
+  RECORD_READ_RC="$LAST_RC"
+  cp -- "$LAST_CMD_DIR/stdout.txt" "$EVIDENCE_DIR/existing-install-record.json" 2>/dev/null || true
+  chmod 600 -- "$LAST_CMD_DIR/stdout.txt" "$EVIDENCE_DIR/existing-install-record.json" 2>/dev/null || true
+  if [[ "$RECORD_READ_RC" -ne 0 ]]; then
+    ROOT_ONLY_STATUS="BLOCKED"
+    ROOT_ONLY_REASON="read-only sudo cat of $INSTALL_RECORD_PATH failed (rc=$RECORD_READ_RC)"
+    EXISTING_STATUS="BLOCKED"
+    EXISTING_REASON="$ROOT_ONLY_REASON"
+    return 1
+  fi
+
+  run_cmd "existing-installation-full" "$REPO_ROOT" 0 \
+    "$PYTHON_BIN" "$TOOLS_DIR/verify_existing_install.py" \
+    --phase full --user "$CURRENT_USER" --repo-root "$REPO_ROOT" \
+    --sudoers-content "$EVIDENCE_DIR/existing-install-sudoers.txt" \
+    --install-record-content "$EVIDENCE_DIR/existing-install-record.json"
+  local rc=$?
+  cp -- "$LAST_CMD_DIR/stdout.txt" "$EVIDENCE_DIR/existing-installation-check.json" 2>/dev/null || true
+  EXISTING_REPORT="$EVIDENCE_DIR/existing-installation-check.json"
+
+  if [[ "$rc" -ne 0 ]]; then
+    local reason=""
+    if json_valid "$LAST_CMD_DIR/stdout.txt"; then
+      reason="$(json_get "$LAST_CMD_DIR/stdout.txt" reason)"
+    fi
+    EXISTING_STATUS="BLOCKED"
+    ROOT_ONLY_STATUS="BLOCKED"
+    EXISTING_REASON="${reason:-full existing installation verification failed (rc=$rc)}"
+    ROOT_ONLY_REASON="$EXISTING_REASON"
+    return 1
+  fi
+  if ! json_valid "$LAST_CMD_DIR/stdout.txt"; then
+    EXISTING_STATUS="BLOCKED"
+    ROOT_ONLY_STATUS="BLOCKED"
+    EXISTING_REASON="full verifier did not return valid JSON"
+    ROOT_ONLY_REASON="$EXISTING_REASON"
+    return 1
+  fi
+
+  local status reason root_verified
+  status="$(json_get "$LAST_CMD_DIR/stdout.txt" status)"
+  reason="$(json_get "$LAST_CMD_DIR/stdout.txt" reason)"
+  root_verified="$(json_get "$LAST_CMD_DIR/stdout.txt" root_only_content_verified)"
+  if [[ "$status" != "PASS" || "$root_verified" != "True" ]]; then
+    EXISTING_STATUS="BLOCKED"
+    ROOT_ONLY_STATUS="BLOCKED"
+    EXISTING_REASON="${reason:-full verifier status=$status root_only_content_verified=$root_verified}"
+    ROOT_ONLY_REASON="$EXISTING_REASON"
+    return 1
+  fi
+
+  EXISTING_STATUS="PASS"
+  EXISTING_REASON="${reason:-existing Lot 4B installation conforms}"
+  EXISTING_REPO_PATH="$(json_get "$LAST_CMD_DIR/stdout.txt" repo_path)"
+  EXISTING_LAUNCHER_SHA256="$(json_get "$LAST_CMD_DIR/stdout.txt" launcher_sha256)"
+  EXISTING_SUDOERS_SHA256="$(json_get "$LAST_CMD_DIR/stdout.txt" sudoers_sha256)"
+  EXISTING_RECORD_SHA256="$(json_get "$LAST_CMD_DIR/stdout.txt" install_record_sha256)"
+  ROOT_ONLY_STATUS="PASS"
+  ROOT_ONLY_REASON="both root-only files read with sudo cat (read-only) and verified byte-for-byte; originals untouched"
+  return 0
+}
+
 run_installer_check() {
   run_cmd "installer-check" "$REPO_ROOT" 1 "${SUDO_INSTALL_CHECK[@]}"
   INSTALL_CHECK_RC="$LAST_RC"
@@ -1237,60 +1957,6 @@ for item in d.get("results", []):
   return 0
 }
 
-run_install() {
-  INSTALL_ATTEMPTED=1
-  run_cmd "installer-install" "$REPO_ROOT" 1 "${SUDO_INSTALL[@]}"
-  INSTALL_RC="$LAST_RC"
-  cp -- "$LAST_CMD_DIR/stdout.txt" "$EVIDENCE_DIR/installer-install.json" 2>/dev/null || true
-
-  if [[ "$INSTALL_RC" -ne 0 ]]; then
-    INSTALL_STATUS="BLOCKED"
-    return 1
-  fi
-  if ! json_valid "$LAST_CMD_DIR/stdout.txt"; then
-    INSTALL_STATUS="BLOCKED"
-    return 1
-  fi
-  local install_ok
-  install_ok="$(json_get "$LAST_CMD_DIR/stdout.txt" install)"
-  if [[ "$install_ok" != "ok" ]]; then
-    INSTALL_STATUS="BLOCKED"
-    return 1
-  fi
-
-  INSTALL_RULE_USER="$(json_get "$LAST_CMD_DIR/stdout.txt" rule_user)"
-  INSTALL_REPO="$(json_get "$LAST_CMD_DIR/stdout.txt" repo)"
-  INSTALL_RUNTIME_PYTHON="$(json_get "$LAST_CMD_DIR/stdout.txt" runtime_python)"
-  INSTALL_LAUNCHER_PATH="$("$PYTHON_BIN" -c '
-import json, sys
-d = json.load(open(sys.argv[1], encoding="utf-8"))
-print((d.get("launcher") or {}).get("path", ""))
-' "$LAST_CMD_DIR/stdout.txt" 2>/dev/null)"
-
-  if [[ "$INSTALL_RULE_USER" != "$CURRENT_USER" ]]; then
-    INSTALL_STATUS="BLOCKED"
-    return 1
-  fi
-  if [[ "$INSTALL_REPO" != "$REPO_ROOT" ]]; then
-    INSTALL_STATUS="BLOCKED"
-    return 1
-  fi
-  case "$INSTALL_RUNTIME_PYTHON" in
-    "$RUNTIME_VENV/"*) ;;
-    *)
-      INSTALL_STATUS="BLOCKED"
-      return 1
-      ;;
-  esac
-  if [[ "$INSTALL_LAUNCHER_PATH" != "$LAUNCHER_PATH" ]]; then
-    INSTALL_STATUS="BLOCKED"
-    return 1
-  fi
-
-  INSTALL_STATUS="PASS"
-  return 0
-}
-
 run_launcher() {
   run_cmd "launcher" "$REPO_ROOT" 1 "${SUDO_RUN[@]}"
   RUN_RC="$LAST_RC"
@@ -1306,11 +1972,16 @@ run_launcher() {
   RUN_ID="$(json_get "$LAST_CMD_DIR/stdout.txt" run_id)"
   RUN_ERRORS_COUNT="$(json_len "$LAST_CMD_DIR/stdout.txt" errors)"
 
-  local evidence_path evidence_rel expected
+  local evidence_path evidence_rel base expected
   evidence_path="$(json_get "$LAST_CMD_DIR/stdout.txt" evidence_path)"
   evidence_rel="$(json_get "$LAST_CMD_DIR/stdout.txt" evidence_dir)"
   if [[ -z "$evidence_path" && -n "$evidence_rel" ]]; then
-    evidence_path="$REPO_ROOT/$evidence_rel"
+    if [[ "$evidence_rel" == /* ]]; then
+      evidence_path="$evidence_rel"
+    else
+      base="${EXISTING_REPO_PATH:-$REPO_ROOT}"
+      evidence_path="$base/$evidence_rel"
+    fi
   fi
   if [[ -n "$evidence_path" ]]; then
     NATIVE_BUNDLE="$(readlink -f -- "$evidence_path" 2>/dev/null || printf '%s' "$evidence_path")"
@@ -1406,44 +2077,6 @@ copy_bundle() {
   return 0
 }
 
-run_cleanup() {
-  if [[ "$INSTALL_ATTEMPTED" -eq 0 ]]; then
-    CLEANUP_STATUS="NOT_REQUIRED"
-    CLEANUP_REASON="no install was attempted"
-    return 0
-  fi
-  if [[ "$CLEANUP_DONE" -eq 1 ]]; then
-    return 0
-  fi
-
-  run_cmd "uninstall" "$REPO_ROOT" 1 "${SUDO_UNINSTALL[@]}"
-  CLEANUP_RC="$LAST_RC"
-  CLEANUP_DONE=1
-  cp -- "$LAST_CMD_DIR/stdout.txt" "$EVIDENCE_DIR/uninstall.json" 2>/dev/null || true
-
-  if [[ "$CLEANUP_RC" -ne 0 ]]; then
-    CLEANUP_STATUS="BLOCKED"
-    CLEANUP_REASON="documented uninstall failed (rc=$CLEANUP_RC)"
-    return 1
-  fi
-  if ! json_valid "$LAST_CMD_DIR/stdout.txt"; then
-    CLEANUP_STATUS="BLOCKED"
-    CLEANUP_REASON="documented uninstall did not return valid JSON"
-    return 1
-  fi
-  local uninstall_ok
-  uninstall_ok="$(json_get "$LAST_CMD_DIR/stdout.txt" uninstall)"
-  if [[ "$uninstall_ok" != "ok" ]]; then
-    CLEANUP_STATUS="BLOCKED"
-    CLEANUP_REASON="documented uninstall did not report uninstall=ok"
-    return 1
-  fi
-
-  CLEANUP_STATUS="PASS"
-  CLEANUP_REASON="documented uninstall completed; venv and lock are kept upstream"
-  return 0
-}
-
 # ---------------------------------------------------------------------------
 # Argument parsing and entry point
 # ---------------------------------------------------------------------------
@@ -1517,6 +2150,7 @@ main() {
 
   select_python
   write_manifest_helper
+  write_existing_install_helper
   write_plan
 
   if ! write_metadata; then
@@ -1531,7 +2165,7 @@ main() {
     finalize
     exit "$FINAL_EXIT_CODE"
   fi
-  if ! check_preexisting_components; then
+  if ! check_existing_install_metadata; then
     check_protected_after || true
     finalize_status
     finalize
@@ -1565,16 +2199,14 @@ main() {
     exit "$FINAL_EXIT_CODE"
   fi
 
-  if ! run_installer_check; then
-    run_cleanup || true
+  if ! run_existing_install_full; then
     check_protected_after || true
     finalize_status
     finalize
     exit "$FINAL_EXIT_CODE"
   fi
 
-  if ! run_install; then
-    run_cleanup || true
+  if ! run_installer_check; then
     check_protected_after || true
     finalize_status
     finalize
@@ -1596,7 +2228,6 @@ main() {
     VERIFY_COPY_STATUS="BLOCKED"
   fi
 
-  run_cleanup || true
   check_protected_after || true
   finalize_status
   finalize
