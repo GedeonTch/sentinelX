@@ -17,6 +17,7 @@ import datetime
 import hashlib
 import ipaddress
 import json
+import shlex
 import uuid
 from copy import copy
 from dataclasses import dataclass, field
@@ -43,6 +44,8 @@ from core.dependencies import (
 )
 from core.finding import Finding, Severity, format_finding_id
 from core.logger import display
+from core.scan_phase import ScanPhaseResult, defect_summary
+from core.session_lock import SessionBusyError, acquire_session_lock
 from core.target_validation import TargetValidationError, validate_target
 from core.user_paths import (
     CredentialHomeError,
@@ -99,6 +102,7 @@ class PipelineResult:
     global_score: Optional[float] = None
     current_findings: List[Finding] = field(default_factory=list)
     session_findings: Optional[List[Finding]] = None
+    phase_results: List[ScanPhaseResult] = field(default_factory=list)
 
     def add(self, name: str, status: str, detail: str = "", failed_hosts=None) -> StepResult:
         sr = StepResult(name, status, detail, failed_hosts or [])
@@ -1031,10 +1035,60 @@ def _run_pipeline(
             start_time=datetime.datetime.now(timezone.utc).isoformat(),
         )
         result.session_id = session_id
-        result.add("session", "ok", f"Session {session_id}")
     except Exception as exc:
         result.add("session", "failed", str(exc))
         return []  # cannot continue without a session
+
+    # ── SCAN-01 D-13 — advisory single-writer lock ────────────────────────
+    # Acquired only when a real session database exists: tests that stub the
+    # database layer must not touch the user's real storage directory.
+    session_lock = None
+    try:
+        from core import database as _database
+
+        if _database.get_db_path(session_id).exists():
+            session_lock = acquire_session_lock(session_id)
+    except SessionBusyError as exc:
+        result.add("session", "failed", f"SESSION_BUSY: {exc}")
+        return []
+    except Exception as exc:
+        result.add("session", "failed", f"LOCK_ERROR: {exc}")
+        return []
+
+    result.add("session", "ok", f"Session {session_id}")
+
+    def record_run_detail(ip: str, phase: str, phase_result) -> None:
+        """Persist the honest proof row of one real scanner execution (D-8).
+
+        No row is written when no phase result exists: an absent execution
+        stays UNKNOWN instead of being replaced by a fabricated proof.
+        """
+        if phase_result is None:
+            return
+        result.phase_results.append(phase_result)
+        try:
+            from core.database import save_scan_run_detail
+
+            save_scan_run_detail(
+                session_id,
+                target_ip=ip,
+                phase=phase,
+                protocol=phase_result.protocol.value,
+                run_ref=phase_result.run_ref,
+                completeness=phase_result.completeness.value,
+                argv_redacted=shlex.join(phase_result.invoked_argv),
+                returncode=phase_result.process_rc,
+                scope_signature=phase_result.scope_signature,
+                defect_reasons=",".join(defect_summary(phase_result.defects)),
+                timed_out=phase_result.timed_out,
+                cancelled=phase_result.cancelled,
+                launch_error=phase_result.launch_error,
+            )
+        except Exception as exc:
+            # Proof persistence must not turn a completed scan into a failure,
+            # but it must stay observable.
+            display(f"[yellow]Warning: scan proof could not be stored for "
+                    f"{escape(ip)} ({phase}): {escape(str(exc))}[/yellow]")
 
     def record_outcome(ip: str, module: str, outcome: str, open_ports: int = 0) -> None:
         """Persist how one scan module ended for one machine (T20)."""
@@ -1136,6 +1190,7 @@ def _run_pipeline(
                     # count always matches the stored findings (T20).
                     if findings:
                         persist_findings(findings)
+                    record_run_detail(ip, "tcp_scan", getattr(findings, "phase_result", None))
                     all_tcp_findings.extend(findings)
                     tcp_ok += 1
                     record_outcome(ip, "tcp_scan", SCAN_OUTCOME_COMPLETED,
@@ -1204,6 +1259,7 @@ def _run_pipeline(
                 else:
                     if findings:  # same rule as TCP (T20)
                         persist_findings(findings)
+                    record_run_detail(ip, "udp_scan", getattr(findings, "phase_result", None))
                     all_udp_findings.extend(findings)
                     udp_ok += 1
                     record_outcome(ip, "udp_scan", SCAN_OUTCOME_COMPLETED,
@@ -1388,6 +1444,9 @@ def _run_pipeline(
             result.session_findings = None
             display("[yellow]Warning: session totals unavailable.[/yellow]")
 
+        if session_lock is not None:
+            session_lock.release()
+
 
 def _render_scan_summary(
     result: PipelineResult,
@@ -1411,6 +1470,15 @@ def _render_scan_summary(
                 + (f"  [dim]{step.detail}[/dim]" if step.detail else ""))
         for host in step.failed_hosts:
             display(f"  [dim]└─ {host}[/dim]")
+
+    # SCAN-01: show non-certified scan proofs instead of implying completeness.
+    for phase in result.phase_results:
+        if phase.completeness.value != "complete":
+            label = phase.phase or phase.protocol.value
+            display(
+                f"  [dim]Preuve {escape(label)} {escape(phase.target)} : "
+                f"non certifiée ({phase.completeness.value})[/dim]"
+            )
 
     severity_table = Table(title="Security Findings — scan actuel", box=box.ROUNDED)
     severity_table.add_column("Severity", style="bold")

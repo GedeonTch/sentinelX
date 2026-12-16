@@ -39,7 +39,7 @@ from core.assessment import (
     compute_assessment_completeness,
     compute_discovery_state,
 )
-from core.database import get_findings, get_scan_outcomes, get_session
+from core.database import get_findings, get_scan_outcomes, get_scan_run_details, get_session
 from core.finding import Finding, Severity
 from core.logger import display
 from core.risk_scorer import FORMULA_DESCRIPTION
@@ -88,8 +88,10 @@ def generate_report(
     try:
         findings = get_findings(session_id)
         session = get_session(session_id)
-        # Scan outcomes only feed the HTML completeness indicators (T20).
+        # Scan outcomes feed the HTML completeness indicators (T20); run
+        # details are the append-only per-run proof (SCAN-01 D-8).
         scan_outcomes = get_scan_outcomes(session_id) if format == "html" else None
+        scan_run_details = get_scan_run_details(session_id) if format == "html" else None
     except Exception:
         display(f"[red]Session '{session_id}' not found or DB error.[/red]")
         return False
@@ -110,7 +112,11 @@ def generate_report(
 
     if format == "json":
         return _generate_json(findings, session, output)
-    return _generate_html(findings, session, output, scan_outcomes=scan_outcomes)
+    return _generate_html(
+        findings, session, output,
+        scan_outcomes=scan_outcomes,
+        scan_run_details=scan_run_details,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -161,6 +167,7 @@ def _generate_html(
     session: dict,
     output: Path,
     scan_outcomes: Optional[List[dict]] = None,
+    scan_run_details: Optional[List[dict]] = None,
 ) -> bool:
     """Generate a full HTML report with SentinelX design.
 
@@ -215,7 +222,7 @@ def _generate_html(
         completeness = compute_assessment_completeness(
             observed_ips, _tcp_completed_ips(scan_outcomes),
         )
-        machines = _build_machines(findings, observed_ips, host_map, scan_outcomes)
+        machines = _build_machines(findings, observed_ips, host_map, scan_outcomes, scan_run_details)
 
         rendered = template.render(
             session=session,
@@ -433,15 +440,44 @@ def _module_status(host_outcomes: dict, module: str, legacy: bool) -> dict:
     return {"state": outcome, "label": outcome.capitalize(), "open_ports": None}
 
 
+def _host_run_proofs(scan_run_details: Optional[List[dict]]) -> dict:
+    """Return {ip: {phase: proof label}} from append-only run details.
+
+    ``None`` means the session predates SCAN-01 Lot 2: no proof is invented.
+    A row with a non-complete completeness is shown as not certified; the UDP
+    gate is named explicitly instead of being hidden.
+    """
+    if scan_run_details is None:
+        return {}
+    proofs: dict = {}
+    for row in scan_run_details:
+        ip = row.get("target_ip")
+        phase = row.get("phase")
+        if not ip or not phase:
+            continue
+        completeness = row.get("completeness") or "unknown"
+        if completeness == "complete":
+            label = "Coverage proven complete"
+        elif "UDP_GATE_UNAVAILABLE" in (row.get("defect_reasons") or ""):
+            label = "Not certified (UDP gate unavailable)"
+        else:
+            label = f"Not certified ({completeness})"
+        # Details are ordered by id: the latest execution wins for display.
+        proofs.setdefault(ip, {})[phase] = label
+    return proofs
+
+
 def _build_machines(
     findings: List[Finding],
     observed_ips: List[str],
     host_map: dict,
     scan_outcomes: Optional[List[dict]],
+    scan_run_details: Optional[List[dict]] = None,
 ) -> List[dict]:
     """One entry per observed machine, for the per-machine section."""
     legacy = scan_outcomes is None
     outcomes = _host_outcomes(scan_outcomes)
+    proofs = _host_run_proofs(scan_run_details)
 
     security_count: dict = {}
     inventory_count: dict = {}
@@ -467,6 +503,8 @@ def _build_machines(
             "os": host["os"],
             "tcp": _module_status(outcomes.get(ip, {}), "tcp_scan", legacy),
             "udp": _module_status(outcomes.get(ip, {}), "udp_scan", legacy),
+            "tcp_proof": proofs.get(ip, {}).get("tcp_scan"),
+            "udp_proof": proofs.get(ip, {}).get("udp_scan"),
             "tcp_ports": sorted(open_tcp.get(ip, set())),
             "udp_ports": sorted(open_udp.get(ip, set())),
             "security_count": security_count.get(ip, 0),

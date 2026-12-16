@@ -529,9 +529,11 @@ class TestTcpFindingInvariants:
         findings = _parse_tcp_xml(TCP_XML_ONE_OPEN, "192.168.1.26", "session-test")
         assert all(f.evidence.raw != "" for f in findings)
 
-    def test_evidence_command_contains_nmap(self):
+    def test_evidence_command_not_fabricated_without_a_run(self):
+        """SCAN-01 D-7: a pure parse has no real argv, so command stays empty."""
         findings = _parse_tcp_xml(TCP_XML_ONE_OPEN, "192.168.1.26", "session-test")
-        assert all("nmap" in f.evidence.command for f in findings)
+        assert all(f.evidence.command == "" for f in findings)
+        assert all(f.evidence.run_ref == "" for f in findings)
 
     def test_session_id_set_on_all_findings(self):
         findings = _parse_tcp_xml(TCP_XML_MULTIPLE_OPEN, "192.168.1.1", "session-abc")

@@ -123,11 +123,14 @@ class Evidence:
     Never interpreted here — stored as-is for traceability.
 
     Attributes:
-        raw     : Raw output of the command that produced the evidence.
+        raw     : Raw output fragment that justifies the Finding.
         command : Exact command that was executed to obtain it.
+        run_ref : Opaque reference to the scan_run_details row of that run
+                  (SCAN-01 D-7). Empty when no verifiable run is available.
     """
     raw: str = ""
     command: str = ""
+    run_ref: str = ""
 
 
 @dataclass

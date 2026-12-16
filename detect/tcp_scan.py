@@ -32,10 +32,12 @@ Rules enforced here:
 """
 
 import re
+import shlex
 import subprocess
+import uuid
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 
 import typer
 
@@ -48,7 +50,15 @@ from core.finding import (
     Exposure,
 )
 from core.logger import display
-from core.process_control import run_process
+from core.platform_runtime import redact_argv
+from core.process_control import RawNmapResult, run_process
+from core.scan_context import (
+    InvocationEvidence,
+    PortProtocol,
+    Technique,
+    normalize_ports,
+)
+from core.scan_phase import ScanPhaseResult, build_phase_result, expand_scope
 from core.target_validation import validate_target
 from rich.progress import Progress, SpinnerColumn, TextColumn
 
@@ -273,11 +283,21 @@ class TcpScanCancelled(Exception):
 
 
 class TcpScanFindings(list):
-    """List-compatible TCP findings carrying the Nmap port states."""
+    """List-compatible TCP findings carrying the Nmap port states and proof."""
 
-    def __init__(self, findings: List[Finding], states: Dict[int, str]):
+    def __init__(
+        self,
+        findings: List[Finding],
+        states: Dict[int, str],
+        phase_result: Optional[ScanPhaseResult] = None,
+        run_ref: str = "",
+        argv: Tuple[str, ...] = (),
+    ):
         super().__init__(findings)
         self.states = states
+        self.phase_result = phase_result
+        self.run_ref = run_ref
+        self.argv = tuple(argv)
 
 
 @dataclass(frozen=True)
@@ -352,8 +372,38 @@ def tcp_scan(
 
     _check_tcp_xml(xml_output, target)
 
-    findings, states = _parse_tcp_xml_with_states(xml_output, target, session_id)
-    findings = TcpScanFindings(findings, states)
+    argv = tuple(_tcp_command(target, profile, ports))
+    run_ref = uuid.uuid4().hex[:16]
+    findings, states = _parse_tcp_xml_with_states(
+        xml_output, target, session_id, argv=argv, run_ref=run_ref,
+    )
+    raw = RawNmapResult(
+        argv_redacted=redact_argv(list(argv)),
+        returncode=0,
+        stdout=xml_output,
+        stderr_redacted="",
+        timed_out=False,
+        cancelled=False,
+        launch_error=None,
+        duration=0.0,
+    )
+    invocation = InvocationEvidence(
+        technique=_tcp_technique(profile),
+        protocol=PortProtocol.TCP,
+        requested_scope=normalize_ports(ports),
+        requested_targets=(target,),
+    )
+    phase_result = build_phase_result(
+        raw=raw,
+        invocation=invocation,
+        findings=findings,
+        run_ref=run_ref,
+        phase="tcp_scan",
+        expected_ports=expand_scope(invocation.requested_scope),
+    )
+    findings = TcpScanFindings(
+        findings, states, phase_result=phase_result, run_ref=run_ref, argv=argv,
+    )
 
     if findings:
         display(f"[green]TCP scan complete — {len(findings)} open port(s) found.[/green]")
@@ -396,6 +446,27 @@ def tcp_scan_port_state(
 # nmap subprocess
 # ---------------------------------------------------------------------------
 
+def _tcp_technique(profile: str) -> Technique:
+    """Effective TCP technique requested by a profile (stealth uses -sS)."""
+    return Technique.TCP_SYN if profile == "stealth" else Technique.TCP_CONNECT
+
+
+def _tcp_command(
+    target: str,
+    profile: str,
+    ports: str,
+    skip_host_discovery: bool = False,
+) -> List[str]:
+    """Build the exact nmap argv used for one TCP scan.
+
+    The same builder feeds execution and evidence so that the recorded command
+    is the real invoked argv, never a synthetic reconstruction.
+    """
+    flags = PROFILE_FLAGS.get(profile, PROFILE_FLAGS["normal"])
+    host_discovery = ["-Pn"] if skip_host_discovery else []
+    return ["nmap"] + flags + host_discovery + ["-oX", "-", "-p", ports, target]
+
+
 def _run_nmap_tcp(
     target: str,
     profile: str,
@@ -426,9 +497,7 @@ def _run_nmap_tcp(
     Returns:
         str: Raw XML from nmap, or None on error.
     """
-    flags = PROFILE_FLAGS.get(profile, PROFILE_FLAGS["normal"])
-    host_discovery = ["-Pn"] if skip_host_discovery else []
-    cmd = ["nmap"] + flags + host_discovery + ["-oX", "-", "-p", ports, target]
+    cmd = _tcp_command(target, profile, ports, skip_host_discovery=skip_host_discovery)
     if strict:
         return _run_nmap_tcp_strict(cmd, should_stop=should_stop)
     try:
@@ -672,6 +741,9 @@ def _parse_tcp_xml_with_states(
     xml_output: str,
     target: str,
     session_id: str,
+    *,
+    argv: Optional[Tuple[str, ...]] = None,
+    run_ref: str = "",
 ) -> tuple[List[Finding], Dict[int, str]]:
     """Parse nmap XML output and build one Finding per open TCP port.
 
@@ -687,10 +759,14 @@ def _parse_tcp_xml_with_states(
         xml_output: Raw XML string from nmap.
         target:     IP or hostname scanned.
         session_id: Current audit session ID.
+        argv:       Real redacted-capable nmap argv of that run, when known.
+                    When absent, ``Evidence.command`` stays empty rather than
+                    being fabricated.
+        run_ref:    Opaque reference to the persisted run details row.
 
     Returns:
         Tuple[List[Finding], Dict[int, str]]: Open findings and the Nmap state
-        for every scanned TCP port.
+        for every explicit TCP port.
     """
     try:
         root = ET.fromstring(xml_output)
@@ -698,6 +774,7 @@ def _parse_tcp_xml_with_states(
         display("[red]Failed to parse nmap TCP XML output.[/red]")
         return [], {}
 
+    command = shlex.join(redact_argv(list(argv))) if argv else ""
     findings = []
     states: Dict[int, str] = {}
 
@@ -748,7 +825,8 @@ def _parse_tcp_xml_with_states(
                 exposure=Exposure.INTERNAL,
                 evidence=Evidence(
                     raw=ET.tostring(port_elem, encoding="unicode"),
-                    command=f"nmap -sV -oX - -p {port_num} {host_ip}",
+                    command=command,
+                    run_ref=run_ref,
                 ),
                 explanation=None,
                 cve_refs=[],
