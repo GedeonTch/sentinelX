@@ -244,6 +244,11 @@ def _generate_html(
             discovery=discovery,
             completeness=completeness,
             machines=machines,
+            highest_severity=_compute_highest_severity(findings),
+            targets_with_open_findings=_compute_targets_with_open_findings(findings),
+            priority_target=_compute_priority_target(findings),
+            main_open_problems=_compute_main_open_problems(findings, _TOP_FINDINGS_LIMIT),
+            findings_by_host=_build_findings_by_host(findings),
         )
 
         output.write_text(rendered, encoding="utf-8")
@@ -495,6 +500,114 @@ def _build_machines(
             "inventory_count": inventory_count.get(ip, 0),
         })
     return machines
+
+
+def _open_security_findings(findings: List[Finding]) -> List[Finding]:
+    """Return only OPEN security Findings: never inventory or closed records."""
+    return [
+        f for f in findings
+        if f.status.value == "open" and not _is_inventory_observation(f)
+    ]
+
+
+def _compute_highest_severity(findings: List[Finding]) -> Optional[str]:
+    """Highest severity among OPEN security Findings, or None."""
+    open_findings = _open_security_findings(findings)
+    if not open_findings:
+        return None
+    return max(
+        open_findings,
+        key=lambda f: _SEVERITY_RANK.get(f.severity.value, 0),
+    ).severity.value
+
+
+def _compute_targets_with_open_findings(findings: List[Finding]) -> int:
+    """Count distinct IP addresses with at least one OPEN security Finding."""
+    return len({
+        f.target_ip for f in _open_security_findings(findings) if f.target_ip
+    })
+
+
+def _compute_priority_target(findings: List[Finding]) -> Optional[str]:
+    """IP of the OPEN security Finding with the highest current risk_score."""
+    scored = [
+        f for f in _open_security_findings(findings)
+        if f.target_ip and f.risk_score is not None
+    ]
+    if not scored:
+        return None
+    best = min(
+        scored,
+        key=lambda f: (-f.risk_score, _ip_sort_key(f.target_ip), f.target_port or 0),
+    )
+    return best.target_ip
+
+
+def _compute_main_open_problems(
+    findings: List[Finding],
+    limit: int = _TOP_FINDINGS_LIMIT,
+) -> List[Finding]:
+    """Top OPEN security Findings by descending current risk_score."""
+    open_findings = _open_security_findings(findings)
+    ordered = sorted(
+        open_findings,
+        key=lambda f: (
+            0 if f.risk_score is not None else 1,
+            -(f.risk_score if f.risk_score is not None else 0.0),
+            -_SEVERITY_RANK.get(f.severity.value, 0),
+            _ip_sort_key(f.target_ip),
+            f.target_port or 0,
+        ),
+    )
+    return ordered[:limit]
+
+
+def _host_security_sort_key(f: Finding) -> tuple:
+    """Open findings first, then severity descending, then score descending."""
+    is_open = f.status.value == "open"
+    score = f.risk_score if (is_open and f.risk_score is not None) else -1.0
+    return (
+        0 if is_open else 1,
+        -_SEVERITY_RANK.get(f.severity.value, 0),
+        -score,
+        f.target_port or 0,
+        f.created_at or "",
+    )
+
+
+def _build_findings_by_host(findings: List[Finding]) -> dict:
+    """Group Findings per machine: security, inventory and recommendations.
+
+    Only data already present in Findings is used. Inventory observations stay
+    separate from security findings and carry no severity or score.
+    """
+    hosts: dict = {}
+    for f in findings:
+        ip = f.target_ip
+        if not ip:
+            continue
+        entry = hosts.setdefault(ip, {
+            "security_findings": [],
+            "inventory_observations": [],
+            "recommendations": [],
+        })
+        if _is_inventory_observation(f):
+            entry["inventory_observations"].append(f)
+            continue
+        entry["security_findings"].append(f)
+        if f.explanation and f.explanation.defense:
+            entry["recommendations"].append(f)
+
+    ordered: dict = {}
+    for ip in sorted(hosts, key=_ip_sort_key):
+        entry = hosts[ip]
+        entry["security_findings"].sort(key=_host_security_sort_key)
+        entry["recommendations"].sort(key=_host_security_sort_key)
+        entry["inventory_observations"].sort(
+            key=lambda f: (_ip_sort_key(f.target_ip), f.created_at or "")
+        )
+        ordered[ip] = entry
+    return ordered
 
 
 def _sort_security_findings(findings: List[Finding]) -> List[Finding]:

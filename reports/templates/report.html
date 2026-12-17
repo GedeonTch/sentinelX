@@ -9,8 +9,8 @@
    PALETTE — red / black / white (dark and light themes)
 ═══════════════════════════════════════════════════════ */
 :root {
-  --accent:       #e10600;
-  --accent-soft: rgba(225,6,0,0.14);
+  --accent:       #e02020;
+  --accent-soft: rgba(224,32,32,0.14);
   --radius:       8px;
   --radius-sm:    4px;
   --transition:   0.22s ease;
@@ -27,15 +27,15 @@
   --text3:        #8f8f8f;
   --chip:         rgba(255,255,255,0.07);
   --shadow:       0 4px 24px rgba(0,0,0,0.6);
-  --c-critical:   #ff2d2d;
+  --c-critical:   #ff3b3b;
   --c-high:       #ff6b6b;
   --c-medium:     #dcdcdc;
   --c-low:        #a8a8a8;
   --c-info:       #777777;
 }
 [data-theme="light"] {
-  --accent:       #c40000;
-  --accent-soft:  rgba(196,0,0,0.10);
+  --accent:       #e02020;
+  --accent-soft:  rgba(224,32,32,0.10);
   --bg:           #f4f4f4;
   --bg2:          #ffffff;
   --bg3:          #ededed;
@@ -47,7 +47,7 @@
   --text3:        #6e6e6e;
   --chip:         rgba(0,0,0,0.05);
   --shadow:       0 4px 20px rgba(0,0,0,0.08);
-  --c-critical:   #c40000;
+  --c-critical:   #ff3b3b;
   --c-high:       #d93a3a;
   --c-medium:     #333333;
   --c-low:        #555555;
@@ -124,7 +124,7 @@ header {
 }
 .header-brand .name .brand-x {
   color: var(--accent);
-  font-size: 1.6em;
+  font-size: 1.2em;
   font-weight: 900;
 }
 .header-brand .sub {
@@ -372,6 +372,32 @@ header {
 .machine-note { font-size:0.74rem; color: var(--text3); margin-top:10px; }
 
 /* ═══════════════════════════════════════════════════════
+   MAIN OPEN PROBLEMS & PER-MACHINE SECTIONS
+═══════════════════════════════════════════════════════ */
+.open-problems { list-style:none; display:flex; flex-direction:column; gap:6px; margin-top:4px; }
+.open-problems li { display:flex; align-items:center; gap:8px; flex-wrap:wrap; font-size:0.8rem; }
+.open-problems .op-score { margin-left:auto; font-family:monospace; font-weight:700; color:var(--text); }
+.host-list { display:flex; flex-direction:column; gap:18px; }
+.host-block {
+  background: var(--bg2);
+  border: 1px solid var(--border);
+  border-top: 3px solid var(--accent);
+  border-radius: var(--radius);
+  padding: 18px 20px;
+}
+.host-head {
+  display:flex; align-items:baseline; justify-content:space-between;
+  gap:12px; margin-bottom:12px;
+}
+.host-ip { font-family:monospace; font-size:1.1rem; font-weight:800; color:var(--text); }
+.host-subsection { margin-top:16px; }
+.host-subsection:first-of-type { margin-top:0; }
+.host-subsection-title {
+  font-size:0.68rem; font-weight:700; letter-spacing:0.16em;
+  text-transform:uppercase; color:var(--accent); margin-bottom:8px;
+}
+
+/* ═══════════════════════════════════════════════════════
    BADGES
 ═══════════════════════════════════════════════════════ */
 .badge {
@@ -604,9 +630,7 @@ footer .highlight { color: var(--text2); }
   <a href="#summary">Summary</a>
   <a href="#session">Session</a>
   <a href="#machines">Machines</a>
-  <a href="#security">Security Findings</a>
-  <a href="#inventory">Inventory Observations</a>
-  {% if has_recommendations %}<a href="#recommendations">Recommendations</a>{% endif %}
+  <a href="#by-host">By Machine</a>
   <a href="#formula">Scoring</a>
 </nav>
 
@@ -667,15 +691,20 @@ footer .highlight { color: var(--text2); }
       {% endif %}
     </div>
 
-    <!-- Completeness and discovery indicators -->
+    <!-- Seven summary indicators -->
     <div class="status-grid">
-      <div class="status-card" id="discovery-state" data-state="{{ discovery.state }}">
-        <div class="sc-key">Discovery</div>
-        <div class="sc-val">{{ discovery.state }}</div>
-        <div class="sc-desc">{{ discovery.label }}</div>
+      <div class="status-card" id="highest-severity">
+        <div class="sc-key">Highest Severity</div>
+        <div class="sc-val">{% if highest_severity %}{{ highest_severity|upper }}{% else %}—{% endif %}</div>
+        <div class="sc-desc">Highest severity among OPEN security Findings.</div>
+      </div>
+      <div class="status-card" id="targets-with-open-findings">
+        <div class="sc-key">Targets with open findings</div>
+        <div class="sc-val">{{ targets_with_open_findings }}</div>
+        <div class="sc-desc">Distinct IP addresses with at least one OPEN Finding.</div>
       </div>
       <div class="status-card" id="assessment-completeness" data-state="{{ completeness.state }}">
-        <div class="sc-key">Assessment completeness</div>
+        <div class="sc-key">Assessment Completeness</div>
         {% if completeness.state == 'MEASURED' %}
         <div class="sc-val">{{ completeness.percent }}%</div>
         <div class="bar"><div class="bar-fill" style="width:{{ completeness.percent }}%"></div></div>
@@ -687,10 +716,32 @@ footer .highlight { color: var(--text2); }
         <div class="sc-desc">{{ completeness.label }}</div>
         <div class="sc-tag">evaluated: completed TCP scan · observed: discovery</div>
       </div>
-      <div class="status-card" id="observed-machines">
-        <div class="sc-key">Observed machines</div>
-        <div class="sc-val">{{ completeness.observed }}</div>
-        <div class="sc-desc">Machines with a device observation from discovery.</div>
+      <div class="status-card" id="discovery-state" data-state="{{ discovery.state }}">
+        <div class="sc-key">Discovery State</div>
+        <div class="sc-val">{{ discovery.state }}</div>
+        <div class="sc-desc">{{ discovery.label }}</div>
+      </div>
+      <div class="status-card" id="priority-target">
+        <div class="sc-key">Priority Target</div>
+        <div class="sc-val mono">{{ priority_target or '—' }}</div>
+        <div class="sc-desc">IP with the highest risk_score among OPEN Findings.</div>
+      </div>
+      <div class="status-card" id="main-open-problems">
+        <div class="sc-key">Main Open Problems</div>
+        {% if main_open_problems %}
+        <ol class="open-problems">
+          {% for f in main_open_problems %}
+          <li>
+            <span class="badge badge-{{ f.severity.value }}">{{ f.severity.value }}</span>
+            <span class="f-target">{{ f.target_ip }}{% if f.target_port %}:{{ f.target_port }}{% endif %}</span>
+            <span class="op-score">{% if f.risk_score is not none %}{{ "%.1f"|format(f.risk_score) }}{% else %}—{% endif %}</span>
+          </li>
+          {% endfor %}
+        </ol>
+        {% else %}
+        <div class="sc-val sc-na">—</div>
+        <div class="sc-desc">No OPEN security Finding in this session.</div>
+        {% endif %}
       </div>
     </div>
 
@@ -815,164 +866,160 @@ footer .highlight { color: var(--text2); }
   </section>
 
   <!-- ═══════════════════════════════════════════════════════
-       04 — SECURITY FINDINGS (Top 5 first, details on click)
+       04 — BY MACHINE (security findings, inventory observations,
+            recommendations — Top 5 + Voir plus per machine)
   ═══════════════════════════════════════════════════════ -->
-  <section id="security">
+  <section id="by-host">
     <div class="section-header">
       <div>
         <span class="section-label">Section 04</span>
-        <div class="section-title">Security Findings</div>
+        <div class="section-title">By Machine</div>
       </div>
     </div>
-    {% if security_findings %}
+    {% if findings_by_host %}
     <p class="section-note">
-      {{ security_findings|length }} persisted · {{ summary.open_findings }} open ·
-      {{ summary.verified_findings }} verified (not current).
-      Ordered: open findings by current risk_score first, then the other statuses.
+      Results grouped by IP address. Security Findings, Inventory Observations
+      and Recommendations stay separate for each machine.
     </p>
-    <div class="top-caption">Top {{ [top_limit, security_findings|length]|min }} findings</div>
-    <div class="top-list" id="top-list">
-      {% for f in security_findings %}
-      <details class="finding sev-{{ f.severity.value }}{% if loop.index > top_limit %} is-extra{% endif %}">
-        <summary>
-          <span class="badge badge-{{ f.severity.value }}">{{ f.severity.value }}</span>
-          <span class="f-target">{{ f.target_ip }}{% if f.target_port %}:{{ f.target_port }}{% endif %}</span>
-          {% if f.target_service %}<span class="f-service">{{ f.target_service }}</span>{% endif %}
-          <span class="f-meta">{{ f.module }}</span>
-          <span class="f-score">
-            {% if f.status.value == 'open' and f.risk_score is not none %}{{ "%.1f"|format(f.risk_score) }}
-            {% elif f.status.value == 'verified' %}<span class="dim">not current</span>
-            {% else %}<span class="dim">—</span>{% endif %}
-          </span>
-          <span class="f-status status-{{ f.status.value }}">{{ f.status.value }}</span>
-        </summary>
-        <div class="f-body">
-          <div class="fgrid">
-            <div class="fcell">
-              <div class="fk">Current risk</div>
-              <div class="fv">
-                {% if f.status.value == 'open' and f.risk_score is not none %}{{ "%.1f"|format(f.risk_score) }} / 100
-                {% elif f.status.value == 'verified' %}Not current — verified
-                {% else %}Not determined{% endif %}
+    <div class="host-list">
+      {% for ip, host in findings_by_host.items() %}
+      <article class="host-block" id="host-{{ ip }}">
+        <div class="host-head">
+          <span class="host-ip">{{ ip }}</span>
+          <span class="m-os">{{ summary.open_findings }} open finding(s) in session</span>
+        </div>
+
+        <div class="host-subsection" data-host-section="security">
+          <div class="host-subsection-title">Security Findings</div>
+          {% if host.security_findings %}
+          <div class="top-caption">Top {{ [top_limit, host.security_findings|length]|min }} findings</div>
+          <div class="top-list" id="findings-{{ ip|replace('.', '-') }}">
+            {% for f in host.security_findings %}
+            <details class="finding sev-{{ f.severity.value }}{% if loop.index > top_limit %} is-extra{% endif %}">
+              <summary>
+                <span class="badge badge-{{ f.severity.value }}">{{ f.severity.value }}</span>
+                <span class="f-target">{{ f.target_ip }}{% if f.target_port %}:{{ f.target_port }}{% endif %}</span>
+                {% if f.target_service %}<span class="f-service">{{ f.target_service }}</span>{% endif %}
+                <span class="f-meta">{{ f.module }}</span>
+                <span class="f-score">
+                  {% if f.status.value == 'open' and f.risk_score is not none %}{{ "%.1f"|format(f.risk_score) }}
+                  {% elif f.status.value == 'verified' %}<span class="dim">not current</span>
+                  {% else %}<span class="dim">—</span>{% endif %}
+                </span>
+                <span class="f-status status-{{ f.status.value }}">{{ f.status.value }}</span>
+              </summary>
+              <div class="f-body">
+                <div class="fgrid">
+                  <div class="fcell">
+                    <div class="fk">Current risk</div>
+                    <div class="fv">
+                      {% if f.status.value == 'open' and f.risk_score is not none %}{{ "%.1f"|format(f.risk_score) }} / 100
+                      {% elif f.status.value == 'verified' %}Not current — verified
+                      {% else %}Not determined{% endif %}
+                    </div>
+                  </div>
+                  {% if f.cvss_score is not none %}
+                  <div class="fcell"><div class="fk">CVSS score</div><div class="fv mono">{{ f.cvss_score }}</div></div>
+                  {% endif %}
+                  <div class="fcell">
+                    <div class="fk">Confidence</div>
+                    <div class="fv">{{ f.confidence.name }} <span class="dim">({{ f.confidence.value }})</span></div>
+                  </div>
+                  <div class="fcell"><div class="fk">Exposure</div><div class="fv">{{ f.exposure.value }}</div></div>
+                  <div class="fcell"><div class="fk">Category</div><div class="fv">{{ f.category.value }}</div></div>
+                  <div class="fcell"><div class="fk">Detected</div><div class="fv mono dim">{{ (f.created_at or '')[:19]|replace('T', ' ') }}</div></div>
+                  {% if f.service_version %}
+                  <div class="fcell"><div class="fk">Service version</div><div class="fv">{{ f.service_version[:80] }}</div></div>
+                  {% endif %}
+                </div>
+                {% if f.cve_refs %}
+                <div class="cve-row">
+                  {% for cve in f.cve_refs %}{{ cve|cve_nvd_link }}{% endfor %}
+                </div>
+                {% endif %}
+                {% if f.evidence.raw %}
+                <div class="evidence-block">
+                  <div class="ev-cmd">$ <span>{{ f.evidence.command }}</span></div>
+                  <div class="ev-raw">{{ f.evidence.raw[:500] }}{% if f.evidence.raw|length > 500 %}…{% endif %}</div>
+                </div>
+                {% endif %}
               </div>
-            </div>
-            {% if f.cvss_score is not none %}
-            <div class="fcell"><div class="fk">CVSS score</div><div class="fv mono">{{ f.cvss_score }}</div></div>
-            {% endif %}
-            <div class="fcell">
-              <div class="fk">Confidence</div>
-              <div class="fv">{{ f.confidence.name }} <span class="dim">({{ f.confidence.value }})</span></div>
-            </div>
-            <div class="fcell"><div class="fk">Exposure</div><div class="fv">{{ f.exposure.value }}</div></div>
-            <div class="fcell"><div class="fk">Category</div><div class="fv">{{ f.category.value }}</div></div>
-            <div class="fcell"><div class="fk">Detected</div><div class="fv mono dim">{{ (f.created_at or '')[:19]|replace('T', ' ') }}</div></div>
-            {% if f.service_version %}
-            <div class="fcell"><div class="fk">Service version</div><div class="fv">{{ f.service_version[:80] }}</div></div>
-            {% endif %}
+            </details>
+            {% endfor %}
           </div>
-          {% if f.cve_refs %}
-          <div class="cve-row">
-            {% for cve in f.cve_refs %}{{ cve|cve_nvd_link }}{% endfor %}
-          </div>
+          {% if host.security_findings|length > top_limit %}
+          <button type="button" class="toggle-more" onclick="toggleTop(this)"
+                  data-count="{{ host.security_findings|length - top_limit }}"
+                  data-more="Voir plus" data-less="Voir moins">Voir plus ({{ host.security_findings|length - top_limit }})</button>
           {% endif %}
-          {% if f.evidence.raw %}
-          <div class="evidence-block">
-            <div class="ev-cmd">$ <span>{{ f.evidence.command }}</span></div>
-            <div class="ev-raw">{{ f.evidence.raw[:500] }}{% if f.evidence.raw|length > 500 %}…{% endif %}</div>
-          </div>
+          {% else %}
+          <div class="empty">No security finding recorded for this machine.</div>
           {% endif %}
         </div>
-      </details>
+
+        {% if host.inventory_observations %}
+        <div class="host-subsection" data-host-section="inventory">
+          <div class="host-subsection-title">Inventory Observations</div>
+          <div class="finding-list">
+            {% for f in host.inventory_observations %}
+            <details class="inv-item">
+              <summary>
+                <span class="badge badge-info">inventory observation</span>
+                <span class="f-target">{{ f.target_ip }}</span>
+                <span class="f-service">{{ f.service_version or 'OS not inferred' }}</span>
+                <span class="f-meta">{{ (f.created_at or '')[:19]|replace('T', ' ') }}</span>
+              </summary>
+              <div class="f-body">
+                {% if f.evidence.raw %}
+                <div class="evidence-block">
+                  <div class="ev-cmd">$ <span>{{ f.evidence.command }}</span></div>
+                  <div class="ev-raw">{{ f.evidence.raw[:500] }}{% if f.evidence.raw|length > 500 %}…{% endif %}</div>
+                </div>
+                {% else %}
+                <div class="dim">No raw evidence stored for this observation.</div>
+                {% endif %}
+              </div>
+            </details>
+            {% endfor %}
+          </div>
+        </div>
+        {% endif %}
+
+        {% if host.recommendations %}
+        <div class="host-subsection" data-host-section="recommendations">
+          <div class="host-subsection-title">Recommendations</div>
+          <div class="rec-list">
+            {% for f in host.recommendations %}
+            <div class="rec-item rec-{{ f.severity.value }}{% if loop.index > top_limit %} is-extra{% endif %}">
+              <div class="rec-badge">
+                <span class="badge badge-{{ f.severity.value }}">{{ f.severity.value }}</span>
+              </div>
+              <div class="rec-content">
+                <div class="rec-target">
+                  {{ f.target_ip }}{% if f.target_port %}:{{ f.target_port }}{% endif %}
+                  {% if f.target_service %} — {{ f.target_service }}{% endif %}
+                </div>
+                <div class="rec-action">{{ f.explanation.defense }}</div>
+              </div>
+            </div>
+            {% endfor %}
+          </div>
+          {% if host.recommendations|length > top_limit %}
+          <button type="button" class="toggle-more" onclick="toggleTop(this)"
+                  data-count="{{ host.recommendations|length - top_limit }}"
+                  data-more="Voir plus" data-less="Voir moins">Voir plus ({{ host.recommendations|length - top_limit }})</button>
+          {% endif %}
+        </div>
+        {% endif %}
+      </article>
       {% endfor %}
     </div>
-    {% if security_findings|length > top_limit %}
-    <button type="button" class="toggle-more" onclick="toggleTop(this)"
-            data-count="{{ security_findings|length - top_limit }}"
-            data-more="Voir plus" data-less="Voir moins">Voir plus ({{ security_findings|length - top_limit }})</button>
-    {% endif %}
     {% else %}
     <div class="empty">
       {% if findings %}No security finding recorded in this session.{% else %}No findings for this session.{% endif %}
     </div>
     {% endif %}
   </section>
-
-  <!-- ═══════════════════════════════════════════════════════
-       05 — INVENTORY OBSERVATIONS (not vulnerabilities)
-  ═══════════════════════════════════════════════════════ -->
-  <section id="inventory">
-    <div class="section-header">
-      <div>
-        <span class="section-label">Section 05</span>
-        <div class="section-title">Inventory Observations</div>
-      </div>
-    </div>
-    <p class="section-note">
-      Machines seen by discovery, with their OS guess when available.
-      These are inventory facts, not vulnerabilities, and carry no risk score.
-    </p>
-    {% if inventory_findings %}
-    <div class="finding-list">
-      {% for f in inventory_findings %}
-      <details class="inv-item">
-        <summary>
-          <span class="badge badge-info">inventory observation</span>
-          <span class="f-target">{{ f.target_ip }}</span>
-          <span class="f-service">{{ f.service_version or 'OS not inferred' }}</span>
-          <span class="f-meta">{{ (f.created_at or '')[:19]|replace('T', ' ') }}</span>
-        </summary>
-        <div class="f-body">
-          {% if f.evidence.raw %}
-          <div class="evidence-block">
-            <div class="ev-cmd">$ <span>{{ f.evidence.command }}</span></div>
-            <div class="ev-raw">{{ f.evidence.raw[:500] }}{% if f.evidence.raw|length > 500 %}…{% endif %}</div>
-          </div>
-          {% else %}
-          <div class="dim">No raw evidence stored for this observation.</div>
-          {% endif %}
-        </div>
-      </details>
-      {% endfor %}
-    </div>
-    {% else %}
-    <div class="empty">No inventory observation recorded in this session.</div>
-    {% endif %}
-  </section>
-
-  <!-- ═══════════════════════════════════════════════════════
-       06 — RECOMMENDATIONS (defense field only — no pedagogy; Top 5 first, Voir plus)
-  ═══════════════════════════════════════════════════════ -->
-  {% if has_recommendations %}
-  <section id="recommendations">
-    <div class="section-header">
-      <div>
-        <span class="section-label">Section 06</span>
-        <div class="section-title">Recommendations</div>
-      </div>
-    </div>
-    <div class="rec-list">
-      {% for f in recommendations %}
-      <div class="rec-item rec-{{ f.severity.value }}{% if loop.index > top_limit %} is-extra{% endif %}">
-        <div class="rec-badge">
-          <span class="badge badge-{{ f.severity.value }}">{{ f.severity.value }}</span>
-        </div>
-        <div class="rec-content">
-          <div class="rec-target">
-            {{ f.target_ip }}{% if f.target_port %}:{{ f.target_port }}{% endif %}
-            {% if f.target_service %} — {{ f.target_service }}{% endif %}
-          </div>
-          <div class="rec-action">{{ f.explanation.defense }}</div>
-        </div>
-      </div>
-      {% endfor %}
-    </div>
-    {% if recommendations|length > top_limit %}
-    <button type="button" class="toggle-more" onclick="toggleTop(this)"
-            data-count="{{ recommendations|length - top_limit }}"
-            data-more="Voir plus" data-less="Voir moins">Voir plus ({{ recommendations|length - top_limit }})</button>
-    {% endif %}
-  </section>
-  {% endif %}
 
   <!-- ═══════════════════════════════════════════════════════
        07 — SCORING FORMULA
