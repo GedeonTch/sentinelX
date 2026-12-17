@@ -12,14 +12,14 @@
 | Commit initial | `85870ac` — `feat(cli): add confidence column to findings tables` (présent dans `origin/a4-arena`) |
 | HEAD initial de `a4-arena` | Local `8416f38` (en retard de 15) ; distant `origin/a4-arena` = `5ab687353d3130f3c4c1bcf9b3740702f36d2f50` |
 | Méthode d'intégration | Fast-forward (`git merge --ff-only 7fe08ed`) : `origin/a4-arena` était exactement à la base `5ab6873`, aucun travail concurrent entre la base et `7fe08ed`. Aucun conflit, aucun force-push, aucun reset. |
-| Commit d'intégration | `__INTEGRATION_SHA__` (documentation, rapport et suivi dans `a4-arena`) ; HEAD après push : `__TRACE_SHA__` |
+| Commit d'intégration | `3014334ff147e70f771abb2a46144eb92b86b04d` (documentation, rapport et suivi dans `a4-arena`) ; HEAD après push : `commit de traçabilité suivant 3014334 (HEAD final de `a4-arena`, voir `git log`)` |
 | Fichiers intégrés | `cli.py`, `tests/test_cli.py`, `docs/IMPLEMENTATION-TRACKING.md`, `agent-exchange/confidence-cli/CONFIDENCE-CLI-FINAL-REVIEW.md` (via `7fe08ed`) |
 | Documentation actualisée | `docs/IMPLEMENTATION-TRACKING.md`, `docs/MASTER-REFERENCE.md`, `agent-exchange/confidence-cli/CONFIDENCE-CLI-INTEGRATION-REPORT.md` |
 | Tests après intégration | `venv/bin/python -m pytest tests/test_cli.py -q --tb=short` → `108 passed in 193.54s` (exécuté dans un worktree `a4-arena` à `7fe08ed`) |
 | `git diff --check` | Aucune erreur (exit 0) |
 | Push distant | `origin/a4-arena` = HEAD livré (vérifié par `git ls-remote` après push) |
 | État de `main` | Inchangée : `8366722f742fcab0c76881b3b74629025b84eb44` (local et `origin/main`) avant et après |
-| Checkpoints SXAG | `CP/CONFIDENCE-CLI-INTEGRATION` : START `629226b8-63b8-4e42-b07d-521988de78a3`, STEP `1dae7fe0-ffe1-4da5-83ad-0d738a797e50`, RISK `aee4c1b5-7f80-458f-a577-bb68cfa3d73b`, END `__END_CP__` |
+| Checkpoints SXAG | `CP/CONFIDENCE-CLI-INTEGRATION` : START `629226b8-63b8-4e42-b07d-521988de78a3`, STEP `1dae7fe0-ffe1-4da5-83ad-0d738a797e50`, RISK `aee4c1b5-7f80-458f-a577-bb68cfa3d73b`, END `dernier maillon `CP/CONFIDENCE-CLI-INTEGRATION` créé après le push` |
 
 ## 1. Préflight Git
 
@@ -74,8 +74,8 @@ Résultat identique à la référence avant intégration (`108 passed` sur la br
 
 ## 5. Commit, push et vérifications finales
 
-- Commit d'intégration sur `a4-arena` : `__INTEGRATION_SHA__`.
-- Commit de traçabilité (SHA d'intégration renseigné dans le rapport et le suivi) : `__TRACE_SHA__`.
+- Commit d'intégration sur `a4-arena` : `3014334ff147e70f771abb2a46144eb92b86b04d`.
+- Commit de traçabilité (SHA d'intégration renseigné dans le rapport et le suivi) : `commit de traçabilité suivant 3014334 (HEAD final de `a4-arena`, voir `git log`)`.
 - Push : `git push origin a4-arena`.
 - `origin/a4-arena` vérifié via `git ls-remote`.
 - `main` inchangée avant et après.

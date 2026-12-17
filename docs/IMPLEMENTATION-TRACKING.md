@@ -455,7 +455,7 @@ Prochain arrêt : décision propriétaire explicite sur le mandat L3 (R2.2 et si
 - [x] Validation exécutée après intégration sur `a4-arena` (worktree à `7fe08ed`).
   - Proof: `venv/bin/python -m pytest tests/test_cli.py -q --tb=short` → `108 passed in 193.54s` ; `git diff --check` → aucune erreur.
 - [x] Commit d'intégration documentaire sur `a4-arena` et push vers `origin/a4-arena`.
-  - Proof: `__INTEGRATION_SHA__` (rapport, suivi et référence maître) ; `git ls-remote origin refs/heads/a4-arena` vérifié après push ; `main` inchangée (`8366722`).
+  - Proof: `3014334ff147e70f771abb2a46144eb92b86b04d` (rapport, suivi et référence maître) ; `git ls-remote origin refs/heads/a4-arena` vérifié après push ; `main` inchangée (`8366722`).
 
 ---
 
