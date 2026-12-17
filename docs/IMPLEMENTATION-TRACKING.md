@@ -435,16 +435,56 @@ Prochain arrêt : décision propriétaire explicite sur le mandat L3 (R2.2 et si
 
 ---
 
+### T20 — Rapport HTML refonte présentation
+
+**Objectif :** Compléter le rapport HTML selon la spécification approuvée dans `docs/MASTER-REFERENCE.md` §7 (sept indicateurs Section 01, rendu Section 04 par machine, branding exact).
+**Branche :** `t20/html-report-redesign` | **Base commit :** `caf1078` (`origin/a4-arena`, CVE-SAFETY-01 intégré) | **Commit d'implémentation :** `0f723a91658ec583c1f428142e7e68b799c80b0b`
+**Fichiers :** `reports/generator.py`, `reports/templates/report.html`, `tests/test_reports.py`
+**Statut :** `[-]` IMPLEMENTATION COMPLETE — READY FOR OWNER REVIEW (non fusionné vers `a4-arena`)
+
+#### Indicateurs Section 01
+
+- [x] Highest Severity, Targets with open findings, Priority Target, Main Open Problems ajoutés
+  - Proof: ✓ helpers `_compute_highest_severity`, `_compute_targets_with_open_findings`, `_compute_priority_target`, `_compute_main_open_problems` dans `reports/generator.py` ; Worst Current Threat, Assessment Completeness et Discovery State conservés
+- [x] Les quatre nouveaux indicateurs excluent Inventory Observations et Findings fermés/résolus
+  - Proof: ✓ tests `TestSection01Indicators` ; premier passage 100 passed / 1 failed (assertion de test), assertion corrigée, second passage 101 passed
+
+#### Rendu par machine Section 04
+
+- [x] `_build_findings_by_host()` et blocs par IP : Security Findings, Inventory Observations, Recommendations
+  - Proof: ✓ `reports/generator.py`, `reports/templates/report.html` ; tests `TestPerMachineRendering`
+- [x] Top 5 + « Voir plus » par machine pour Findings et Recommendations ; inventaire sans sévérité ni score ; détails inline conservés
+  - Proof: ✓ tests `TestTopFindings`, `TestRecommendationsPagination`, `TestPerMachineRendering`
+
+#### Branding et contrats
+
+- [x] `--accent: #e02020`, Critical `#ff3b3b`, `X` en `1.2em` rouge, dark/light conservé
+  - Proof: ✓ `TestPaletteAndTheme`, captures Firefox sombre et claire dans `/tmp/t20-dark.png` et `/tmp/t20-light.png`
+- [x] Contrat JSON strictement inchangé
+  - Proof: ✓ génération réelle : clés `report_generated_at`, `session`, `scoring_formula`, `findings_count`, `summary`, `findings` ; `TestJsonContractT20`
+
+#### Validation exécutée
+
+- [x] `venv/bin/python -m pytest tests/test_reports.py -q --tb=short`
+  - Proof: ✓ `101 passed in 808.67s (0:13:28)`, RC=0
+- [x] Génération HTML et JSON depuis une session synthétique
+  - Proof: ✓ `/tmp/t20-report-check/report.html` et `report.json` ; indicateurs et branding présents, 3 blocs machine, Finding fermé exclu de `main-open-problems`
+- [x] `git diff --check`
+  - Proof: ✓ rc 0
+- [x] Rapport de livraison
+  - Proof: ✓ `agent-exchange/t20/T20-IMPLEMENTATION-REPORT.md`
+- [x] Checkpoints Shared Memory
+  - Proof: ✓ START `d5962f00-f468-4bea-b695-5fa7394188ae`, STEP `b9b43543-ae1c-4fae-8255-054232a0721d`, END enregistré après push
+
+**Réserve :** suite complète du dépôt non relancée ; vérification visuelle Firefox limitée au rendu initial sombre/clair (interaction clic couverte par tests Node). Acceptation finale et fusion vers `a4-arena` réservées au propriétaire.
+
+---
+
 ## Tâches non commencées
 
 ---
 
-### T20 — Rapport HTML refonte présentation
-
-**Statut :** `[ ]` Non commencé
-**Spec :** approuvée — voir `docs/MASTER-REFERENCE.md` §7
-**Dépendances :** aucune
-**Position dans la feuille de route :** T20 n'est pas inscrit dans la séquence technique V2.2 approuvée (DEC-02) ; statut inchangé (non commencé, aucune autorisation d'implémentation).
+Aucune tâche non commencée dans ce périmètre.
 
 ---
 
