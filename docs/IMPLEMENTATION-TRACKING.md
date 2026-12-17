@@ -433,6 +433,19 @@ Prochain arrêt : décision propriétaire explicite sur le mandat L3 (R2.2 et si
 - [x] Push vers `origin/a4-arena`
   - Proof: `git branch -r --contains 85870ac` renvoie `origin/a4-arena`
 
+#### Contre-revue finale — branche `confidence-cli/final-review` (2026-12-17)
+
+**Verdict :** `PASS` (implémentation et tests conformes). Rapport : `agent-exchange/confidence-cli/CONFIDENCE-CLI-FINAL-REVIEW.md`. Acceptation propriétaire non déclarée.
+
+- [x] Défaut d'affichage réel corrigé : à 80 colonnes, `Confidence` était tronqué en `CONFIR…` / `PROBAB…` / `POSSIB…`.
+  - Proof: `no_wrap=True` ajouté sur `Confidence` et `Module` dans `_render_findings_table` et `_render_security_block` (`cli.py`) ; rendus à 60 et 80 colonnes montrent les trois valeurs entières.
+- [x] Tests renforcés pour vérifier la sortie réellement rendue des deux tables.
+  - Proof: `_capture_rendering()` et `_assert_confidence_rows()` dans `tests/test_cli.py` ; `test_flat_findings_table_shows_confidence_column` et `test_security_block_shows_confidence_column` vérifient l'en-tête `Confidence` et l'association de chaque valeur au bon Finding sur la sortie Rich capturée.
+- [x] Validation ciblée et complète du fichier de tests.
+  - Proof: `venv/bin/python -m pytest tests/test_cli.py -q --tb=short` → `108 passed in 273.66s` ; sélection Findings → `14 passed`.
+- [x] `git diff --check` sans erreur.
+  - Proof: exit 0.
+
 ---
 
 ## Tâches non commencées

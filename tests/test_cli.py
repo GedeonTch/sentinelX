@@ -968,6 +968,31 @@ def _list_findings_in_memory(findings: list):
         return runner.invoke(app, ["findings", "list", "--session", "session-001"])
 
 
+def _capture_rendering(renderer, findings: list, width: int = 80) -> str:
+    """Render findings with a real Rich Console and return the plain text output."""
+    import core.logger
+
+    buffer = StringIO()
+    console = Console(file=buffer, width=width, color_system=None)
+    with patch.object(core.logger, "_console", console):
+        renderer(findings)
+    return buffer.getvalue()
+
+
+def _assert_confidence_rows(output: str, findings: list) -> None:
+    """Check each rendered row carries its own full confidence value."""
+    lines = output.splitlines()
+    for finding in findings:
+        prefix = format_finding_id(finding.id)[:5]
+        matching = [line for line in lines if prefix in line]
+        assert len(matching) == 1, f"expected one rendered row for {prefix}, got {len(matching)}"
+        row = matching[0]
+        assert finding.confidence.name in row
+        for other in (Confidence.CONFIRMED, Confidence.PROBABLE, Confidence.POSSIBLE):
+            if other is not finding.confidence:
+                assert other.name not in row
+
+
 class TestFindingsListGroupedByMachine:
     def test_machines_are_separated_and_sorted_numerically(self, tmp_path):
         low_ip = make_finding(target_ip="10.0.0.2", target_port=80, module="tcp_scan")
@@ -1070,43 +1095,46 @@ class TestFindingsListGroupedByMachine:
         assert "database locked" in result.output
 
     def test_security_block_shows_confidence_column(self):
-        """Security Findings table must include the Confidence column (grouped view)."""
-        confirmed = make_finding(target_port=22, confidence=Confidence.CONFIRMED)
-        possible = make_finding(target_port=443, confidence=Confidence.POSSIBLE)
-        result = _list_findings_in_memory([confirmed, possible])
+        """Grouped Security Findings table renders the Confidence header and values."""
+        import core.logger
+
+        findings = [
+            make_finding(id="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+                         target_port=22, confidence=Confidence.CONFIRMED),
+            make_finding(id="bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+                         target_port=80, confidence=Confidence.PROBABLE),
+            make_finding(id="cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+                         target_port=443, confidence=Confidence.POSSIBLE),
+        ]
+        buffer = StringIO()
+        console = Console(file=buffer, width=80, color_system=None)
+        with patch.object(core.logger, "_console", console), \
+             patch("core.database.get_findings", return_value=findings):
+            result = runner.invoke(app, ["findings", "list", "--session", "session-001"])
 
         assert result.exit_code == 0
-        assert "CONFIRMED" in result.output
-        assert "POSSIBLE" in result.output
+        out = buffer.getvalue()
+        assert "Confidence" in out
+        assert "Confiden…" not in out
+        _assert_confidence_rows(out, findings)
 
-    def test_flat_findings_table_shows_confidence_column(self, tmp_path):
-        """Flat findings table (_render_findings_table) must include Confidence (legacy path)."""
-        import core.database as db
+    def test_flat_findings_table_shows_confidence_column(self):
+        """Flat findings table renders the Confidence header and all three values."""
+        import cli
 
-        def mock_db_path(session_id: str) -> Path:
-            d = tmp_path / ".netlab" / "sessions"
-            d.mkdir(parents=True, exist_ok=True)
-            return d / f"{session_id}.db"
+        findings = [
+            make_finding(id="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+                         target_port=22, confidence=Confidence.CONFIRMED),
+            make_finding(id="bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+                         target_port=80, confidence=Confidence.PROBABLE),
+            make_finding(id="cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+                         target_port=443, confidence=Confidence.POSSIBLE),
+        ]
+        out = _capture_rendering(cli._render_findings_table, findings, width=80)
 
-        probable = make_finding(target_port=80, confidence=Confidence.PROBABLE)
-        possible = make_finding(target_port=443, confidence=Confidence.POSSIBLE)
-        with patch.object(db, "get_db_path", side_effect=mock_db_path):
-            db.init_db("session-001")
-            db.save_session("session-001", target="192.168.1.1")
-            for f in (probable, possible):
-                db.save_finding(f)
-            # Force the flat table path by bypassing the grouped renderer.
-            with patch("cli._render_grouped_findings") as mock_grouped, \
-                 patch("cli._render_findings_table") as mock_flat:
-                runner.invoke(app, ["findings", "list", "--session", "session-001"])
-                # The flat table is called with the findings list.
-                if mock_grouped.called:
-                    findings_arg = mock_grouped.call_args[0][0]
-                else:
-                    findings_arg = mock_flat.call_args[0][0]
-                confidence_names = {f.confidence.name for f in findings_arg}
-        assert "PROBABLE" in confidence_names
-        assert "POSSIBLE" in confidence_names
+        assert "Confidence" in out
+        assert "Confiden…" not in out
+        _assert_confidence_rows(out, findings)
 
 
 # ---------------------------------------------------------------------------
