@@ -322,7 +322,7 @@ class TestConfirmDiscovery:
         with patch("recon.device_fingerprint.typer.confirm", return_value=True) as confirm:
             assert confirm_discovery("192.168.1.0/24") is True
         confirm.assert_called_once_with(
-            "[device_fingerprint] Start host discovery on 192.168.1.0/24?"
+            "[device_fingerprint] Démarrer la découverte d'hôtes sur 192.168.1.0/24?"
         )
 
     def test_refusal_returns_false(self):

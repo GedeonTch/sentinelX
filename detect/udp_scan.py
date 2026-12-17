@@ -111,22 +111,22 @@ def udp_scan(
 
     if not auto_confirm:
         confirmed = typer.confirm(
-            f"[udp_scan] Scan UDP ports on {target} (profile: {profile})? "
-            f"[requires root, may be slow]"
+            f"[udp_scan] Analyser les ports UDP sur {target} (profil : {profile})? "
+            f"[nécessite root, peut être lent]"
         )
         if not confirmed:
-            display("[yellow]UDP scan cancelled.[/yellow]")
+            display("[yellow]Analyse UDP annulée.[/yellow]")
             raise UdpScanCancelled(f"User cancelled UDP scan for {target}")
 
-    display(f"[cyan]Starting UDP scan on {target} (profile: {profile})...[/cyan]")
-    display("[dim]UDP scanning is slow — only common ports are scanned by default.[/dim]")
+    display(f"[cyan]Analyse des ports UDP en cours sur {target} (profil : {profile})...[/cyan]")
+    display("[dim]L'analyse UDP est lente — seuls les ports courants sont analysés par défaut.[/dim]")
 
     with Progress(
         SpinnerColumn(),
         TextColumn("[cyan]{task.description}[/cyan]"),
         transient=True,
     ) as progress:
-        progress.add_task(f"nmap UDP scan → {target}", total=None)
+        progress.add_task(f"Analyse UDP en cours sur {target}", total=None)
         xml_output = _run_nmap_udp(target, profile, ports)
 
     if not xml_output:
@@ -142,9 +142,9 @@ def udp_scan(
     findings = _parse_udp_xml(xml_output, target, session_id)
 
     if findings:
-        display(f"[green]UDP scan complete — {len(findings)} open port(s) found.[/green]")
+        display(f"[green]Analyse UDP terminée — {len(findings)} port(s) ouvert(s) confirmé(s).[/green]")
     else:
-        display(f"[yellow]UDP scan complete — no confirmed open UDP ports on {target}.[/yellow]")
+        display(f"[yellow]Analyse UDP terminée — aucun port UDP ouvert confirmé sur {target}.[/yellow]")
 
     return findings
 

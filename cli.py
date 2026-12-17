@@ -474,7 +474,7 @@ def _confirm_mdns() -> bool:
         display("[yellow]Pas de terminal interactif : mDNS non lancé.[/yellow]")
         return False
     try:
-        return typer.confirm("Lancer avahi-browse maintenant ?", default=False)
+        return typer.confirm("Lancer l'interrogation mDNS maintenant ?", default=False)
     except (KeyboardInterrupt, typer.Abort):
         display("[yellow]passive-recon: interrompu.[/yellow]")
         raise typer.Exit(code=130) from None
@@ -492,7 +492,7 @@ def _render_passive_report(report) -> None:
     for source in report.sources:
         detail = source.detail
         if source.name == SOURCE_MDNS and source.status == "skipped":
-            detail = "avahi-browse non lancé (refus ou confirmation absente)"
+            detail = "interrogation mDNS non lancée (refus ou confirmation absente)"
         table.add_row(
             escape(source.label),
             escape(source.status_label),

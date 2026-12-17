@@ -64,7 +64,7 @@ def confirm_discovery(target: str) -> bool:
     network traffic and, in the scan command, before session creation. TCP and
     UDP keep their own per-module consents.
     """
-    return typer.confirm(f"[device_fingerprint] Start host discovery on {target}?")
+    return typer.confirm(f"[device_fingerprint] Démarrer la découverte d'hôtes sur {target}?")
 
 
 # ---------------------------------------------------------------------------
@@ -99,7 +99,7 @@ def fingerprint(target: str, session_id: str, auto_confirm: bool = False) -> Lis
             display("[yellow]Host discovery cancelled.[/yellow]")
             raise DiscoveryCancelled("User cancelled host discovery")
 
-    display(f"[cyan]Starting host discovery on {target}...[/cyan]")
+    display(f"[cyan]Découverte des hôtes en cours sur {target}...[/cyan]")
 
     # Pass 1 — ping scan avec spinner
     with Progress(
@@ -119,7 +119,7 @@ def fingerprint(target: str, session_id: str, auto_confirm: bool = False) -> Lis
         display(f"[yellow]No active hosts found on {target}.[/yellow]")
         return []
 
-    display(f"[green]✓ Pass 1 complete — {len(active_ips)} active host(s) found.[/green]")
+    display(f"[green]✓ Découverte terminée — {len(active_ips)} hôte(s) actif(s) trouvé(s).[/green]")
 
     # Pass 2 — OS detection avec barre de progression
     findings: List[Finding] = []
@@ -131,11 +131,11 @@ def fingerprint(target: str, session_id: str, auto_confirm: bool = False) -> Lis
         transient=False,
     ) as progress:
         task = progress.add_task(
-            f"Pass 2/2 — OS detection ({len(active_ips)} hosts)",
+            f"Pass 2/2 — Identification OS ({len(active_ips)} hôtes)",
             total=len(active_ips),
         )
         for ip in active_ips:
-            progress.update(task, description=f"Pass 2/2 — OS detection → {ip}")
+            progress.update(task, description=f"Pass 2/2 — Identification OS → {ip}")
             try:
                 os_xml = _run_nmap_os(ip)
             except DiscoveryFailed:
@@ -160,7 +160,7 @@ def fingerprint(target: str, session_id: str, auto_confirm: bool = False) -> Lis
             findings.extend(host_findings)
             progress.advance(task)
 
-    display(f"[green]Device fingerprint complete — {len(findings)} finding(s).[/green]")
+    display(f"[green]Identification des hôtes terminée — {len(findings)} résultat(s).[/green]")
     return findings
 
 

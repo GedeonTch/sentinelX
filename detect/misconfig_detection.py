@@ -108,11 +108,11 @@ def detect_misconfigs(findings: List[Finding], session_id: str) -> List[Finding]
 
     if misconfigs:
         display(
-            f"[green]Misconfig detection: {len(misconfigs)} misconfiguration(s) "
-            f"found on {host_ip}.[/green]"
+            f"[green]Détection de mauvaises configurations : {len(misconfigs)} "
+            f"mauvaise(s) configuration(s) trouvée(s) sur {host_ip}.[/green]"
         )
     else:
-        display(f"[dim]Misconfig detection: no misconfigurations found on {host_ip}.[/dim]")
+        display(f"[dim]Détection de mauvaises configurations : aucune sur {host_ip}.[/dim]")
 
     return misconfigs
 

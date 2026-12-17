@@ -821,14 +821,14 @@ class TestFailureVisibility:
         findings = _run_entry(_fake_enum_run(export="{}"))
         assert findings == []
         messages = _messages(shown)
-        assert any("no shares or domain info" in m for m in messages)
+        assert any("aucun partage ou information de domaine" in m for m in messages)
         assert not any("FAILED" in m for m in messages)
 
     def test_failure_message_is_distinct_from_empty_result(self, shown):
         _run_entry(_fake_enum_run(rc=2, stderr="usage"))
         messages = _messages(shown)
         assert any("FAILED" in m and "not an absence" in m for m in messages)
-        assert not any("no shares or domain info" in m for m in messages)
+        assert not any("aucun partage ou information de domaine" in m for m in messages)
 
 
 class TestEvidenceContainsAnalysedFieldsOnly:
@@ -931,7 +931,7 @@ class TestRunSmbEnumOutcome:
         outcome, calls = _run_checked(_fake_enum_run(export="{}"))
         assert outcome == []
         assert len(calls) == 1
-        assert any("no shares or domain info" in m for m in _messages(shown))
+        assert any("aucun partage ou information de domaine" in m for m in _messages(shown))
 
     def test_failure_returns_none(self, shown):
         outcome, calls = _run_checked(_fake_enum_run(rc=2, stderr="usage"))
