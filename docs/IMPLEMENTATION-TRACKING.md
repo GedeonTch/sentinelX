@@ -374,6 +374,29 @@ Prochain arrêt : décision propriétaire explicite sur le mandat L3 (R2.2 et si
 
 ---
 
+### CVE-SAFETY-01 — Sécurité de la base CVE locale (Phases 1, 2A, 2B, 3)
+
+**Branche :** `cve-safety-01-phase2b-implementation`
+**Commits :** `cdc080a`, `0fdb701`, `343969e`, `1707d34`, `065a256`, `751a026`, `c100cab`, `0c059e1`, `4d8fa92`, `88d22f3`, `e91750e`, `d5a8855`
+**Statut :** `[x]` Terminé — `CLOSED WITH RESERVATIONS` (décision propriétaire du 2026-12-17)
+
+- [x] Phase 1 — matching CVE exact, agrégation multi-match, confiance, états de la KB, avertissement CLI.
+  - Proof: ✓ diff `cdc080a` ; `109 passed` (`test_service_detection.py`), `58 passed` (`test_knowledge_base.py`), `58 passed` (`test_cli_coherence.py`).
+- [x] Phase 2A — provenance et plages de versions vérifiées, corrections de bornes.
+  - Proof: ✓ `343969e^` = 11 entrées/17 références ; `343969e` = 11/17 après suppression SNMP et éclatement MySQL ; provenance HTTPS complète.
+- [x] Phase 2B — sept CVE vérifiées, réserve ProFTPD documentée, réconciliation 38 CVE.
+  - Proof: ✓ KB finale 18 entrées/24 références uniques ; scores recoupés avec l'API NVD 2.0 ; `115 passed` (Phase 2B + qualité + liens NVD).
+- [x] Phase 3 — liens NVD dans le rapport HTML, guide de maintenance de la KB.
+  - Proof: ✓ `12 passed` (`test_report_nvd_links.py`) ; `85 passed` (`test_reports.py`) ; génération sans appel réseau.
+- [x] Contre-revue indépendante globale.
+  - Proof: ✓ `agent-exchange/CVE-SAFETY-01-GLOBAL-COUNTER-REVIEW-DEEPSEEK.md` — `PASS WITH RESERVATIONS`, aucune anomalie bloquante ou majeure.
+- [x] Clôture propriétaire et réserves acceptées.
+  - Proof: ✓ `agent-exchange/CVE-SAFETY-01-OWNER-CLOSURE.md` — `CLOSED WITH RESERVATIONS`.
+
+**Réserves acceptées :** entrée ProFTPD documentaire mais fonctionnellement inactive ; décompte des 38 CVE non vérifiable à la source Kiro ; limites mineures de `_extract_version`, du test `rc3` et du matching `not_affected_versions` ; suite complète non rejouée en contre-revue. Voir le rapport de clôture.
+
+---
+
 ## Tâche en cours
 
 ---
