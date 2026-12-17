@@ -10,6 +10,72 @@
 
 ---
 
+## 0. Roadmap opérationnelle SXAG — référence pour la suite
+
+**Statut : `OWNER APPROVED` — mise à jour du 2026-12-17, mission `SXAG-4B-CLOSE-01`.** Cette section remplace l'ancien ordre de travail comme référence opérationnelle pour la suite du chantier SXAG. Les sections 1 à 18 et leurs annexes conservent l'architecture approuvée, les invariants, les contrats, les garanties de gouvernance et les décisions historiques ; en cas de divergence sur l'ordre ou la prochaine étape, la présente section prévaut. Elle ne déclare aucune capacité `FULL`, n'autorise aucune activation d'adapter et n'autorise aucun merge vers `main`. Les étapes 2 et 3 ne sont pas commencées par la mission de clôture du Lot 4B ; leur lancement fera l'objet d'une mission distincte.
+
+### Étape 1 — Conclusion du Lot 4B
+
+- formaliser la clôture avec réserves du Lot 4B (`CLOSED WITH RESERVATIONS`) ;
+- préserver les preuves, les RunResult et les statuts historiques sans les réécrire ;
+- documenter les éléments qui restent `BLOCKED` ou non démontrés.
+
+Référence de conclusion : `agent-exchange/ecc-core-editor-adapters/LOT-4B-CLOSURE-2026-12-17.md`.
+
+### Étape 2 — Intégration opérationnelle de SXAG dans OpenCode
+
+**Objectif :** rendre SXAG réellement fonctionnel dans OpenCode Desktop.
+
+Travaux prévus :
+
+1. Résoudre la découverte et l'invocation des trois Skills natifs :
+   - `security-review` ;
+   - `tdd-workflow` ;
+   - `verification-loop`.
+2. Étudier et exploiter le mécanisme natif d'OpenCode, notamment la découverte des Skills, les chemins de chargement et les permissions.
+3. Si le mécanisme natif ne permet pas d'obtenir le fonctionnement attendu, développer un mécanisme SXAG simple pour découvrir et charger les Skills.
+4. Rendre les quatre agents SXAG réellement invocables et configurer leurs permissions selon leurs rôles.
+5. Connecter Shared Memory aux sessions de travail : `START`, `STEP`, `RISK`, `END` et handoff.
+6. Démontrer le fonctionnement sur une véritable tâche de développement autorisée.
+
+Le simple chargement de fichiers d'instructions ne constitue pas le résultat attendu.
+
+### Étape 3 — Porte d'entrée des agents externes
+
+Créer une entrée commune SXAG destinée aux agents tels que Kiro et Freebuff. Elle devra leur permettre de :
+
+- découvrir SXAG et ses règles ;
+- consulter les références obligatoires ;
+- identifier et utiliser les Skills adaptés ;
+- utiliser Shared Memory et les checkpoints ;
+- respecter les limites de leur mission et la gouvernance ;
+- produire des rapports et handoffs cohérents.
+
+Le mécanisme devra être adapté aux capacités réelles des agents externes. Un simple fichier d'instructions ne devra pas être présenté comme un contrôle technique contraignant.
+
+### Étape 4 — Clôture SXAG
+
+Après réalisation des étapes précédentes :
+
+- démonstration fonctionnelle de l'intégration OpenCode ;
+- démonstration de la porte d'entrée avec les agents externes ;
+- documentation du fonctionnement livré et de ses limites ;
+- conclusion du chantier SXAG.
+
+### Consignes de planification
+
+- Cette roadmap remplace l'ancien ordre de travail comme référence opérationnelle pour la suite.
+- Ne pas créer de nouveaux lots artificiels pour chaque petite opération.
+- Ne pas ajouter de cycles d'audit ou de validation sans valeur démontrable.
+- Privilégier les mécanismes natifs avant de développer un mécanisme SXAG propre.
+- Préserver les composants Core et les preuves déjà validées.
+- Ne pas confondre fonctionnement démontré, activation et autorisation propriétaire.
+- Ne pas lancer l'activation de l'adaptateur ni effectuer de merge vers `main`.
+
+Les exigences de sécurité et les décisions architecturales déjà approuvées restent applicables. La nouvelle roadmap change l'ordre et les objectifs opérationnels, pas les garanties de gouvernance.
+
+---
+
 ## 1. Executive Summary et statut des décisions
 
 Le plan traduit l'architecture approuvée en une séquence de lots, du plus petit périmètre vérifiable à l'activation contrôlée. Il répond à quatre questions du propriétaire :

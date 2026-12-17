@@ -744,9 +744,12 @@ Ces technologies permettraient une détection quasi-temps-réel en complément d
 | C06 Linux | `CLOSED — TECHNICAL VALIDATION COMPLETED — INTEGRATED` | branche `sxag/lot-4b-c06-linux` ; commits `920d2db` (technique) et `19a479d` (clôture documentaire) |
 | Commit d'intégration | `a966d8f` | merge unique Lot 4A + C06 dans `sxag/migration-2026-12-11` |
 | Branche cible | `sxag/migration-2026-12-11` | branche d'intégration de Lot 4A + C06 ; commit d'intégration `a966d8f` |
-| Lot 4B complet | `OPEN — NON VALIDÉ` | l'intégration Git de C06 ne vaut pas conformité C01–C12/R01–R06 |
+| Lot 4B complet (constat d'intégration 2026-12-14) | `OPEN — NON VALIDÉ` | l'intégration Git de C06 ne vaut pas conformité C01–C12/R01–R06 |
+| Lot 4B complet — statut courant (décision propriétaire 2026-12-17) | `CLOSED WITH RESERVATIONS` | rapport `agent-exchange/ecc-core-editor-adapters/LOT-4B-CLOSURE-2026-12-17.md` ; RunResult `5645e0e6…` et statuts `BLOCKED` conservés |
 
 L'acceptation propriétaire du Lot 4A, la clôture technique de C06 et leur intégration Git sont trois constats distincts. Aucun ne vaut validation fonctionnelle du Lot 4B complet.
+
+> **Mise à jour 2026-12-17 :** la roadmap opérationnelle pour la suite du chantier SXAG est définie dans `.kiro/specs/ecc-core-editor-adapters/implementation-plan.md` §0 (ordre approuvé en quatre étapes). Le Lot 4B est clos avec réserves par décision propriétaire (`SXAG-4B-CLOSE-01`) sur la base des preuves existantes ; voir la section « Lot 4B — Conclusion avec réserves » ci-dessous.
 
 **Tests exécutés sur le commit d'intégration `a966d8f` :** Harness Lot 4A `77 passed` ; C06 `178 passed, 1 skipped` ; Shared Memory SM-MVP-03 R1 `209 passed` ; `verify-bundle` C06 `ok` (14 fichiers, 0 erreur). Le verdict brut C06 reste `FAIL` code 1 attendu (scénario C volontaire).
 
@@ -838,6 +841,27 @@ L'acceptation propriétaire du Lot 4A, la clôture technique de C06 et leur int�
   - Proof: attestation externe `c1f2ede9-2091-48a6-b90c-0e07f71bf5bb` par la session distincte `ses_d835d2181ffems2AFy8ipGdc56`, verdict `CONFORME AVEC RESERVES`, liaison complète et `verify_review()=PASS` ; le RunResult immuable conserve néanmoins `C11=BLOCKED`, `reviewer_ref=NOT VERIFIED` et `manifest_author` non attribuable ; aucune acceptation n'est déduite de la revue externe.
 
 **Rapports :** `agent-exchange/SXAG-LOT5-DESKTOP-2.5.1-VALIDATION.md` et `agent-exchange/SXAG-LOT5-BLOCKED-RECONCILIATION.md`.
+
+> **Mise à jour 2026-12-17 :** les preuves complémentaires C06 `48bcecae-f9b8-4c55-822e-222ee68bc996` et C11 `c1f2ede9-2091-48a6-b90c-0e07f71bf5bb` sont acceptées avec réserves par le propriétaire pour la clôture du Lot 4B. Les cases `[ ]` et statuts `BLOCKED` ci-dessus décrivent le RunResult immuable `5645e0e6-8db7-44db-a892-32b768c7e850` et ne sont pas réécrits.
+
+### Lot 4B — Conclusion avec réserves
+
+**Décision propriétaire :** `CLOSED WITH RESERVATIONS` (clôture avec réserves) — mission `SXAG-4B-CLOSE-01`, 2026-12-17.
+**Rapport de conclusion :** `agent-exchange/ecc-core-editor-adapters/LOT-4B-CLOSURE-2026-12-17.md`
+**Roadmap canonique :** `.kiro/specs/ecc-core-editor-adapters/implementation-plan.md` §0 — ordre approuvé en quatre étapes : conclusion Lot 4B → intégration opérationnelle SXAG dans OpenCode → porte d'entrée des agents externes → clôture SXAG.
+
+- [x] Décision propriétaire de clôture avec réserves consignée
+  - Proof: ✓ décision du 2026-12-17 (`SXAG-4B-CLOSE-01`) : Lot 4B `CLOSED WITH RESERVATIONS` ; aucune capacité `FULL`, aucune activation d'adapter, aucun merge vers `main` et aucune acceptation de périmètre non démontré.
+- [x] C06 — run Linux réel `48bcecae-f9b8-4c55-822e-222ee68bc996` accepté avec réserves comme complément de preuve
+  - Proof: ✓ verdict launcher brut `FAIL` code 1 = `EXPECTED NEGATIVE DETECTION` (cas C construit volontairement : événement `54d3924b…` et Finding `b582bded…` persistés sans `finding_id` dans `events.details`, C.2.1 règle 5, C8 §7.4), jamais converti en `PASS` ; analyse `agent-exchange/SXAG-LOT5-C06-RUN-48BCECA-ANALYSIS.md` ; I01–I10 `PASS`, driver `exit_code=0`, 14/14 digests, nettoyage vérifié. Réserves : contenu du journal de libération root-only et revérification HMAC `NOT VERIFIED`, `context.finished_at` `NOT ESTABLISHED`, `staging.removed=false` non actualisé.
+- [x] C11 — attestation de revue externe `c1f2ede9-2091-48a6-b90c-0e07f71bf5bb` acceptée avec réserves comme preuve complémentaire
+  - Proof: ✓ verdict `CONFORME AVEC RESERVES`, session de reviewer distincte `ses_d835d2181ffems2AFy8ipGdc56`, périmètre commit `4aae249…`, liaison `verify_review()=PASS` au RunResult `5645e0e6…` ; réserves : identité du modèle non certifiée, indépendance humaine non établie, auteur du manifeste non attribuable (`NOT VERIFIED:MANIFEST-AUTHOR`), propriétaire non attribuable dans le RunResult.
+- [x] Preuves et RunResult historiques préservés sans réécriture
+  - Proof: ✓ `5645e0e6-8db7-44db-a892-32b768c7e850` reste `overall=PARTIAL`, C01–C05/C07–C10/C12 et R01–R06 `PASS`, `C06=BLOCKED`, `C11=BLOCKED`, `reviewer_ref=NOT VERIFIED`, `activation_authorization_ref=null`, `propagation_state=PENDING` ; le verdict brut `FAIL` code 1 du run C06 reste `FAIL` et n'est pas transformé en `PASS`.
+- [x] Points restant bloqués et limites non démontrées identifiés
+  - Proof: ✓ C06 et C11 restent `BLOCKED` dans le RunResult immuable ; aucune capacité `FULL`, activation non autorisée, Lot 6 non ouvert ; limites documentées : UI Electron non scriptée, skills chargés comme textes, enforcement des permissions non exécuté, C03 fail-closed seul, C05 sans capture réseau globale.
+- [x] Roadmap canonique SXAG mise à jour avec l'ordre propriétaire en quatre étapes
+  - Proof: ✓ `.kiro/specs/ecc-core-editor-adapters/implementation-plan.md` §0 : étape 1 conclusion Lot 4B, étape 2 intégration opérationnelle SXAG dans OpenCode, étape 3 porte d'entrée des agents externes, étape 4 clôture SXAG ; étapes 2 et 3 non commencées dans cette mission.
 
 ---
 
