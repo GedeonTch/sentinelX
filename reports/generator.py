@@ -28,12 +28,14 @@ Usage:
 
 import ipaddress
 import json
+import re
 import shutil
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import List, Optional
 
 import jinja2
+from markupsafe import Markup, escape
 
 from core.assessment import (
     compute_assessment_completeness,
@@ -59,6 +61,9 @@ _LOGO_FILENAME = "SentinelleX.png"
 _TOP_FINDINGS_LIMIT = 5
 
 _SEVERITY_RANK = {"critical": 4, "high": 3, "medium": 2, "low": 1, "info": 0}
+
+_CVE_ID_PATTERN = re.compile(r"^CVE-\d{4}-\d{4,}$")
+_NVD_CVE_BASE_URL = "https://nvd.nist.gov/vuln/detail/"
 
 
 # ---------------------------------------------------------------------------
@@ -182,6 +187,7 @@ def _generate_html(
             loader=jinja2.FileSystemLoader(str(_TEMPLATE_DIR)),
             autoescape=jinja2.select_autoescape(["html"]),
         )
+        env.filters["cve_nvd_link"] = _cve_nvd_link
         template = env.get_template("report.html")
 
         # Compute summary stats from persisted current Finding state.
@@ -258,6 +264,22 @@ def _generate_html(
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
+
+def _cve_nvd_link(cve: object) -> Markup:
+    """Render a valid CVE identifier as a local NVD link, else escaped text.
+
+    The URL is built locally; no network call is made while rendering.
+    Invalid identifiers are escaped and never become links.
+    """
+    text = cve if isinstance(cve, str) else ""
+    if not _CVE_ID_PATTERN.match(text):
+        return Markup('<span class="cve-tag">%s</span>') % escape(text)
+    url = f"{_NVD_CVE_BASE_URL}{text}"
+    return Markup(
+        '<a class="cve-tag cve-link" href="%s" target="_blank" '
+        'rel="noopener noreferrer">%s</a>'
+    ) % (escape(url), escape(text))
+
 
 def _count_by_severity(findings: List[Finding]) -> dict:
     """Return a count dict by severity for open findings."""

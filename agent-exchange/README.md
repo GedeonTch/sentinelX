@@ -115,4 +115,17 @@
 
 ---
 
-*Index mis à jour le 2026-12-03 par Kiro (gouvernance documentaire). Toute pièce ajoutée doit recevoir une ligne dans cet index à sa création.*
+## CVE-SAFETY-01
+
+| Pièce | Type | Statut | Date | Autorité |
+|---|---|---|---|---|
+| `CVE-SAFETY-01-PHASE1-FREEBUFF-DELIVERY.md` | DELIVERY | COMPLETED | 2026-12-16 | aucune — livraison Phase 1 |
+| `CVE-SAFETY-01-PHASE2-FREEBUFF-DELIVERY.md` | DELIVERY | COMPLETED | 2026-12-16 | aucune — livraison Phase 2A (PARTIAL close by 2B) |
+| `CVE-SAFETY-01-PHASE2B-FREEBUFF-IMPLEMENTATION.md` | DELIVERY | COMPLETED | 2026-12-16 | aucune — livraison Phase 2B |
+| `CVE-SAFETY-01-PHASE3-FREEBUFF-IMPLEMENTATION.md` | DELIVERY | COMPLETED | 2026-12-16 | aucune — livraison Phase 3 |
+| `CVE-SAFETY-01-GLOBAL-COUNTER-REVIEW-DEEPSEEK.md` | REVIEW | COMPLETED | 2026-12-17 | aucune — contre-revue indépendante, verdict PASS WITH RESERVATIONS |
+| `CVE-SAFETY-01-OWNER-CLOSURE.md` | CLOSURE | COMPLETED | 2026-12-17 | décision propriétaire — `CLOSED WITH RESERVATIONS` |
+
+---
+
+*Index mis à jour le 2026-12-17 par DeepSeek V4.1 Flash (contre-revue CVE-SAFETY-01). Toute pièce ajoutée doit recevoir une ligne dans cet index à sa création.*

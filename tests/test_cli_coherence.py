@@ -448,3 +448,30 @@ with patch.object(db, "get_db_path", side_effect=lambda sid: Path({str(tmp_path)
     assert "RÉSULTAT : SUCCESS" not in child.stdout
     with sqlite3.connect(f"file:{tmp_path / (SID + '.db')}?mode=ro", uri=True) as conn:
         assert conn.execute("SELECT status, discover_status, end_time IS NOT NULL FROM sessions").fetchone() == ("failed", "FAILED", 1)
+
+
+@pytest.mark.parametrize("kb_status", ["missing", "invalid", "permission_denied"])
+def test_degraded_kb_status_warns_and_scan_continues(pipeline, monkeypatch, kb_status):
+    calls = []
+    monkeypatch.setattr(cli, "display", calls.append)
+    monkeypatch.setattr("detect.service_detection.get_cve_kb_status", lambda: kb_status)
+    result, produced = pipeline()
+    text = "\n".join(str(c) for c in calls)
+    assert (
+        f"CVE enrichment degraded: knowledge base {kb_status}. "
+        "Findings may lack CVE references."
+    ) in text
+    assert result.overall_status == "SUCCESS"
+    assert len(produced) == 6
+    assert db.get_session(SID)["status"] == "completed"
+
+
+def test_ok_kb_status_shows_no_degraded_warning(pipeline, monkeypatch):
+    calls = []
+    monkeypatch.setattr(cli, "display", calls.append)
+    monkeypatch.setattr("detect.service_detection.get_cve_kb_status", lambda: "ok")
+    result, produced = pipeline()
+    text = "\n".join(str(c) for c in calls)
+    assert "CVE enrichment degraded" not in text
+    assert result.overall_status == "SUCCESS"
+    assert len(produced) == 6

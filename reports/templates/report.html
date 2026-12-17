@@ -446,6 +446,8 @@ details > summary:hover { background: var(--bg3); }
   border-radius:3px; padding:2px 7px;
   font-size:0.68rem; font-family:monospace; color: var(--c-high);
 }
+.cve-tag.cve-link { text-decoration:none; }
+.cve-tag.cve-link:hover, .cve-tag.cve-link:focus { text-decoration:underline; }
 .evidence-block {
   background: var(--bg);
   border: 1px solid var(--border);
@@ -870,7 +872,7 @@ footer .highlight { color: var(--text2); }
           </div>
           {% if f.cve_refs %}
           <div class="cve-row">
-            {% for cve in f.cve_refs %}<span class="cve-tag">{{ cve }}</span>{% endfor %}
+            {% for cve in f.cve_refs %}{{ cve|cve_nvd_link }}{% endfor %}
           </div>
           {% endif %}
           {% if f.evidence.raw %}

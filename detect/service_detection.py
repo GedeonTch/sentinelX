@@ -23,7 +23,7 @@ Rules enforced here:
 
 Version matching logic:
     An entry matches if:
-      1. service name matches (case-insensitive)
+      1. service name matches exactly (case-insensitive, aliases explicit)
       2. product name matches if specified (substring, case-insensitive)
       3. detected version is within [version_gte, version_lte] range
          (null bounds = match any version)
@@ -51,11 +51,52 @@ from core.logger import display
 
 _KB_PATH = Path(__file__).parent.parent / "knowledge" / "cve_db.json"
 
+# Explicit service aliases: nmap service name -> canonical KB service name.
+# Only add an alias when Nmap is observed to return that name for the KB service.
+# Current KB services (ssh, http, ftp, microsoft-ds, ms-wbt-server, domain,
+# mysql, snmp) already match standard Nmap service names exactly.
+_SERVICE_ALIASES: Dict[str, str] = {}
+
+# Load status exposed by get_cve_kb_status() (D2).
+_KB_LOAD_STATUS: str = "ok"
+
+
+def _is_valid_kb_entry(entry: Any) -> bool:
+    """Return True if an entry has the minimal structure the engine expects."""
+    if not isinstance(entry, dict):
+        return False
+    service = entry.get("service")
+    if not isinstance(service, str) or not service:
+        return False
+    if "cve_refs" in entry:
+        refs = entry["cve_refs"]
+        if not isinstance(refs, list) or not all(isinstance(c, str) for c in refs):
+            return False
+    if "severity" in entry:
+        try:
+            Severity(str(entry["severity"]))
+        except ValueError:
+            return False
+    if "cvss_score" in entry:
+        score = entry["cvss_score"]
+        if score is not None and not isinstance(score, (int, float)):
+            return False
+    return True
+
 
 def _load_kb(path: Path = _KB_PATH) -> List[Dict[str, Any]]:
     """Load the local CVE knowledge base from JSON.
 
-    Falls back to empty list if file is missing or malformed.
+    Sets module-level _KB_LOAD_STATUS to reflect the load outcome.
+    Returns an empty list on any error — never raises.
+
+    States (D2):
+        ok                 JSON object, entries list, valid entries
+        missing            File not found
+        invalid            Malformed JSON or unexpected structure
+        permission_denied  File access denied
+
+    Unexpected errors are classified as "invalid" (conservative default).
 
     Args:
         path: Path to cve_db.json (injectable for tests).
@@ -63,12 +104,44 @@ def _load_kb(path: Path = _KB_PATH) -> List[Dict[str, Any]]:
     Returns:
         List[dict]: CVE entries from the knowledge base.
     """
+    global _KB_LOAD_STATUS
     try:
         with open(path, "r", encoding="utf-8") as f:
             data = json.load(f)
-        return data.get("entries", [])
-    except Exception:
+        if not isinstance(data, dict):
+            _KB_LOAD_STATUS = "invalid"
+            return []
+        entries = data.get("entries")
+        if not isinstance(entries, list):
+            _KB_LOAD_STATUS = "invalid"
+            return []
+        if not all(_is_valid_kb_entry(entry) for entry in entries):
+            _KB_LOAD_STATUS = "invalid"
+            return []
+        _KB_LOAD_STATUS = "ok"
+        return entries
+    except FileNotFoundError:
+        _KB_LOAD_STATUS = "missing"
         return []
+    except PermissionError:
+        _KB_LOAD_STATUS = "permission_denied"
+        return []
+    except (json.JSONDecodeError, ValueError, TypeError):
+        _KB_LOAD_STATUS = "invalid"
+        return []
+    except Exception:
+        # Unexpected load error: conservative classification, never unknown.
+        _KB_LOAD_STATUS = "invalid"
+        return []
+
+
+def get_cve_kb_status() -> str:
+    """Return the current CVE knowledge base load status.
+
+    Returns:
+        str: One of "ok", "missing", "invalid", "permission_denied".
+    """
+    return _KB_LOAD_STATUS
 
 
 # Module-level cache — loaded once at import time.
@@ -145,13 +218,16 @@ def _lookup_cve(
     kb_entries: Optional[List[Dict]] = None,
     raw_version: Optional[str] = None,
 ) -> Optional[Dict[str, Any]]:
-    """Find the best matching CVE entry for a service/product/version.
+    """Find matching CVE entries for a service/product/version.
 
-    Returns the entry with the highest CVSS score if multiple entries match.
+    When several entries match, returns a temporary synthetic entry that keeps
+    all unique CVE refs (deterministic KB order), the maximum applicable
+    severity, and the coherent fields of the highest-CVSS reference entry
+    (first KB entry on a CVSS tie).
     Returns None if no entry matches.
 
     Matching rules:
-      1. service name match (case-insensitive, partial OK)
+      1. service name exact match (case-insensitive, explicit aliases)
       2. product match if entry.product is non-empty (substring, case-insensitive)
       3. version in range [version_gte, version_lte] — null bounds = any version
 
@@ -205,14 +281,48 @@ def _lookup_cve(
     if not candidates:
         return None
 
-    # Return the highest CVSS score match
-    return max(candidates, key=lambda e: e.get("cvss_score", 0.0))
+    if len(candidates) == 1:
+        return candidates[0]
+
+    # Deterministic reference entry: highest CVSS, first KB order on a tie.
+    best = max(candidates, key=lambda e: e.get("cvss_score", 0.0) or 0.0)
+
+    all_cve_refs: List[str] = []
+    seen: set[str] = set()
+    for entry in candidates:
+        for cve in entry.get("cve_refs", []) or []:
+            if cve not in seen:
+                all_cve_refs.append(cve)
+                seen.add(cve)
+
+    severity_rank = {
+        "info": 0,
+        "low": 1,
+        "medium": 2,
+        "high": 3,
+        "critical": 4,
+    }
+    max_severity = best.get("severity", "info")
+    for entry in candidates:
+        sev = entry.get("severity", "info")
+        if severity_rank.get(str(sev).lower(), 0) > severity_rank.get(str(max_severity).lower(), 0):
+            max_severity = sev
+
+    return {**best, "cve_refs": all_cve_refs, "severity": max_severity}
+
+
+def _normalize_service_name(name: str) -> str:
+    """Normalize a service name for exact comparison."""
+    if not isinstance(name, str):
+        return ""
+    return name.strip().casefold()
 
 
 def _service_matches(detected: str, entry_service: str) -> bool:
     """Check if detected service name matches an entry's service field.
 
-    Case-insensitive. The detected name must contain or equal the entry service.
+    Case-insensitive exact match after normalization and explicit alias
+    lookup. No substring or partial matching is performed.
 
     Args:
         detected:      Service name from Finding (e.g. "microsoft-ds").
@@ -221,9 +331,12 @@ def _service_matches(detected: str, entry_service: str) -> bool:
     Returns:
         bool
     """
-    if not entry_service:
+    normalized_entry = _normalize_service_name(entry_service)
+    if not normalized_entry:
         return False
-    return entry_service.lower() in detected.lower() or detected.lower() in entry_service.lower()
+    normalized_detected = _normalize_service_name(detected)
+    normalized_detected = _SERVICE_ALIASES.get(normalized_detected, normalized_detected)
+    return normalized_detected == normalized_entry
 
 
 def _product_matches(detected_version_str: str, entry_product: str) -> bool:
@@ -433,7 +546,7 @@ def _apply_cve(
         # severity but lower confidence because applicability is unconfirmed.
         new_confidence = Confidence.POSSIBLE
         version_note = (
-            "\n[service_detection] Version not confirmed. "
+            "\n[service_detection] APPLICABILITY UNKNOWN — NOT CONFIRMED. "
             "CVE refs are potentially applicable but exploitability cannot "
             "be assessed without version confirmation. "
             "Confidence set to POSSIBLE — excluded from global risk score."

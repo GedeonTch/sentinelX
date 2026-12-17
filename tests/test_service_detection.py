@@ -30,6 +30,7 @@ from detect.service_detection import (
     _extract_version,
     _apply_cve,
     _load_kb,
+    get_cve_kb_status,
 )
 
 
@@ -209,6 +210,26 @@ class TestServiceMatches:
     def test_empty_entry_service_returns_false(self):
         assert _service_matches("ssh", "") is False
 
+    def test_substring_detected_is_rejected(self):
+        assert _service_matches("ssh-rsa", "ssh") is False
+
+    def test_substring_entry_is_rejected(self):
+        assert _service_matches("ssh", "ssh-rsa") is False
+
+    def test_prefix_detected_is_rejected(self):
+        assert _service_matches("http-proxy", "http") is False
+
+    def test_strip_and_casefold_are_applied(self):
+        assert _service_matches("  SSH  ", "ssh") is True
+        assert _service_matches("microsoft-ds", "  MICROSOFT-DS  ") is True
+        assert _service_matches("  SSHD  ", "ssh") is False
+
+    def test_dns_is_not_implicit_alias_of_domain(self):
+        assert _service_matches("dns", "domain") is False
+
+    def test_empty_detected_returns_false(self):
+        assert _service_matches("", "ssh") is False
+
 
 # ---------------------------------------------------------------------------
 # _product_matches
@@ -275,6 +296,29 @@ class TestLookupCve:
         result = _lookup_cve("ssh", "OpenSSH 7.4", "7.4", kb_entries=[])
         assert result is None
 
+    def test_ssh_rsa_does_not_match_openssh_entry(self):
+        """C2: only the service name changes; product/version would match OpenSSH."""
+        result = _lookup_cve(
+            "ssh-rsa", "OpenSSH 7.4", "7.4", kb_entries=FULL_KB
+        )
+        assert result is None
+
+    def test_single_match_returns_entry_unchanged(self):
+        result = _lookup_cve(
+            "ssh", "OpenSSH 7.4", "7.4", kb_entries=[KB_SSH]
+        )
+        assert result == KB_SSH
+
+    def test_four_segment_version_excludes_apache_2449_entry(self):
+        """2.4.49.1 is above the 2.4.49-only entry: no CVE from that entry."""
+        result = _lookup_cve(
+            "http",
+            "Apache httpd 2.4.49.1",
+            "2.4.49.1",
+            kb_entries=[KB_APACHE_CRITICAL],
+        )
+        assert result is None
+
 
 # ---------------------------------------------------------------------------
 # _apply_cve
@@ -332,6 +376,15 @@ class TestApplyCve:
         assert "CVE-2017-0144" in result.cve_refs
         # Version present → confidence NOT forced to POSSIBLE
         assert result.confidence != Confidence.POSSIBLE
+
+    def test_unconfirmed_version_uses_approved_label(self):
+        """C3/D1: evidence.raw contains the exact approved label."""
+        f = make_finding(service="microsoft-ds", service_version="")
+        result = _apply_cve(f, KB_SMB)
+        assert "APPLICABILITY UNKNOWN — NOT CONFIRMED" in result.evidence.raw
+        assert result.confidence == Confidence.POSSIBLE
+        assert result.severity == Severity.CRITICAL
+        assert result.cve_refs == KB_SMB["cve_refs"]
 
 
 # ---------------------------------------------------------------------------
@@ -541,10 +594,10 @@ class TestRequiresVersionConfirmation:
         assert result.severity == Severity.CRITICAL
 
     def test_evidence_contains_version_warning_when_unconfirmed(self):
-        """La note d'avertissement doit être dans evidence.raw."""
+        """La note d'avertissement doit être dans evidence.raw (libellé D1)."""
         f = make_finding_no_version("microsoft-ds", 445)
         result = _apply_cve(f, KB_SMB_NO_VERSION_REQUIRED)
-        assert "Version not confirmed" in result.evidence.raw
+        assert "APPLICABILITY UNKNOWN — NOT CONFIRMED" in result.evidence.raw
         assert "POSSIBLE" in result.evidence.raw
 
     def test_smb_with_version_keeps_original_confidence(self):
@@ -692,3 +745,290 @@ class TestAssetContextQualification:
             results = enrich_findings([f])
         # Banner is ambiguous → POSSIBLE
         assert results[0].confidence == Confidence.POSSIBLE
+
+
+# ---------------------------------------------------------------------------
+# C8 / D5 — multi-match aggregation
+# ---------------------------------------------------------------------------
+
+class TestMultiMatchAggregation:
+    """C8/D5: aggregate all applicable CVE refs without duplicates."""
+
+    def test_openssh_60_returns_all_applicable_cve_refs(self):
+        results = enrich_findings(
+            [make_finding(service="ssh", service_version="OpenSSH 6.0")]
+        )
+        all_refs = results[0].cve_refs
+        assert set(all_refs) == {
+            "CVE-2016-6515",
+            "CVE-2016-10009",
+            "CVE-2016-10010",
+            "CVE-2014-2532",
+            "CVE-2014-1692",
+        }
+        assert len(all_refs) == 5  # no duplicates
+        assert all_refs == [
+            "CVE-2016-6515",
+            "CVE-2016-10009",
+            "CVE-2016-10010",
+            "CVE-2014-2532",
+            "CVE-2014-1692",
+        ]
+
+    def test_openssh_60_severity_is_max_applicable(self):
+        results = enrich_findings(
+            [make_finding(service="ssh", service_version="OpenSSH 6.0")]
+        )
+        assert results[0].severity == Severity.HIGH
+        assert results[0].cvss_score == 7.8
+        assert results[0].risk_score is None
+
+    def test_aggregation_deduplicates_cve_refs(self):
+        entry_a = {**KB_SSH, "cve_refs": ["CVE-2016-6515", "CVE-2014-2532"]}
+        entry_b = {
+            **KB_SSH,
+            "version_gte": "1.0",
+            "version_lte": "6.6",
+            "cve_refs": ["CVE-2014-2532", "CVE-2014-1692"],
+            "cvss_score": 6.4,
+            "severity": "medium",
+        }
+        result = _lookup_cve(
+            "ssh", "OpenSSH 6.0", "6.0", kb_entries=[entry_a, entry_b]
+        )
+        assert result is not None
+        assert result["cve_refs"] == [
+            "CVE-2016-6515",
+            "CVE-2014-2532",
+            "CVE-2014-1692",
+        ]
+
+    def test_aggregation_uses_maximum_severity(self):
+        high_cvss = {
+            **KB_APACHE_CRITICAL,
+            "version_gte": "1.0",
+            "version_lte": "3.0",
+            "cve_refs": ["CVE-2021-41773"],
+            "cvss_score": 9.8,
+            "severity": "high",
+        }
+        critical_low_cvss = {
+            **KB_APACHE_CRITICAL,
+            "version_gte": "1.0",
+            "version_lte": "3.0",
+            "cve_refs": ["CVE-2021-42013"],
+            "cvss_score": 7.0,
+            "severity": "critical",
+        }
+        result = _lookup_cve(
+            "http",
+            "Apache httpd 2.4.49",
+            "2.0",
+            kb_entries=[high_cvss, critical_low_cvss],
+        )
+        assert result is not None
+        assert result["cve_refs"] == ["CVE-2021-41773", "CVE-2021-42013"]
+        assert result["severity"] == "critical"
+        assert result["cvss_score"] == 9.8
+
+    def test_aggregation_tie_is_deterministic(self):
+        first = {**KB_SSH, "cve_refs": ["CVE-2016-6515"], "description": "first"}
+        second = {
+            **KB_SSH,
+            "version_gte": "1.0",
+            "version_lte": "6.6",
+            "cve_refs": ["CVE-2014-2532"],
+            "cvss_score": 7.8,
+            "description": "second",
+        }
+        r1 = _lookup_cve(
+            "ssh", "OpenSSH 6.0", "6.0", kb_entries=[first, second]
+        )
+        r2 = _lookup_cve(
+            "ssh", "OpenSSH 6.0", "6.0", kb_entries=[first, second]
+        )
+        assert r1 == r2
+        assert r1["description"] == "first"
+        assert r1["cve_refs"] == ["CVE-2016-6515", "CVE-2014-2532"]
+
+    def test_four_segment_version_real_kb_does_not_match_apache_entry(self):
+        result = _lookup_cve(
+            "http", "Apache httpd 2.4.49.1", "2.4.49.1"
+        )
+        assert result is None or "CVE-2021-41773" not in result.get("cve_refs", [])
+
+
+# ---------------------------------------------------------------------------
+# C7 — contract tests against the real knowledge/cve_db.json
+# ---------------------------------------------------------------------------
+
+class TestRealKb:
+    """Contract tests using the actual knowledge/cve_db.json on disk."""
+
+    def test_openssh_74_matches_real_kb(self):
+        f = make_finding(service="ssh", service_version="OpenSSH 7.4")
+        results = enrich_findings([f])
+        assert len(results[0].cve_refs) > 0
+        assert results[0].risk_score is None
+        assert results[0].severity == Severity.HIGH
+
+    def test_apache_2449_matches_real_kb(self):
+        f = make_finding(service="http", service_version="Apache httpd 2.4.49")
+        results = enrich_findings([f])
+        assert any("CVE-2021-41773" in r.cve_refs for r in results)
+        assert results[0].risk_score is None
+
+    def test_vsftpd_234_matches_real_kb(self):
+        f = make_finding(service="ftp", service_version="vsftpd 2.3.4")
+        results = enrich_findings([f])
+        assert any("CVE-2011-2523" in r.cve_refs for r in results)
+        assert results[0].risk_score is None
+
+    def test_unknown_service_no_match_real_kb(self):
+        f = make_finding(service="unknown_xyz", service_version="unknown 9.9.9")
+        results = enrich_findings([f])
+        assert results[0].cve_refs == []
+        assert results[0].severity == Severity.INFO
+
+    def test_eternalblue_non_regression_real_kb(self):
+        excluded = make_finding(
+            service="microsoft-ds",
+            service_version="Microsoft Windows Server 2016",
+        )
+        results = enrich_findings([excluded])
+        assert results[0].cve_refs == []
+        assert results[0].severity == Severity.INFO
+
+        affected = make_finding(
+            service="microsoft-ds", service_version="Windows 7"
+        )
+        enriched = enrich_findings([affected])
+        assert "CVE-2017-0144" in enriched[0].cve_refs
+        assert "CVE-2017-0145" in enriched[0].cve_refs
+        assert enriched[0].severity == Severity.CRITICAL
+
+    def test_ssh_rsa_rejected_on_real_kb(self):
+        f = make_finding(service="ssh-rsa", service_version="OpenSSH 7.4")
+        results = enrich_findings([f])
+        assert results[0].cve_refs == []
+        assert results[0].severity == Severity.INFO
+
+
+# ---------------------------------------------------------------------------
+# C9 — explicit KB load states (D2)
+# ---------------------------------------------------------------------------
+
+class TestKbLoadStatus:
+    """Tests for C9: explicit KB load states (D2)."""
+
+    @pytest.fixture(autouse=True)
+    def _restore_module_state(self, monkeypatch):
+        import detect.service_detection as sd
+        monkeypatch.setattr(sd, "_KB_LOAD_STATUS", sd._KB_LOAD_STATUS)
+        monkeypatch.setattr(sd, "_KB_ENTRIES", sd._KB_ENTRIES)
+
+    def test_ok_status_after_successful_load(self, tmp_path):
+        import detect.service_detection as sd
+        kb_path = tmp_path / "cve_db.json"
+        kb_path.write_text('{"entries": []}', encoding="utf-8")
+        entries = _load_kb(path=kb_path)
+        assert entries == []
+        assert get_cve_kb_status() == "ok"
+
+    def test_ok_status_with_valid_entry(self, tmp_path):
+        import json
+        kb_path = tmp_path / "cve_db.json"
+        kb_path.write_text(json.dumps({"entries": [KB_SSH]}), encoding="utf-8")
+        entries = _load_kb(path=kb_path)
+        assert len(entries) == 1
+        assert get_cve_kb_status() == "ok"
+
+    def test_missing_status_when_file_absent(self, tmp_path):
+        entries = _load_kb(path=tmp_path / "nonexistent.json")
+        assert entries == []
+        assert get_cve_kb_status() == "missing"
+
+    def test_invalid_status_when_json_malformed(self, tmp_path):
+        kb_path = tmp_path / "cve_db.json"
+        kb_path.write_text("{not valid json", encoding="utf-8")
+        assert _load_kb(path=kb_path) == []
+        assert get_cve_kb_status() == "invalid"
+
+    def test_invalid_status_when_root_not_object(self, tmp_path):
+        kb_path = tmp_path / "cve_db.json"
+        kb_path.write_text("[]", encoding="utf-8")
+        assert _load_kb(path=kb_path) == []
+        assert get_cve_kb_status() == "invalid"
+
+    def test_invalid_status_when_entries_not_list(self, tmp_path):
+        kb_path = tmp_path / "cve_db.json"
+        kb_path.write_text('{"entries": "not a list"}', encoding="utf-8")
+        assert _load_kb(path=kb_path) == []
+        assert get_cve_kb_status() == "invalid"
+
+    def test_invalid_status_when_entry_not_dict(self, tmp_path):
+        kb_path = tmp_path / "cve_db.json"
+        kb_path.write_text('{"entries": ["not a dict"]}', encoding="utf-8")
+        assert _load_kb(path=kb_path) == []
+        assert get_cve_kb_status() == "invalid"
+
+    def test_invalid_status_when_entry_missing_service(self, tmp_path):
+        kb_path = tmp_path / "cve_db.json"
+        kb_path.write_text('{"entries": [{"cve_refs": []}]}', encoding="utf-8")
+        assert _load_kb(path=kb_path) == []
+        assert get_cve_kb_status() == "invalid"
+
+    def test_invalid_status_when_cve_refs_wrong_type(self, tmp_path):
+        kb_path = tmp_path / "cve_db.json"
+        kb_path.write_text(
+            '{"entries": [{"service": "ssh", "cve_refs": "CVE-1"}]}',
+            encoding="utf-8",
+        )
+        assert _load_kb(path=kb_path) == []
+        assert get_cve_kb_status() == "invalid"
+
+    def test_permission_denied_status(self, tmp_path, monkeypatch):
+        def raise_permission(*args, **kwargs):
+            raise PermissionError("denied")
+
+        monkeypatch.setattr("builtins.open", raise_permission)
+        assert _load_kb(path=tmp_path / "cve_db.json") == []
+        assert get_cve_kb_status() == "permission_denied"
+
+    def test_unexpected_error_is_invalid(self, tmp_path, monkeypatch):
+        def raise_oserror(*args, **kwargs):
+            raise OSError("unexpected io error")
+
+        monkeypatch.setattr("builtins.open", raise_oserror)
+        assert _load_kb(path=tmp_path / "cve_db.json") == []
+        assert get_cve_kb_status() == "invalid"
+
+    def test_error_replaces_previous_ok_status(self, tmp_path):
+        kb_path = tmp_path / "cve_db.json"
+        kb_path.write_text('{"entries": []}', encoding="utf-8")
+        _load_kb(path=kb_path)
+        assert get_cve_kb_status() == "ok"
+        _load_kb(path=tmp_path / "missing.json")
+        assert get_cve_kb_status() == "missing"
+
+    def test_missing_kb_does_not_enrich(self, tmp_path, monkeypatch):
+        import detect.service_detection as sd
+        entries = _load_kb(path=tmp_path / "missing.json")
+        monkeypatch.setattr(sd, "_KB_ENTRIES", entries)
+        f = make_finding(service="ssh", service_version="OpenSSH 7.4")
+        results = sd.enrich_findings([f])
+        assert results[0].cve_refs == []
+        assert results[0].severity == Severity.INFO
+
+    def test_invalid_kb_does_not_produce_artificial_cves(self, tmp_path, monkeypatch):
+        import detect.service_detection as sd
+        kb_path = tmp_path / "cve_db.json"
+        kb_path.write_text('{"entries": [{"bad": true}]}', encoding="utf-8")
+        entries = _load_kb(path=kb_path)
+        assert entries == []
+        assert get_cve_kb_status() == "invalid"
+        monkeypatch.setattr(sd, "_KB_ENTRIES", entries)
+        f = make_finding(service="ssh", service_version="OpenSSH 7.4")
+        results = sd.enrich_findings([f])
+        assert results[0].cve_refs == []
+        assert results[0].severity == Severity.INFO
