@@ -406,7 +406,7 @@ Prochain arrêt : décision propriétaire explicite sur le mandat L3 (R2.2 et si
 **Objectif :** Afficher `Finding.confidence` (CONFIRMED / PROBABLE / POSSIBLE) dans les deux tables de findings de `cli.py`.
 **Branche :** `a4-arena` | **Base commit :** `3657498` | **Auteur :** Kiro
 **Fichiers :** `cli.py`, `tests/test_cli.py`
-**Statut :** `[-]` Commit `85870ac` et push prouvés (présent dans `origin/a4-arena`) ; clôture soumise à revue Kiro (non tracée)
+**Statut :** `[x]` Implémenté, accepté par le propriétaire le 2026-12-17, intégré dans `a4-arena` (commit initial `85870ac`, contre-revue et corrections `7fe08ed` ; rapport d'intégration : `agent-exchange/confidence-cli/CONFIDENCE-CLI-INTEGRATION-REPORT.md`)
 
 #### Phase 1 — Implémentation `cli.py`
 
@@ -435,7 +435,7 @@ Prochain arrêt : décision propriétaire explicite sur le mandat L3 (R2.2 et si
 
 #### Contre-revue finale — branche `confidence-cli/final-review` (2026-12-17)
 
-**Verdict :** `PASS` (implémentation et tests conformes). Rapport : `agent-exchange/confidence-cli/CONFIDENCE-CLI-FINAL-REVIEW.md`. Acceptation propriétaire non déclarée.
+**Verdict :** `PASS` (implémentation et tests conformes). Rapport : `agent-exchange/confidence-cli/CONFIDENCE-CLI-FINAL-REVIEW.md`.
 
 - [x] Défaut d'affichage réel corrigé : à 80 colonnes, `Confidence` était tronqué en `CONFIR…` / `PROBAB…` / `POSSIB…`.
   - Proof: `no_wrap=True` ajouté sur `Confidence` et `Module` dans `_render_findings_table` et `_render_security_block` (`cli.py`) ; rendus à 60 et 80 colonnes montrent les trois valeurs entières.
@@ -445,6 +445,17 @@ Prochain arrêt : décision propriétaire explicite sur le mandat L3 (R2.2 et si
   - Proof: `venv/bin/python -m pytest tests/test_cli.py -q --tb=short` → `108 passed in 273.66s` ; sélection Findings → `14 passed`.
 - [x] `git diff --check` sans erreur.
   - Proof: exit 0.
+
+#### Acceptation et intégration dans `a4-arena` (2026-12-17)
+
+- [x] Décision propriétaire du 2026-12-17 : ticket `CONFIDENCE-CLI` accepté sur la base de la contre-revue indépendante `PASS` ; intégration dans `a4-arena` et mise à jour documentaire autorisées.
+  - Proof: rapport d'intégration `agent-exchange/confidence-cli/CONFIDENCE-CLI-INTEGRATION-REPORT.md`.
+- [x] Commit source `7fe08edc58030a13d9d7a1cc43dcbacc893f675d` intégré dans `a4-arena` par fast-forward (`5ab6873` → `7fe08ed`).
+  - Proof: `git log --oneline a4-arena` ; HEAD initial `origin/a4-arena` = `5ab687353d3130f3c4c1bcf9b3740702f36d2f50`.
+- [x] Validation exécutée après intégration sur `a4-arena` (worktree à `7fe08ed`).
+  - Proof: `venv/bin/python -m pytest tests/test_cli.py -q --tb=short` → `108 passed in 193.54s` ; `git diff --check` → aucune erreur.
+- [x] Commit d'intégration documentaire sur `a4-arena` et push vers `origin/a4-arena`.
+  - Proof: `__INTEGRATION_SHA__` (rapport, suivi et référence maître) ; `git ls-remote origin refs/heads/a4-arena` vérifié après push ; `main` inchangée (`8366722`).
 
 ---
 
