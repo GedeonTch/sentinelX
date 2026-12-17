@@ -4,6 +4,7 @@
 **Mission :** `SXAG-TASK-ROUTER-01`
 **Branche de travail :** `sxag/task-router`
 **Base :** `491bc46e45d5ae634cf62249f011754bf09dff3e` (`sxag/opencode-native-skills`)
+**Commit d'implémentation :** `42ee8e682bd4075cf921bef1549bcaeaeb3d06df` (poussé sur `origin/sxag/task-router`)
 **Agent destinataire :** Kiro ; identité de modèle non attestée cryptographiquement (`NOT ESTABLISHED`).
 **Statut final :** `IMPLEMENTATION COMPLETE` — politique documentaire et validation fonctionnelle livrées ; aucune activation, aucune capacité `FULL`, aucun merge vers `main`.
 
@@ -197,6 +198,6 @@ Les handoffs historiques non suivis invalides présents dans `sxag/memory/handof
   - `tests/test_sxag_task_router.py`
   - `agent-exchange/SXAG-TASK-ROUTER-01-REPORT.md`
   - checkpoints Shared Memory `START`, `STEP`, `RISK`, `END` sous `sxag/memory/handoffs/sentinelx/`.
-- **Commit d'implémentation et push :** le commit de livraison et son push sur `origin/sxag/task-router` sont consignés dans l'historique Git et le checkpoint `END` ; aucun merge vers `main` n'est effectué.
+- **Commit d'implémentation :** `42ee8e682bd4075cf921bef1549bcaeaeb3d06df`, poussé sur `origin/sxag/task-router` avec sa mise à jour documentaire ; le checkpoint `END` est commité et poussé dans la foulée. Aucun merge vers `main` n'est effectué.
 
 **Conclusion :** politique de routage créée, références et spécialistes vérifiés, 20 scénarios validés, tests réussis, limites déclarées. `IMPLEMENTATION COMPLETE`.
