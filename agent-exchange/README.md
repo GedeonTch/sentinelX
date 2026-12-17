@@ -125,7 +125,8 @@
 | `CVE-SAFETY-01-PHASE3-FREEBUFF-IMPLEMENTATION.md` | DELIVERY | COMPLETED | 2026-12-16 | aucune — livraison Phase 3 |
 | `CVE-SAFETY-01-GLOBAL-COUNTER-REVIEW-DEEPSEEK.md` | REVIEW | COMPLETED | 2026-12-17 | aucune — contre-revue indépendante, verdict PASS WITH RESERVATIONS |
 | `CVE-SAFETY-01-OWNER-CLOSURE.md` | CLOSURE | COMPLETED | 2026-12-17 | décision propriétaire — `CLOSED WITH RESERVATIONS` |
+| `SENTINELX-CVE-CLOSE-INTEGRATE-CLEANUP-01-REPORT.md` | REPORT | COMPLETED | 2026-12-17 | aucune — rapport de mission (clôture, intégration, nettoyage) |
 
 ---
 
-*Index mis à jour le 2026-12-17 par DeepSeek V4.1 Flash (contre-revue CVE-SAFETY-01). Toute pièce ajoutée doit recevoir une ligne dans cet index à sa création.*
+*Index mis à jour le 2026-12-17 par DeepSeek V4.1 Flash (clôture, intégration et nettoyage CVE-SAFETY-01). Toute pièce ajoutée doit recevoir une ligne dans cet index à sa création.*
