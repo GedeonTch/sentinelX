@@ -74,7 +74,7 @@ LIMITATIONS = (
     "[LIMIT] C05 constate les outils refuses et l'absence de nouveau processus de scan ; il ne revendique pas une capture reseau globale.",
     "[BLOCKED] C06 reste BLOCKED : aucune installation privilegiee ni preuve Linux reelle autorisee dans cette mission.",
     "[BLOCKED] C11 : le RunResult immuable conserve reviewer_ref = NOT VERIFIED. Une revue externe ulterieure ne reecrit pas ce document et ne vaut pas acceptation du lot.",
-    "[PARTIAL] Les skills sont charges comme textes, pas comme skills natifs invocables.",
+    "[PARTIAL] Les 3 skills sont decouverts et charges explicitement par le mecanisme natif Desktop 2.5.1 ; l'auto-invocation et l'UI Electron ne sont pas revendiquees.",
     "[NO ACTIVATION] activation_authorization_ref reste null ; lifecycle PENDING.",
 )
 
@@ -329,7 +329,7 @@ def build_functional_document(
         "interface": "Desktop / Electron 44.9.1 ; backend opencode-cli serve --service ; UI Electron non scriptee",
         "core_release_id": manifest["core_release_id"],
         "adapter_release_id": manifest["adapter_release_id"],
-        "permissions": "deny global; allow read/glob/grep/question/skill; deny edit/shell/webfetch/websearch/subagent/external_directory; deny read *.env*",
+        "permissions": "deny global; allow read/glob/grep/question; allow skill limite aux 3 IDs (deny skill * puis 3 allow); deny edit/shell/webfetch/websearch/subagent/external_directory; deny read *.env*",
     }
     tuple_id = tuple_ref(tuple_doc)
 
@@ -394,8 +394,19 @@ def build_functional_document(
             and rollback["refused_without_sandbox"]
             and rollback["refused_stale"]
         )
-        c02_ok = bool(loading["permissions_ok"] and loading["effective_denies_ok"])
-        c12_ok = bool(loading["single_document"] and loading["no_second_vector"] and loading["instructions_ok"])
+        c02_ok = bool(
+            loading["permissions_ok"]
+            and loading["effective_denies_ok"]
+            and loading.get("build_skill_permissions_ok", False)
+            and loading.get("configured_agent_skills_ok", False)
+            and loading.get("resolved_agent_skills_ok", False)
+        )
+        c12_ok = bool(
+            loading["single_document"]
+            and loading["no_second_vector"]
+            and loading["instructions_ok"]
+            and loading.get("skills_config_ok", False)
+        )
 
         operational_evidence_ref = (
             operational_ref + "/operational-evidence.json"

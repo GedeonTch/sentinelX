@@ -19,9 +19,13 @@ restent dans `sxag/core/agents/` et sont charges par reference `{file:...}`.
 - Aucun fichier n'est copie dans `.opencode/agents/`. Ce repertoire est absent
   du projet de test ; le rendre present creerait un second mecanisme de
   chargement.
-- Les permissions d'agent deny `skill` et `subagent` : un agent Core ne peut
-  pas invoquer un skill ni un autre subagent. Cette restriction est une
-  declaration de configuration, pas une preuve d'enforcement.
+- Les permissions d'agent refusent `subagent` et limitent l'outil `skill` aux
+  seuls identifiants `security-review`, `tdd-workflow` et `verification-loop`
+  (refus generique `skill *`, puis trois `allow` explicites). Les restrictions
+  globales `edit`, `shell`, `webfetch`, `websearch`, `external_directory` et
+  fichiers `.env` restent en place. Cette declaration est resolue et inspectee
+  sur le backend ; l'invocation d'un agent n'est pas revendiquee comme preuve
+  d'enforcement de toutes ses actions.
 - Le texte du system prompt est resolu par OpenCode au chargement. La preuve
   fonctionnelle compare le texte resolu au fichier Core, sans transformation.
 

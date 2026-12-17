@@ -1,29 +1,54 @@
 # Mapping skills Core -> OpenCode
 
-Les trois skills Core restent des sources normatives dans `sxag/core/skills/`.
-Leur texte est charge comme instruction par `{file:...}`.
+Les trois skills Core restent les sources normatives uniques dans
+`sxag/core/skills/`. Aucune copie n'est creee dans `.opencode/skills/`.
 
-| Identifiant Core | Source Core | Cle OpenCode | Mecanisme |
-|---|---|---|---|
-| `sx-skill-security-review` | `skills/security-review/SKILL.md` | `instructions[]` | `{file:sxag/core/skills/security-review/SKILL.md}` |
-| `sx-skill-tdd-workflow` | `skills/tdd-workflow/SKILL.md` | `instructions[]` | `{file:sxag/core/skills/tdd-workflow/SKILL.md}` |
-| `sx-skill-verification-loop` | `skills/verification-loop/SKILL.md` | `instructions[]` | `{file:sxag/core/skills/verification-loop/SKILL.md}` |
+Le rendu `opencode.json` declare la cle native `skills` avec le chemin relatif
+au repertoire du projet :
 
-## Pourquoi ce mapping
+```json
+"skills": ["./sxag/core/skills"]
+```
 
-La decouverte native de skills a ete testee sur OpenCode 2.4.5 et 2.5.1 :
-un repertoire `.opencode/skills/<id>/SKILL.md` et la cle de configuration
-`skills` n'ont pas produit d'entree observable via `/api/skill`. Le mecanisme
-natif n'est donc pas revendique.
+OpenCode Desktop 2.5.1 resout ce chemin depuis le repertoire de projet actif
+et decouvre chaque `SKILL.md`. Le corps du skill est charge a la demande par
+l'outil natif `skill` ou par une mention directe `@<id>` ; il n'est pas injecte
+automatiquement dans le contexte et ne figure plus dans `instructions[]`.
 
-Le texte des skills est neanmoins expose, une seule fois, comme instruction.
-Cette voie garantit que le contenu est charge sans dependre d'une decouverte
-non demontree. Elle ne rend pas les skills invocables par l'outil `skill` :
-cette capacite reste `UNSUPPORTED / NONE` dans le manifeste.
+| Identifiant Core | Source Core | ID natif decouvert | Cle OpenCode | Mecanisme |
+|---|---|---|---|---|
+| `sx-skill-security-review` | `skills/security-review/SKILL.md` | `security-review` | `skills[]` | decouverte native depuis `./sxag/core/skills` |
+| `sx-skill-tdd-workflow` | `skills/tdd-workflow/SKILL.md` | `tdd-workflow` | `skills[]` | decouverte native depuis `./sxag/core/skills` |
+| `sx-skill-verification-loop` | `skills/verification-loop/SKILL.md` | `verification-loop` | `skills[]` | decouverte native depuis `./sxag/core/skills` |
 
-## Etat
+## Permissions de l'outil `skill`
 
-`PARTIAL / FUNCTIONAL` pour le chargement du texte ; `UNSUPPORTED / NONE`
-pour l'invocation native. Aucune duplication : chaque `SKILL.md` apparait une
-seule fois dans `instructions[]`, et aucun repertoire `.opencode/skills/`
-n'est cree.
+La permission globale et les permissions des quatre agents appliquent la meme
+liste ordonnee, du refus vers les seules autorisations attendues :
+
+```json
+[
+  {"action": "skill", "resource": "*", "effect": "deny"},
+  {"action": "skill", "resource": "security-review", "effect": "allow"},
+  {"action": "skill", "resource": "tdd-workflow", "effect": "allow"},
+  {"action": "skill", "resource": "verification-loop", "effect": "allow"}
+]
+```
+
+OpenCode evalue les regles dans l'ordre, la derniere correspondance gagnant :
+tout autre ID de skill reste refuse. Les autres restrictions demeurent
+inchangees : refus `subagent`, `edit`, `shell`, `webfetch`, `websearch`,
+`external_directory`, et lecture des fichiers `*.env` / `*.env.*`.
+
+## Preuve et etat
+
+La decouverte native, la lecture du corps exact du fichier Core et le
+chargement explicite des trois skills sont verifies sur le backend du service
+OpenCode Desktop 2.5.1 dans un projet isole. La preuve est conservee dans
+`sxag/evidence/lot-5/desktop-2.5.1/native-skills/` et detaillee dans
+`agent-exchange/SXAG-OPENCODE-NATIVE-SKILLS-IMPLEMENTATION.md`.
+
+Etat : `PARTIAL / FUNCTIONAL` pour la decouverte et le chargement explicite
+natifs ; l'auto-invocation et l'UI Electron ne sont pas revendiquees. Aucune
+duplication : chaque `SKILL.md` est decouvert une seule fois par `skills[]`,
+et aucun repertoire `.opencode/skills/` n'est cree.

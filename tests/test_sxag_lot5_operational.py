@@ -14,7 +14,8 @@ from pathlib import Path
 
 import pytest
 
-from sxag.harness import functional, operational
+from sxag.harness import functional, native_skills, operational
+from sxag.tools import opencode_adapter as adapter
 from sxag.harness.desktop import verify_backend_identity
 from sxag.registry import BlockedError
 
@@ -211,3 +212,63 @@ def test_desktop_identity_rejects_pid_and_cli_mismatch(tmp_path):
     info["pid"] = 10
     with pytest.raises(BlockedError):
         verify_backend_identity(service, info, executable=executable, cli_version="opencode v2.4.5")
+
+
+def test_native_skill_body_extraction_matches_the_three_core_files():
+    repo = Path(__file__).resolve().parents[1]
+    for skill_id in ("security-review", "tdd-workflow", "verification-loop"):
+        raw = (repo / "sxag/core/skills" / skill_id / "SKILL.md").read_text(encoding="utf-8")
+        body = native_skills.extract_skill_body(raw)
+        assert body.startswith("\n# ")
+        assert body == raw.split("---", 2)[2][1:]
+    with pytest.raises(BlockedError):
+        native_skills.extract_skill_body("# without frontmatter\n")
+    with pytest.raises(BlockedError):
+        native_skills.extract_skill_body("---\nname: x\n---")
+
+
+def test_skill_permissions_order_and_allow_list_are_enforced():
+    expected = operational.expected_skill_permissions()
+    assert operational.skill_permissions_ordered(expected)
+    # Un deny posterieur neutralise un allow attendu (last-match-wins).
+    reversed_rules = list(reversed(expected))
+    assert not operational.skill_permissions_ordered(reversed_rules)
+    # Un allow hors des trois identifiants SXAG est refuse.
+    extra_allow = expected + [
+        {"action": "skill", "resource": "browser", "effect": "allow"}
+    ]
+    assert not operational.skill_permissions_ordered(extra_allow)
+    # Un deny supplementaire pour un skill tiers (defaut OpenCode) reste admis.
+    extra_deny = expected + [
+        {"action": "skill", "resource": "browser", "effect": "deny"}
+    ]
+    assert operational.skill_permissions_ordered(extra_deny)
+
+
+def test_native_skills_evidence_is_bound_and_functional():
+    repo = Path(__file__).resolve().parents[1]
+    evidence_dir = repo / "sxag/evidence/lot-5/desktop-2.5.1/native-skills"
+    evidence_path = evidence_dir / "native-skills-evidence.json"
+    manifest_path = evidence_dir / "manifest.json"
+    payload = evidence_path.read_bytes()
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    document = json.loads(payload.decode("utf-8"))
+    assert manifest["native_skills_evidence_sha256"] == hashlib.sha256(payload).hexdigest()
+    assert manifest["runtime_id"] == "opencode-desktop-2.5.1"
+    assert manifest["verification_status"] == "FUNCTIONAL"
+    assert document["all_checks_ok"] is True
+    assert all(document["checks"].values())
+    assert document["adapter_release_id"] == adapter.load_manifest()["adapter_release_id"]
+    assert document["runtime"]["standalone"] is False
+    assert document["isolation"]["opencode_skills_directory_present"] is False
+    assert document["rendered_config"]["skills"] == [adapter.SKILLS_CONFIG]
+    assert document["rendered_config"]["skills_in_instructions"] == []
+    assert all(
+        item["content_matches_core_body"]
+        for item in document["discovery"]["sxag_skills"].values()
+    )
+    assert document["permission_enforcement"]["denied_other_skill"][
+        "permission_rejected"
+    ] is True
+    assert document["absence_of_automatic_injection"]["verified"] is True
+    assert document["permissions_resolution"]["all_restrictions_preserved"] is True

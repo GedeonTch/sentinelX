@@ -203,10 +203,12 @@ def test_render_exposes_fifteen_components_once(tmp_path):
     config, _ = adapter.render_artifacts(manifest, adapter_root=root)
     document = json.loads(config)
     instructions = document["instructions"]
-    assert len(instructions) == 12
+    assert len(instructions) == 9
     core_refs = [item for item in instructions if "sxag/core/" in item]
-    assert len(core_refs) == 11
-    assert len(set(core_refs)) == 11
+    assert len(core_refs) == 8
+    assert len(set(core_refs)) == 8
+    assert all("skills/" not in item for item in instructions)
+    assert document["skills"] == ["./sxag/core/skills"]
     assert set(document["agents"]) == {
         "build-error-resolver",
         "code-reviewer",
@@ -214,6 +216,41 @@ def test_render_exposes_fifteen_components_once(tmp_path):
         "security-reviewer",
     }
     assert all(agent["mode"] == "subagent" for agent in document["agents"].values())
+    expected_skill_rules = [
+        {"action": "skill", "resource": "*", "effect": "deny"},
+        {"action": "skill", "resource": "security-review", "effect": "allow"},
+        {"action": "skill", "resource": "tdd-workflow", "effect": "allow"},
+        {"action": "skill", "resource": "verification-loop", "effect": "allow"},
+    ]
+    assert document["permissions"][5:9] == expected_skill_rules
+    for agent in document["agents"].values():
+        assert agent["permissions"][:4] == expected_skill_rules
+        assert agent["permissions"][4:] == [
+            {"action": "subagent", "resource": "*", "effect": "deny"}
+        ]
+
+
+def test_render_refuses_unexpected_core_skill_set(tmp_path, monkeypatch):
+    from sxag.registry import BlockedError
+
+    root = _clone_adapter(tmp_path)
+    manifest = adapter.load_manifest(root / "manifest.json")
+    core_manifest = adapter.load_core_manifest()
+    mutant = copy.deepcopy(core_manifest)
+    for entry in mutant["entries"]:
+        if entry["id"] == "sx-skill-security-review":
+            entry["source"] = "skills/other-skill/SKILL.md"
+    expected_sources = {entry["id"]: entry["source"] for entry in mutant["entries"]}
+    for entry in manifest["source_refs"]:
+        if entry["id"] == "sx-skill-security-review":
+            entry["source"] = expected_sources[entry["id"]]
+    manifest["adapter_release_id"] = adapter.compute_release_id(manifest, root)
+    with pytest.raises(BlockedError, match="identifiants de skills Core divergents"):
+        adapter.build_render(
+            manifest,
+            core_manifest=mutant,
+            adapter_root=root,
+        )
 
 
 # ----------------------------------------------------------------------- gate

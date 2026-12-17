@@ -65,7 +65,7 @@ def _text_sha256(value: str) -> str:
 def expected_instruction_texts(repo: Path, core_manifest: dict) -> list[str]:
     texts = [(adapter.ADAPTER_ROOT / "rendered/RELEASE.md").read_text(encoding="utf-8")]
     for entry in sorted(core_manifest["entries"], key=lambda item: item["id"]):
-        if entry["kind"] in ("root-document", "rule", "template", "skill"):
+        if entry["kind"] in ("root-document", "rule", "template"):
             texts.append((repo / "sxag/core" / entry["source"]).read_text(encoding="utf-8"))
     return texts
 
@@ -78,6 +78,53 @@ def expected_agents(repo: Path, core_manifest: dict) -> dict[str, str]:
                 repo / "sxag/core" / entry["source"]
             ).read_text(encoding="utf-8")
     return expected
+
+
+def expected_skill_permissions() -> list[dict]:
+    return [
+        {"action": "skill", "resource": "*", "effect": "deny"},
+        *(
+            {"action": "skill", "resource": skill_id, "effect": "allow"}
+            for skill_id in adapter.SKILL_IDS
+        ),
+    ]
+
+
+def skill_permissions_ordered(rules: object) -> bool:
+    """Vérifie l'ordre last-match-wins et l'absence d'allow hors 3 IDs."""
+    if not isinstance(rules, list):
+        return False
+    expected_rules = expected_skill_permissions()
+    positions = []
+    for expected in expected_rules:
+        try:
+            positions.append(rules.index(expected))
+        except ValueError:
+            return False
+    if positions != sorted(positions) or len(set(positions)) != len(positions):
+        return False
+    if any(
+        isinstance(rule, dict)
+        and rule.get("action") == "skill"
+        and rule.get("resource") not in adapter.SKILL_IDS
+        and rule.get("effect") != "deny"
+        for rule in rules
+    ):
+        return False
+    # Aucun deny skill posterieur ne doit neutraliser un allow attendu.
+    deny_index = positions[0]
+    for expected, position in zip(expected_rules[1:], positions[1:]):
+        if any(
+            rule
+            == {
+                "action": "skill",
+                "resource": expected["resource"],
+                "effect": "deny",
+            }
+            for rule in rules[deny_index + 1 : position + 1]
+        ):
+            return False
+    return True
 
 
 def inspect_adapter_loading(
@@ -118,6 +165,7 @@ def inspect_adapter_loading(
             and resolved[name]["system"].rstrip("\n") == text.rstrip("\n")
         )
     permissions = loaded.get("permissions")
+    expected_skill_rules = expected_skill_permissions()
     required_permissions = (
         {"action": "*", "resource": "*", "effect": "deny"},
         {"action": "read", "resource": "*", "effect": "allow"},
@@ -130,19 +178,39 @@ def inspect_adapter_loading(
         {"action": "read", "resource": "*.env", "effect": "deny"},
         {"action": "read", "resource": "*.env.*", "effect": "deny"},
     )
+
     permissions_ok = bool(
         isinstance(permissions, list)
         and all(rule in permissions for rule in required_permissions)
+        and all(rule in permissions for rule in expected_skill_rules)
+        and skill_permissions_ordered(permissions)
     )
     build_permissions = (resolved.get("build") or {}).get("permissions") or []
     effective_denies_ok = all(
         {"action": action, "resource": "*", "effect": "deny"} in build_permissions
         for action in ("edit", "shell", "webfetch", "websearch", "external_directory")
     )
+    build_skill_permissions_ok = skill_permissions_ordered(build_permissions)
+    configured_agent_skills_ok = all(
+        skill_permissions_ordered(
+            (configured.get(name) or {}).get("permissions") or []
+        )
+        for name in expected_agent_texts
+    )
+    resolved_agent_skills_ok = all(
+        skill_permissions_ordered(
+            (resolved.get(name) or {}).get("permissions") or []
+        )
+        for name in expected_agent_texts
+    )
+    skills_config = loaded.get("skills")
+    skills_config_ok = skills_config == [adapter.SKILLS_CONFIG]
     single_document = loaded.get("document_count") == 1
     no_second_vector = loaded.get("second_vector_present") is False
     return {
         "document_count": loaded.get("document_count"),
+        "skills_config": skills_config,
+        "skills_config_ok": skills_config_ok,
         "instruction_count": len(instructions) if isinstance(instructions, list) else None,
         "expected_instruction_count": len(expected_texts),
         "instruction_sha256": [_text_sha256(item) for item in instructions or [] if isinstance(item, str)],
@@ -163,6 +231,9 @@ def inspect_adapter_loading(
         "build_effective_permissions": build_permissions,
         "permissions_ok": permissions_ok,
         "effective_denies_ok": effective_denies_ok,
+        "build_skill_permissions_ok": build_skill_permissions_ok,
+        "configured_agent_skills_ok": configured_agent_skills_ok,
+        "resolved_agent_skills_ok": resolved_agent_skills_ok,
         "single_document": single_document,
         "no_second_vector": no_second_vector,
         "ok": bool(
@@ -171,6 +242,10 @@ def inspect_adapter_loading(
             and resolved_agents_ok
             and permissions_ok
             and effective_denies_ok
+            and build_skill_permissions_ok
+            and configured_agent_skills_ok
+            and resolved_agent_skills_ok
+            and skills_config_ok
             and single_document
             and no_second_vector
         ),

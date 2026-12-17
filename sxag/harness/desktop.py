@@ -364,6 +364,7 @@ def load_project(service: DesktopService, directory: Path, adapter_agent_names: 
     ]
     return {
         "document_count": len(documents),
+        "skills": info.get("skills"),
         "instructions": info.get("instructions"),
         "permissions": info.get("permissions"),
         "configured_agents": {

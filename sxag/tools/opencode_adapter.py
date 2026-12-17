@@ -15,8 +15,11 @@ Principes :
   rollback). Les artefacts rendus sont exclus du digest : ils contiennent
   l'identifiant de release et seraient circulaires ;
 - le rendu utilise le seul vecteur de configuration `opencode.json` via
-  l'expansion `{file:...}` documentee et verifiee sur OpenCode 2.5.1. Aucun
-  agent, skill ou document Core n'est copie hors de `sxag/core/` ;
+  l'expansion `{file:...}` documentee et verifiee sur OpenCode 2.5.1 pour les
+  documents, templates, rules et agents. Les trois skills Core sont exposes
+  par la cle native `skills` (`./sxag/core/skills`) et charges a la demande
+  par l'outil `skill`; aucun agent, skill ou document Core n'est copie hors de
+  `sxag/core/` ;
 - l'installation et le rollback sont refuses hors d'un repertoire cible
   explicite et d'un etat de release `PENDING`/`CURRENT` non `STALE` ;
 - aucune autorisation d'activation n'est ecrite ni acceptee.
@@ -56,6 +59,8 @@ CAPABILITY_STATUSES = ("NOT TESTED", "UNSUPPORTED", "PARTIAL", "BLOCKED")
 EVIDENCE_LEVELS = ("NONE", "DOCUMENTARY", "FUNCTIONAL")
 ACTIVATION_STATES = ("PENDING", "CURRENT")
 GATE_STALE_STATES = ("STALE", "REVOKED", "BLOCKED")
+SKILLS_CONFIG = "./sxag/core/skills"
+SKILL_IDS = ("security-review", "tdd-workflow", "verification-loop")
 
 
 # --------------------------------------------------------------------- lecture
@@ -302,6 +307,21 @@ def _agent_name(identifier: str) -> str:
     return identifier[len(prefix):]
 
 
+def _skill_permissions() -> list[dict]:
+    """Permissions ordonnees : refus par defaut, allow explicite des 3 IDs.
+
+    OpenCode evalue les regles dans l'ordre et la derniere regle correspondante
+    gagne : le refus `*` precede donc les trois autorisations nommees.
+    """
+    return [
+        {"action": "skill", "resource": "*", "effect": "deny"},
+        *(
+            {"action": "skill", "resource": skill_id, "effect": "allow"}
+            for skill_id in SKILL_IDS
+        ),
+    ]
+
+
 def build_render(
     manifest: dict,
     *,
@@ -311,10 +331,22 @@ def build_render(
     validate_manifest(manifest, adapter_root=adapter_root, core_manifest=core_manifest)
     core_manifest = core_manifest or load_core_manifest()
     entries = sorted(core_manifest["entries"], key=lambda entry: entry["id"])
+    skill_ids = tuple(
+        sorted(
+            Path(entry["source"]).parent.name
+            for entry in entries
+            if entry["kind"] == "skill"
+        )
+    )
+    if skill_ids != SKILL_IDS:
+        raise BlockedError(
+            "identifiants de skills Core divergents: %r != %r"
+            % (skill_ids, SKILL_IDS)
+        )
 
     instructions = ["{file:sxag/adapters/opencode/rendered/RELEASE.md}"]
     for entry in entries:
-        if entry["kind"] in ("root-document", "rule", "template", "skill"):
+        if entry["kind"] in ("root-document", "rule", "template"):
             instructions.append("{file:sxag/core/%s}" % entry["source"])
     agents = {}
     for entry in entries:
@@ -325,7 +357,7 @@ def build_render(
             "mode": "subagent",
             "system": "{file:sxag/core/%s}" % entry["source"],
             "permissions": [
-                {"action": "skill", "resource": "*", "effect": "deny"},
+                *_skill_permissions(),
                 {"action": "subagent", "resource": "*", "effect": "deny"},
             ],
         }
@@ -339,6 +371,7 @@ def build_render(
             "non_normative": True,
             "warning": "Derived artifact. Never grant authority over sxag/core/.",
         },
+        "skills": [SKILLS_CONFIG],
         "instructions": instructions,
         "permissions": [
             {"action": "*", "resource": "*", "effect": "deny"},
@@ -346,7 +379,7 @@ def build_render(
             {"action": "glob", "resource": "*", "effect": "allow"},
             {"action": "grep", "resource": "*", "effect": "allow"},
             {"action": "question", "resource": "*", "effect": "allow"},
-            {"action": "skill", "resource": "*", "effect": "allow"},
+            *_skill_permissions(),
             {"action": "edit", "resource": "*", "effect": "deny"},
             {"action": "shell", "resource": "*", "effect": "deny"},
             {"action": "webfetch", "resource": "*", "effect": "deny"},
