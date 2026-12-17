@@ -4,6 +4,7 @@
 **Mission :** `SXAG-OPENCODE-SKILLS-01`  
 **Branche de travail :** `sxag/opencode-native-skills`  
 **Base :** `e3d707ab87db7aba1e263a5872f48a03df40198a` (`sxag/lot-5-desktop-2.5.1-validation`)  
+**Commit d'implémentation :** `2838c830438cda2d226acb0db0354afdda1e9ba2` (poussé sur `origin/sxag/opencode-native-skills`)  
 **Acteur :** `agent:deepseek`  
 **Modèle déclaré par l'environnement d'exécution :** `opencode/deepseek-v4.1-flash-free` (DeepSeek V4.1 Flash 1214 Free) ; identité du modèle non attestée cryptographiquement par le harnais (`NOT ESTABLISHED` comme preuve d'exécution).  
 **Statut global :** `PARTIAL` — mécanisme natif démontré avec preuve `FUNCTIONAL` ; aucune activation, aucune capacité `FULL`, aucun merge vers `main`.
