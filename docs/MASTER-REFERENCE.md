@@ -30,9 +30,7 @@ Tests    : 2024–2026 passed à HEAD 3657498 (2 tests lifecycle flaky sous fort
 Deps     : paramiko 5.1.0, smbprotocol 1.17.0 (installés dans venv principal)
 ```
 
-**Modifications locales (non vérifiées) :**
-- `cli.py` — colonne Confidence (CONFIDENCE-CLI) : intégré dans `a4-arena` (commit initial `85870ac`, corrections et tests `7fe08ed`), accepté par le propriétaire le 2026-12-17
-- `tests/test_cli.py` — tests correspondants
+**Modifications locales (non vérifiées) :** aucune pour CONFIDENCE-CLI. Le ticket est intégré dans `a4-arena` (commit initial `85870ac`, corrections et tests `7fe08ed`) et accepté par le propriétaire le 2026-12-17 — voir §6.4.
 
 **État courant (mise à jour 2026-12-03) :** branche `a4-arena`, HEAD actuel à consulter via `git log` (dernier lot TOOL-01 : `db3c25a` ; archive docs : `c498f4a`). TOOL-01 : L0 `43fea29`, L1 `095f023`, L2 `f0baff3`, L3 lot 1 `db3c25a` ; L3 non autorisé/partiel (lots 2+ à faire : certification TCP, comparabilité, adaptateurs, VERIFY). Décisions L3 (R2.2 + six décisions, preuve DTD, C26-C28, limitation VERIFY) à trancher. Tests ciblés : L2 52 passed, L3 lot 1 125 passed. D1/D5-B/WL-CLI restent acceptés (voir historique).
 
@@ -245,7 +243,7 @@ Dates git (2026-11-10 et 2026-11-11) antérieures à la date de référence de l
 ### 6.5 Proposition d'ordre de la feuille de route
 
 ```
-Confidence CLI (commité, `85870ac`) → T20
+Confidence CLI (intégré et accepté : `85870ac`, `7fe08ed`) → T20
 ```
 
 Ordre approuvé (plan v2.2, `docs-proposees/PLAN-tickets-global.md` §5, DEC-02) : Étape 0 (documentation préalable, §5.0) → SMB-01 → A1 (ticket parent unique) → CRED-01 → D5 (après A1) → D1 (après D5) ; autres tickets selon dépendances et priorité ; D6 indépendant.

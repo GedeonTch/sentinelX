@@ -397,10 +397,6 @@ Prochain arrêt : décision propriétaire explicite sur le mandat L3 (R2.2 et si
 
 ---
 
-## Tâche en cours
-
----
-
 ### CONFIDENCE-CLI — Colonne Confidence dans les tables de findings
 
 **Objectif :** Afficher `Finding.confidence` (CONFIRMED / PROBABLE / POSSIBLE) dans les deux tables de findings de `cli.py`.
@@ -456,6 +452,14 @@ Prochain arrêt : décision propriétaire explicite sur le mandat L3 (R2.2 et si
   - Proof: `venv/bin/python -m pytest tests/test_cli.py -q --tb=short` → `108 passed in 193.54s` ; `git diff --check` → aucune erreur.
 - [x] Commit d'intégration documentaire sur `a4-arena` et push vers `origin/a4-arena`.
   - Proof: `3014334ff147e70f771abb2a46144eb92b86b04d` (rapport, suivi et référence maître) ; `git ls-remote origin refs/heads/a4-arena` vérifié après push ; `main` inchangée (`8366722`).
+
+---
+
+---
+
+## Tâche en cours
+
+Aucune tâche en cours. La dernière tâche clôturée est `CONFIDENCE-CLI` (voir « Tâches terminées »).
 
 ---
 
