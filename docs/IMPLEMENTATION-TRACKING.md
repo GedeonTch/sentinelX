@@ -459,7 +459,7 @@ Prochain arrêt : décision propriétaire explicite sur le mandat L3 (R2.2 et si
 
 ## Tâche en cours
 
-Aucune tâche en cours. La dernière tâche clôturée est `CONFIDENCE-CLI` (voir « Tâches terminées »).
+Aucune tâche en cours. La dernière tâche clôturée est `T20` (voir ci-dessous, intégré dans `a4-arena` merge `23a8d04` le 2026-12-20).
 
 ---
 
@@ -468,7 +468,8 @@ Aucune tâche en cours. La dernière tâche clôturée est `CONFIDENCE-CLI` (voi
 **Objectif :** Compléter le rapport HTML selon la spécification approuvée dans `docs/MASTER-REFERENCE.md` §7 (sept indicateurs Section 01, rendu Section 04 par machine, branding exact).
 **Branche :** `t20/html-report-redesign` | **Base commit :** `caf1078` (`origin/a4-arena`, CVE-SAFETY-01 intégré) | **Commit d'implémentation :** `0f723a91658ec583c1f428142e7e68b799c80b0b`
 **Fichiers :** `reports/generator.py`, `reports/templates/report.html`, `tests/test_reports.py`
-**Statut :** `[-]` IMPLEMENTATION COMPLETE — READY FOR OWNER REVIEW (non fusionné vers `a4-arena`)
+**Commit de merge :** `23a8d04` (merge T20 → `a4-arena`, 2026-12-20)
+**Statut :** `[x]` CLOSED — intégré dans `a4-arena` (merge `23a8d04`, 2026-12-20)
 
 #### Indicateurs Section 01
 
