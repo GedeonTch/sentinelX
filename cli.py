@@ -2650,15 +2650,18 @@ def _render_findings_table(findings: list) -> None:
                                  title=f"Findings ({len(findings)} total)")
         return
 
-    table = Table(title=f"Findings ({len(findings)} total)", box=box.ROUNDED)
-    table.add_column("ID", style="dim", max_width=12)
+    # No horizontal padding: at 160 columns it keeps every value complete
+    # (no ellipsis) while the table still fits the terminal width.
+    table = Table(title=f"Findings ({len(findings)} total)", box=box.ROUNDED,
+                  padding=(0, 0))
+    table.add_column("ID", style="dim", min_width=12, max_width=12, no_wrap=True)
     table.add_column("Severity")
     table.add_column("Confidence", no_wrap=True)
-    table.add_column("Module")
-    table.add_column("Target")
-    table.add_column("Service")
-    table.add_column("Version")
-    table.add_column("CVE(s)")
+    table.add_column("Module", overflow="fold")
+    table.add_column("Target", overflow="fold")
+    table.add_column("Service", overflow="fold")
+    table.add_column("Version", overflow="fold")
+    table.add_column("CVE(s)", min_width=15, overflow="fold")
     table.add_column("CVSS max (external)", no_wrap=True)
     table.add_column("Status")
     table.add_column("Score (SentinelX)", no_wrap=True)
@@ -2749,9 +2752,10 @@ def _render_findings_compact(findings: List[Finding], *, include_target: bool,
                              title: str = "") -> None:
     """Render findings as compact blocks for narrow terminals.
 
-    Each finding uses two lines: the first carries its full identifier and
-    identity fields, the second carries Version, CVE(s), CVSS max (external)
-    and Score (SentinelX). Long lines wrap instead of losing data.
+    Each finding uses three lines: the first carries its full identifier and
+    identity fields, the second carries Version and CVE(s), the third carries
+    CVSS max (external) and Score (SentinelX). Long lines wrap instead of
+    losing data.
     """
     from core.finding import format_finding_id
 
@@ -2802,15 +2806,15 @@ def _render_security_block(findings: List[Finding]) -> None:
         _render_findings_compact(findings, include_target=False)
         return
 
-    table = Table(box=box.ROUNDED)
-    table.add_column("ID", style="dim", max_width=12)
+    table = Table(box=box.ROUNDED, padding=(0, 0))
+    table.add_column("ID", style="dim", min_width=12, max_width=12, no_wrap=True)
     table.add_column("Severity")
     table.add_column("Confidence", no_wrap=True)
-    table.add_column("Module")
+    table.add_column("Module", overflow="fold")
     table.add_column("Port")
-    table.add_column("Service")
-    table.add_column("Version")
-    table.add_column("CVE(s)")
+    table.add_column("Service", overflow="fold")
+    table.add_column("Version", overflow="fold")
+    table.add_column("CVE(s)", min_width=15, overflow="fold")
     table.add_column("CVSS max (external)", no_wrap=True)
     table.add_column("Status")
     table.add_column("Score (SentinelX)", no_wrap=True)
@@ -2887,7 +2891,7 @@ def _render_finding_detail(finding: object) -> None:
         f"[bold]Exposure:[/bold]   {f.exposure.value}",
         f"[bold]Score (SentinelX):[/bold] {f'{f.risk_score:.1f}' if f.risk_score is not None else 'not scored yet'}",
         f"[bold]Status:[/bold]     {f.status.value}",
-        f"[bold]CVEs:[/bold]       {', '.join(f.cve_refs) if f.cve_refs else '—'}",
+        f"[bold]CVEs:[/bold]       {escape(', '.join(f.cve_refs)) if f.cve_refs else '—'}",
         f"[bold]CVSS max (external):[/bold] {_format_cvss_max(f.cvss_score)}",
         "",
         f"[bold]Evidence:[/bold]",

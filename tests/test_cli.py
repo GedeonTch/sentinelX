@@ -1418,6 +1418,22 @@ class TestFindingsListEnrichment:
         assert "CVSS max (external)" in out
         assert "Score (SentinelX)" in out
 
+    def test_wide_tables_keep_multiple_cves_at_160_columns(self):
+        """At 160 columns a realistic service/version must not truncate CVEs."""
+        import cli
+        f = _render_enriched_finding(
+            target_service="Apache httpd",
+            service_version="Apache 2.4.49",
+        )
+        for renderer in (cli._render_findings_table, cli._render_security_block):
+            out = _capture_rendering_at_width(renderer, [f], width=160)
+            assert format_finding_id(f.id) in out
+            assert "CVE-2021-41773" in out
+            assert "CVE-2021-42013" in out
+            assert "…" not in out
+            assert "Apache" in out
+            assert "2.4.49" in out
+
     # --- _render_finding_detail distinction CVSS vs Score -----------------
 
     def test_detail_has_distinct_cvss_and_score_lines(self, tmp_path):
@@ -1450,6 +1466,13 @@ class TestFindingsListEnrichment:
         # Each value is attached to its own label.
         assert "9.8" in cvss_line
         assert "72.3" in score_line
+
+    def test_detail_escapes_cve_markup(self):
+        """findings show displays literal CVE text instead of Rich markup."""
+        import cli
+        f = make_finding(cve_refs=["[red]X[/red]"], cvss_score=9.8, risk_score=72.3)
+        out = _capture_rendering_at_width(cli._render_finding_detail, f, width=120)
+        assert "[red]X[/red]" in out
 
     # --- Inventory Observations strictly unchanged ------------------------
 
