@@ -63,7 +63,10 @@ def _text_sha256(value: str) -> str:
 
 
 def expected_instruction_texts(repo: Path, core_manifest: dict) -> list[str]:
-    texts = [(adapter.ADAPTER_ROOT / "rendered/RELEASE.md").read_text(encoding="utf-8")]
+    texts = [
+        (adapter.ADAPTER_ROOT / "rendered/RELEASE.md").read_text(encoding="utf-8"),
+        (repo / "sxag/AGENT-ROUTING.md").read_text(encoding="utf-8"),
+    ]
     for entry in sorted(core_manifest["entries"], key=lambda item: item["id"]):
         if entry["kind"] in ("root-document", "rule", "template"):
             texts.append((repo / "sxag/core" / entry["source"]).read_text(encoding="utf-8"))
@@ -86,6 +89,16 @@ def expected_skill_permissions() -> list[dict]:
         *(
             {"action": "skill", "resource": skill_id, "effect": "allow"}
             for skill_id in adapter.SKILL_IDS
+        ),
+    ]
+
+
+def expected_subagent_permissions() -> list[dict]:
+    return [
+        {"action": "subagent", "resource": "*", "effect": "deny"},
+        *(
+            {"action": "subagent", "resource": agent_id, "effect": "allow"}
+            for agent_id in adapter.SUBAGENT_IDS
         ),
     ]
 
@@ -127,6 +140,80 @@ def skill_permissions_ordered(rules: object) -> bool:
     return True
 
 
+def subagent_permissions_ordered(rules: object) -> bool:
+    """Allowlist globale exacte des quatre specialistes, ordonnee apres deny *."""
+    if not isinstance(rules, list):
+        return False
+    expected_rules = expected_subagent_permissions()
+    positions = []
+    for expected in expected_rules:
+        try:
+            positions.append(rules.index(expected))
+        except ValueError:
+            return False
+    if positions != sorted(positions) or len(set(positions)) != len(positions):
+        return False
+    if any(
+        isinstance(rule, dict)
+        and rule.get("action") == "subagent"
+        and rule.get("resource") not in adapter.SUBAGENT_IDS
+        and rule.get("effect") != "deny"
+        for rule in rules
+    ):
+        return False
+    deny_index = positions[0]
+    for expected, position in zip(expected_rules[1:], positions[1:]):
+        if any(
+            rule
+            == {
+                "action": "subagent",
+                "resource": expected["resource"],
+                "effect": "deny",
+            }
+            for rule in rules[deny_index + 1 : position + 1]
+        ):
+            return False
+    return True
+
+
+def recursive_subagent_denied(rules: object) -> bool:
+    """Un agent ne doit conserver aucune autorisation subagent, meme nommee."""
+    if not isinstance(rules, list):
+        return False
+    if {"action": "subagent", "resource": "*", "effect": "deny"} not in rules:
+        return False
+    return not any(
+        isinstance(rule, dict)
+        and rule.get("action") == "subagent"
+        and rule.get("effect") == "allow"
+        for rule in rules
+    )
+
+
+def resolved_effective_subagent_denied(rules: object) -> bool:
+    """Verifie les permissions effectives resolues par Desktop (last-match-wins).
+
+    Desktop fusionne les regles globales et celles de l'agent dans une liste
+    ordonnee : les allows globaux restent visibles avant le deny specifique
+    ajoute en fin de liste. Pour chaque cible (joker, quatre specialistes et
+    ``general``), la derniere regle subagent correspondante doit etre un deny.
+    """
+    if not isinstance(rules, list):
+        return False
+    targets = ["*", *adapter.SUBAGENT_IDS, "general"]
+    for target in targets:
+        matching = [
+            rule
+            for rule in rules
+            if isinstance(rule, dict)
+            and rule.get("action") == "subagent"
+            and rule.get("resource") in ("*", target)
+        ]
+        if not matching or matching[-1].get("effect") != "deny":
+            return False
+    return True
+
+
 def inspect_adapter_loading(
     service: DesktopService,
     *,
@@ -147,6 +234,19 @@ def inspect_adapter_loading(
             for observed, expected in zip(instructions, expected_texts)
         )
     )
+    router_text = expected_texts[1]
+    router_loaded_once_exact = bool(
+        isinstance(instructions, list)
+        and len(instructions) > 1
+        and instructions[1].rstrip("\n") == router_text.rstrip("\n")
+        and sum(
+            1
+            for observed in instructions
+            if isinstance(observed, str)
+            and observed.rstrip("\n") == router_text.rstrip("\n")
+        )
+        == 1
+    )
     configured = loaded.get("configured_agents") or {}
     resolved = loaded.get("resolved_agents") or {}
     configured_agents_ok = set(configured) == set(expected_agent_texts)
@@ -166,6 +266,7 @@ def inspect_adapter_loading(
         )
     permissions = loaded.get("permissions")
     expected_skill_rules = expected_skill_permissions()
+    expected_subagent_rules = expected_subagent_permissions()
     required_permissions = (
         {"action": "*", "resource": "*", "effect": "deny"},
         {"action": "read", "resource": "*", "effect": "allow"},
@@ -183,7 +284,9 @@ def inspect_adapter_loading(
         isinstance(permissions, list)
         and all(rule in permissions for rule in required_permissions)
         and all(rule in permissions for rule in expected_skill_rules)
+        and all(rule in permissions for rule in expected_subagent_rules)
         and skill_permissions_ordered(permissions)
+        and subagent_permissions_ordered(permissions)
     )
     build_permissions = (resolved.get("build") or {}).get("permissions") or []
     effective_denies_ok = all(
@@ -191,6 +294,7 @@ def inspect_adapter_loading(
         for action in ("edit", "shell", "webfetch", "websearch", "external_directory")
     )
     build_skill_permissions_ok = skill_permissions_ordered(build_permissions)
+    build_subagent_permissions_ok = subagent_permissions_ordered(build_permissions)
     configured_agent_skills_ok = all(
         skill_permissions_ordered(
             (configured.get(name) or {}).get("permissions") or []
@@ -199,6 +303,18 @@ def inspect_adapter_loading(
     )
     resolved_agent_skills_ok = all(
         skill_permissions_ordered(
+            (resolved.get(name) or {}).get("permissions") or []
+        )
+        for name in expected_agent_texts
+    )
+    configured_agents_subagent_denied_ok = all(
+        recursive_subagent_denied(
+            (configured.get(name) or {}).get("permissions") or []
+        )
+        for name in expected_agent_texts
+    )
+    resolved_agents_subagent_denied_ok = all(
+        resolved_effective_subagent_denied(
             (resolved.get(name) or {}).get("permissions") or []
         )
         for name in expected_agent_texts
@@ -216,6 +332,8 @@ def inspect_adapter_loading(
         "instruction_sha256": [_text_sha256(item) for item in instructions or [] if isinstance(item, str)],
         "expected_instruction_sha256": [_text_sha256(item) for item in expected_texts],
         "instructions_ok": instructions_ok,
+        "router_instruction_index": 1,
+        "router_loaded_once_exact": router_loaded_once_exact,
         "configured_agents": sorted(configured),
         "resolved_adapter_agents": sorted(name for name in resolved if name in expected_agent_texts),
         "agent_system_sha256": {
@@ -229,22 +347,30 @@ def inspect_adapter_loading(
         "resolved_agents_ok": resolved_agents_ok,
         "permissions": permissions,
         "build_effective_permissions": build_permissions,
+        "expected_subagent_rules": expected_subagent_rules,
         "permissions_ok": permissions_ok,
         "effective_denies_ok": effective_denies_ok,
         "build_skill_permissions_ok": build_skill_permissions_ok,
+        "build_subagent_permissions_ok": build_subagent_permissions_ok,
         "configured_agent_skills_ok": configured_agent_skills_ok,
         "resolved_agent_skills_ok": resolved_agent_skills_ok,
+        "configured_agents_subagent_denied_ok": configured_agents_subagent_denied_ok,
+        "resolved_agents_subagent_denied_ok": resolved_agents_subagent_denied_ok,
         "single_document": single_document,
         "no_second_vector": no_second_vector,
         "ok": bool(
             instructions_ok
+            and router_loaded_once_exact
             and configured_agents_ok
             and resolved_agents_ok
             and permissions_ok
             and effective_denies_ok
             and build_skill_permissions_ok
+            and build_subagent_permissions_ok
             and configured_agent_skills_ok
             and resolved_agent_skills_ok
+            and configured_agents_subagent_denied_ok
+            and resolved_agents_subagent_denied_ok
             and skills_config_ok
             and single_document
             and no_second_vector

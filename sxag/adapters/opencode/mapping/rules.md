@@ -11,6 +11,23 @@ Ces composants sont charges par le vecteur unique `opencode.json`, dans
 | `sx-doc-readme` | root-document | `README.md` | `instructions[]` |
 | `sx-rule-python-sentinelx` | rule | `rules/python-sentinelx.md` | `instructions[]` |
 
+## Task Router (hors 15 composants Core)
+
+Le Task Router n'est pas un composant Core et n'entre ni dans `source_refs` ni
+dans `exposed_components`. Sa source unique reste `sxag/AGENT-ROUTING.md` et il
+est charge dans le meme unique vecteur `opencode.json` :
+
+| Source unique | Nature | Cle OpenCode | Position |
+|---|---|---|---|
+| `sxag/AGENT-ROUTING.md` | politique de decision non normative | `instructions[]` via `{file:sxag/AGENT-ROUTING.md}` | apres `rendered/RELEASE.md`, avant les 8 references Core |
+
+Le Router indique l'ordre de consultation, les declencheurs cumulatifs de
+chargement explicite des trois Skills, les conditions de sollicitation des
+quatre specialistes et le reuse des checkpoints Shared Memory existants. Il
+n'ajoute ni moteur, ni etat, ni Skill supplementaire, ni composant Core. Son
+contenu n'est pas recopie ; une seule entree `{file:sxag/AGENT-ROUTING.md}` le
+charge.
+
 ## Regles de mapping
 
 - OpenCode 2.4.5/2.5.1 n'expose pas de cle native `rules` dans le schema de
@@ -20,12 +37,16 @@ Ces composants sont charges par le vecteur unique `opencode.json`, dans
   qui n'existe pas.
 - `LICENSE`, `NOTICE.md` et `README.md` sont charges comme documents de
   contexte en lecture seule. Aucun de ces fichiers n'est modifie.
-- L'ordre est stable : `RELEASE.md` d'abord, puis les identifiants Core tries.
+- L'ordre est stable : `RELEASE.md` d'abord, `sxag/AGENT-ROUTING.md` ensuite,
+  puis les identifiants Core tries. `instructions[]` contient exactement 10
+  entrees (1 release derivee + 1 Router + 8 references Core).
 - Aucun fichier n'est copie dans `.opencode/` ; aucune seconde source
   d'instructions n'est creee.
 
 ## Etat
 
-`PARTIAL / FUNCTIONAL` : les cinq textes resolus sont presents une fois dans
-la configuration resolue. L'application de la rule par le modele n'est pas
-testee ; elle reste `NOT TESTED`.
+`PARTIAL / FUNCTIONAL` : les 10 textes resolus sont presents une fois dans la
+configuration chargee sur le backend Desktop 2.5.1, dont le Router exact une
+seule fois. L'application de la rule par le modele et l'application autonome
+du Router ne sont pas revendiquees ; la preuve d'usage explicite du Router est
+dans `sxag/evidence/lot-5/desktop-2.5.1/task-router/`.

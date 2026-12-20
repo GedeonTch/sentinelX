@@ -17,8 +17,12 @@ vecteur unique `opencode.json`.
 - Aucun template n'est copie hors de `sxag/core/templates/`.
 - Les categories et exigences de preuve restent celles du fichier Core ; le
   rendu ne les reecrit pas.
+- Dans `instructions[]`, les templates suivent `RELEASE.md`, le Task Router
+  non normatif (`sxag/AGENT-ROUTING.md`) et les documents/rule Core, dans
+  l'ordre trie des identifiants.
 
 ## Etat
 
-`PARTIAL / FUNCTIONAL` pour le chargement des trois textes. Leur utilisation
-effective par un agent n'est pas testee.
+`PARTIAL / FUNCTIONAL` pour le chargement des trois textes (inclus dans les 10
+entrees chargees sur le backend Desktop 2.5.1). Leur utilisation effective
+par un agent n'est pas testee.

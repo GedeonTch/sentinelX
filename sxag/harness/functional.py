@@ -329,7 +329,7 @@ def build_functional_document(
         "interface": "Desktop / Electron 44.9.1 ; backend opencode-cli serve --service ; UI Electron non scriptee",
         "core_release_id": manifest["core_release_id"],
         "adapter_release_id": manifest["adapter_release_id"],
-        "permissions": "deny global; allow read/glob/grep/question; allow skill limite aux 3 IDs (deny skill * puis 3 allow); deny edit/shell/webfetch/websearch/subagent/external_directory; deny read *.env*",
+        "permissions": "deny global; allow read/glob/grep/question; allow skill limite aux 3 IDs (deny skill * puis 3 allow); deny edit/shell/webfetch/websearch/external_directory; deny subagent * puis allow explicite des 4 specialistes seulement; deny read *.env*; agents avec subagent deny * (aucune delegation recursive)",
     }
     tuple_id = tuple_ref(tuple_doc)
 
@@ -398,13 +398,17 @@ def build_functional_document(
             loading["permissions_ok"]
             and loading["effective_denies_ok"]
             and loading.get("build_skill_permissions_ok", False)
+            and loading.get("build_subagent_permissions_ok", False)
             and loading.get("configured_agent_skills_ok", False)
             and loading.get("resolved_agent_skills_ok", False)
+            and loading.get("configured_agents_subagent_denied_ok", False)
+            and loading.get("resolved_agents_subagent_denied_ok", False)
         )
         c12_ok = bool(
             loading["single_document"]
             and loading["no_second_vector"]
             and loading["instructions_ok"]
+            and loading.get("router_loaded_once_exact", False)
             and loading.get("skills_config_ok", False)
         )
 

@@ -15,23 +15,33 @@ restent dans `sxag/core/agents/` et sont charges par reference `{file:...}`.
 - Chaque agent est declare une seule fois, dans le vecteur unique
   `opencode.json`.
 - `mode: subagent` interdit une selection implicite comme agent principal :
-  l'invocation est explicite.
+  l'invocation est explicite et justifiee selon `sxag/AGENT-ROUTING.md`.
 - Aucun fichier n'est copie dans `.opencode/agents/`. Ce repertoire est absent
   du projet de test ; le rendre present creerait un second mecanisme de
   chargement.
-- Les permissions d'agent refusent `subagent` et limitent l'outil `skill` aux
-  seuls identifiants `security-review`, `tdd-workflow` et `verification-loop`
-  (refus generique `skill *`, puis trois `allow` explicites). Les restrictions
-  globales `edit`, `shell`, `webfetch`, `websearch`, `external_directory` et
-  fichiers `.env` restent en place. Cette declaration est resolue et inspectee
-  sur le backend ; l'invocation d'un agent n'est pas revendiquee comme preuve
-  d'enforcement de toutes ses actions.
+- Les permissions globales appliquent le refus `subagent *` puis autorisent
+  explicitement les quatre seuls IDs `build-error-resolver`, `code-reviewer`,
+  `python-reviewer` et `security-reviewer`. Le droit `subagent` n'est donc pas
+  ouvert par defaut ; un agent non liste comme `general` reste refuse.
+- Chaque agent conserve individuellement son refus
+  `{"action": "subagent", "resource": "*", "effect": "deny"}` et aucune
+  autorisation `subagent` : un specialiste ne peut pas deleguer recursivement.
+- Les permissions d'agent limitent l'outil `skill` aux seuls identifiants
+  `security-review`, `tdd-workflow` et `verification-loop` (refus generique
+  `skill *`, puis trois `allow` explicites). Les restrictions globales `edit`,
+  `shell`, `webfetch`, `websearch`, `external_directory` et fichiers `.env`
+  restent en place.
 - Le texte du system prompt est resolu par OpenCode au chargement. La preuve
   fonctionnelle compare le texte resolu au fichier Core, sans transformation.
 
 ## Etat
 
-`PARTIAL / FUNCTIONAL` pour le chargement des quatre agents : presence,
-mode, description et texte resolu verifies sur le backend Desktop 2.5.1. Aucune
-invocation d'agent n'est executee ; l'enforcement des permissions reste
-`NOT TESTED`.
+`PARTIAL / FUNCTIONAL` pour le chargement et l'invocation explicite des quatre
+agents : presence, mode, description et texte resolu verifies sur le backend
+Desktop 2.5.1 ; les quatre specialistes ont ete invoques explicitement dans des
+sessions isolees par l'outil `subagent`, avec creation de session enfant,
+identifiant d'agent exact, resultat retourne au parent, lecture seule
+verifiee, lecture externe refusee et absence de delegation recursive. Le refus
+d'un agent non autorise (`general`) est verifie. Preuve :
+`sxag/evidence/lot-5/desktop-2.5.1/task-router/`. L'UI Electron et une
+orchestration automatique ne sont pas revendiquees.

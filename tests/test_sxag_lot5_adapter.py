@@ -203,10 +203,14 @@ def test_render_exposes_fifteen_components_once(tmp_path):
     config, _ = adapter.render_artifacts(manifest, adapter_root=root)
     document = json.loads(config)
     instructions = document["instructions"]
-    assert len(instructions) == 9
+    assert len(instructions) == 10
+    assert instructions[0] == "{file:sxag/adapters/opencode/rendered/RELEASE.md}"
+    assert instructions[1] == adapter.ROUTER_CONFIG
+    assert instructions.count(adapter.ROUTER_CONFIG) == 1
     core_refs = [item for item in instructions if "sxag/core/" in item]
     assert len(core_refs) == 8
     assert len(set(core_refs)) == 8
+    assert adapter.ROUTER_CONFIG not in core_refs
     assert all("skills/" not in item for item in instructions)
     assert document["skills"] == ["./sxag/core/skills"]
     assert set(document["agents"]) == {
@@ -223,11 +227,138 @@ def test_render_exposes_fifteen_components_once(tmp_path):
         {"action": "skill", "resource": "verification-loop", "effect": "allow"},
     ]
     assert document["permissions"][5:9] == expected_skill_rules
+    expected_subagent_rules = [
+        {"action": "subagent", "resource": "*", "effect": "deny"},
+        {"action": "subagent", "resource": "build-error-resolver", "effect": "allow"},
+        {"action": "subagent", "resource": "code-reviewer", "effect": "allow"},
+        {"action": "subagent", "resource": "python-reviewer", "effect": "allow"},
+        {"action": "subagent", "resource": "security-reviewer", "effect": "allow"},
+    ]
+    assert document["permissions"][13:18] == expected_subagent_rules
+    assert document["permissions"][0] == {"action": "*", "resource": "*", "effect": "deny"}
+    assert document["permissions"][18:] == [
+        {"action": "external_directory", "resource": "*", "effect": "deny"},
+        {"action": "read", "resource": "*.env", "effect": "deny"},
+        {"action": "read", "resource": "*.env.*", "effect": "deny"},
+    ]
     for agent in document["agents"].values():
         assert agent["permissions"][:4] == expected_skill_rules
         assert agent["permissions"][4:] == [
             {"action": "subagent", "resource": "*", "effect": "deny"}
         ]
+
+
+def test_render_loads_the_router_without_adding_a_core_component(tmp_path):
+    root = _clone_adapter(tmp_path)
+    manifest = adapter.load_manifest(root / "manifest.json")
+    document = json.loads(adapter.render_artifacts(manifest, adapter_root=root)[0])
+    router_config = "{file:sxag/AGENT-ROUTING.md}"
+    assert document["instructions"][1] == router_config
+    assert sum(item == router_config for item in document["instructions"]) == 1
+    assert "sxag/AGENT-ROUTING.md" not in {
+        entry["source"] for entry in manifest["source_refs"]
+    }
+    assert len(manifest["source_refs"]) == 15
+    assert len(manifest["exposed_components"]) == 15
+    assert not any("ROUTING" in identifier for identifier in manifest["exposed_components"])
+    assert (root / "rendered/opencode.json.derived").is_file()
+    assert (root / "rendered/RELEASE.md").is_file()
+    assert (root / ".opencode").exists() is False
+    agents_md = (REPO_ROOT / "AGENTS.md").read_text(encoding="utf-8")
+    assert "sxag/AGENT-ROUTING.md" in agents_md
+    assert "obligatoire" in agents_md
+
+
+def test_subagent_allowlist_is_exact_and_blocks_unknown_and_recursive(tmp_path):
+    from sxag.harness import operational
+
+    root = _clone_adapter(tmp_path)
+    manifest = adapter.load_manifest(root / "manifest.json")
+    document = json.loads(adapter.render_artifacts(manifest, adapter_root=root)[0])
+    global_rules = document["permissions"]
+    expected = [
+        {"action": "subagent", "resource": "*", "effect": "deny"},
+        {"action": "subagent", "resource": "build-error-resolver", "effect": "allow"},
+        {"action": "subagent", "resource": "code-reviewer", "effect": "allow"},
+        {"action": "subagent", "resource": "python-reviewer", "effect": "allow"},
+        {"action": "subagent", "resource": "security-reviewer", "effect": "allow"},
+    ]
+    observed = [rule for rule in global_rules if rule.get("action") == "subagent"]
+    assert observed == expected
+    assert operational.subagent_permissions_ordered(global_rules)
+    assert operational.expected_subagent_permissions() == expected
+    # L'agent non autorise `general` n'est jamais dans l'allowlist.
+    assert all(rule["resource"] != "general" for rule in observed if rule["effect"] == "allow")
+    # Tout allow supplementaire ou ordre inverse est refuse.
+    assert not operational.subagent_permissions_ordered(
+        expected + [{"action": "subagent", "resource": "general", "effect": "allow"}]
+    )
+    assert not operational.subagent_permissions_ordered(
+        list(reversed(expected))
+    )
+    assert not operational.subagent_permissions_ordered(expected[1:] + expected[:1])
+    # Chaque agent conserve subagent deny * sans aucune autorisation subagent.
+    for name, agent in document["agents"].items():
+        rules = agent["permissions"]
+        assert operational.recursive_subagent_denied(rules), name
+        assert [
+            rule for rule in rules if rule.get("action") == "subagent"
+        ] == [{"action": "subagent", "resource": "*", "effect": "deny"}]
+    tampered = list(document["agents"]["code-reviewer"]["permissions"]) + [
+        {"action": "subagent", "resource": "security-reviewer", "effect": "allow"}
+    ]
+    assert not operational.recursive_subagent_denied(tampered)
+
+
+def test_render_keeps_global_restrictions_and_native_skills_closed(tmp_path):
+    from sxag.harness import operational
+
+    root = _clone_adapter(tmp_path)
+    manifest = adapter.load_manifest(root / "manifest.json")
+    document = json.loads(adapter.render_artifacts(manifest, adapter_root=root)[0])
+    rules = document["permissions"]
+    assert rules[0] == {"action": "*", "resource": "*", "effect": "deny"}
+    for action in ("read", "glob", "grep", "question"):
+        assert {"action": action, "resource": "*", "effect": "allow"} in rules
+    for action in ("edit", "shell", "webfetch", "websearch", "external_directory"):
+        assert {"action": action, "resource": "*", "effect": "deny"} in rules
+    assert {"action": "read", "resource": "*.env", "effect": "deny"} in rules
+    assert {"action": "read", "resource": "*.env.*", "effect": "deny"} in rules
+    assert document["skills"] == [adapter.SKILLS_CONFIG]
+    skill_rules = [rule for rule in rules if rule.get("action") == "skill"]
+    assert operational.skill_permissions_ordered(skill_rules)
+    assert all(
+        rule in rules
+        for rule in (
+            {"action": "edit", "resource": "*", "effect": "deny"},
+            {"action": "shell", "resource": "*", "effect": "deny"},
+            {"action": "webfetch", "resource": "*", "effect": "deny"},
+            {"action": "websearch", "resource": "*", "effect": "deny"},
+        )
+    )
+    assert all(
+        "sxag/core/skills" not in item for item in document["instructions"]
+    )
+
+
+def test_rendered_artifacts_match_manifest_and_release_contracts():
+    manifest = adapter.load_manifest()
+    adapter.validate_manifest(manifest)
+    config_text = adapter.RENDERED_CONFIG.read_text(encoding="utf-8")
+    release_text = adapter.RENDERED_RELEASE.read_text(encoding="utf-8")
+    assert manifest["adapter_release_id"] in config_text
+    assert manifest["core_release_id"] in config_text
+    assert manifest["adapter_release_id"] in release_text
+    assert manifest["activation_authorization_ref"] is None
+    assert manifest["lifecycle"] == "PENDING"
+    assert "FULL" not in {
+        capability["status"] for capability in manifest["capabilities"].values()
+    }
+    document = json.loads(config_text)
+    assert document["_sxag"]["adapter_release_id"] == manifest["adapter_release_id"]
+    assert document["_sxag"]["activation_authorization_ref"] is None
+    assert adapter.render_is_current(manifest)
+    assert adapter.ROUTER_CONFIG in document["instructions"]
 
 
 def test_render_refuses_unexpected_core_skill_set(tmp_path, monkeypatch):

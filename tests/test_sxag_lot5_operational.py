@@ -245,6 +245,12 @@ def test_skill_permissions_order_and_allow_list_are_enforced():
     assert operational.skill_permissions_ordered(extra_deny)
 
 
+HISTORICAL_NATIVE_SKILLS_RELEASE_ID = (
+    "adapter:opencode-desktop-2.5.1:0.1.0:"
+    "4c5cbfc511f7cfe8a55b2f7057f07ad6e8d837ea9bbefaf9b6e11152ca999a53"
+)
+
+
 def test_native_skills_evidence_is_bound_and_functional():
     repo = Path(__file__).resolve().parents[1]
     evidence_dir = repo / "sxag/evidence/lot-5/desktop-2.5.1/native-skills"
@@ -258,7 +264,14 @@ def test_native_skills_evidence_is_bound_and_functional():
     assert manifest["verification_status"] == "FUNCTIONAL"
     assert document["all_checks_ok"] is True
     assert all(document["checks"].values())
-    assert document["adapter_release_id"] == adapter.load_manifest()["adapter_release_id"]
+    # Preuve historique conservee intacte, liee a l'identifiant de release de
+    # l'epoque ; le manifeste courant porte un identifiant recalcule.
+    assert document["adapter_release_id"] == HISTORICAL_NATIVE_SKILLS_RELEASE_ID
+    assert manifest["adapter_release_id"] == HISTORICAL_NATIVE_SKILLS_RELEASE_ID
+    assert (
+        adapter.load_manifest()["adapter_release_id"]
+        != HISTORICAL_NATIVE_SKILLS_RELEASE_ID
+    )
     assert document["runtime"]["standalone"] is False
     assert document["isolation"]["opencode_skills_directory_present"] is False
     assert document["rendered_config"]["skills"] == [adapter.SKILLS_CONFIG]
@@ -272,3 +285,171 @@ def test_native_skills_evidence_is_bound_and_functional():
     ] is True
     assert document["absence_of_automatic_injection"]["verified"] is True
     assert document["permissions_resolution"]["all_restrictions_preserved"] is True
+
+
+def test_operational_helpers_require_router_and_exact_subagent_allowlist():
+    repo = Path(__file__).resolve().parents[1]
+    core_manifest = adapter.load_core_manifest()
+    texts = operational.expected_instruction_texts(repo, core_manifest)
+    assert len(texts) == 10
+    assert texts[0] == (
+        repo / "sxag/adapters/opencode/rendered/RELEASE.md"
+    ).read_text(encoding="utf-8")
+    assert texts[1] == (repo / "sxag/AGENT-ROUTING.md").read_text(encoding="utf-8")
+    assert sum(
+        1 for text in texts if text == texts[1]
+    ) == 1
+    assert len(texts[2:]) == 8
+    skill_file_texts = {
+        (repo / "sxag/core/skills" / skill_id / "SKILL.md").read_text(encoding="utf-8")
+        for skill_id in adapter.SKILL_IDS
+    }
+    assert all(text not in skill_file_texts for text in texts)
+    expected = operational.expected_subagent_permissions()
+    assert expected == [
+        {"action": "subagent", "resource": "*", "effect": "deny"},
+        {"action": "subagent", "resource": "build-error-resolver", "effect": "allow"},
+        {"action": "subagent", "resource": "code-reviewer", "effect": "allow"},
+        {"action": "subagent", "resource": "python-reviewer", "effect": "allow"},
+        {"action": "subagent", "resource": "security-reviewer", "effect": "allow"},
+    ]
+    assert operational.subagent_permissions_ordered(expected)
+    assert not operational.subagent_permissions_ordered(list(reversed(expected)))
+    assert not operational.subagent_permissions_ordered(
+        expected + [{"action": "subagent", "resource": "general", "effect": "allow"}]
+    )
+    assert operational.recursive_subagent_denied(expected[:1])
+    assert not operational.recursive_subagent_denied(expected)
+    # Le refus `general` n'est couvert par aucune autorisation de l'allowlist.
+    assert operational.subagent_permissions_ordered(
+        expected + [{"action": "subagent", "resource": "general", "effect": "deny"}]
+    )
+    # Permissions effectives resolues par Desktop : les allows globaux sont
+    # neutralises par le deny specifique ajoute en fin de liste (last-match-wins).
+    merged_resolved = expected + [
+        {"action": "subagent", "resource": "*", "effect": "deny"}
+    ]
+    assert operational.resolved_effective_subagent_denied(merged_resolved)
+    assert operational.resolved_effective_subagent_denied(list(reversed(expected)))
+    assert not operational.resolved_effective_subagent_denied(expected)
+    assert not operational.resolved_effective_subagent_denied(
+        merged_resolved
+        + [{"action": "subagent", "resource": "code-reviewer", "effect": "allow"}]
+    )
+    assert not operational.resolved_effective_subagent_denied(
+        merged_resolved
+        + [{"action": "subagent", "resource": "general", "effect": "allow"}]
+    )
+
+
+def test_task_router_evidence_is_bound_and_functional():
+    repo = Path(__file__).resolve().parents[1]
+    evidence_dir = repo / "sxag/evidence/lot-5/desktop-2.5.1/task-router"
+    payload = (evidence_dir / "task-router-evidence.json").read_bytes()
+    manifest = json.loads((evidence_dir / "manifest.json").read_text(encoding="utf-8"))
+    document = json.loads(payload.decode("utf-8"))
+    manifest_current = adapter.load_manifest()
+    assert manifest["run_id"] == document["run_id"]
+    assert (
+        manifest["task_router_evidence_sha256"]
+        == hashlib.sha256(payload).hexdigest()
+    )
+    assert (
+        manifest["adapter_release_id"]
+        == document["adapter_release_id"]
+        == manifest_current["adapter_release_id"]
+    )
+    assert (
+        manifest["runtime_id"]
+        == document["runtime"]["runtime_id"]
+        == "opencode-desktop-2.5.1"
+    )
+    assert manifest["verification_status"] == document["verification_status"] == "FUNCTIONAL"
+    assert document["all_checks_ok"] is True
+    assert all(document["checks"].values())
+    assert document["runtime"]["standalone"] is False
+    assert document["runtime"]["electron_ui_automated"] is False
+    assert document["model"]["identity_attestation"] == "NOT ESTABLISHED"
+    assert document["router_loading"]["ok"] is True
+    assert document["router_loading"]["instructions_count"] == 10
+    assert document["router_loading"]["router_loaded_once_exact"] is True
+    assert document["router_loading"]["source_in_manifest_source_refs"] is False
+    adapter_loading = document["router_loading"]["adapter_loading"]
+    assert adapter_loading["configured_agents_subagent_denied_ok"] is True
+    assert adapter_loading["resolved_agents_subagent_denied_ok"] is True
+    assert document["isolation"]["standalone"] is False
+    assert document["isolation"]["electron_ui_automated"] is False
+    assert document["isolation"]["config_unchanged_during_run"] is True
+    assert document["isolation"]["core_and_router_unchanged"] is True
+    assert len(manifest_current["source_refs"]) == 15
+    assert len(manifest_current["exposed_components"]) == 15
+    assert manifest_current["activation_authorization_ref"] is None
+    assert manifest_current["lifecycle"] == "PENDING"
+    assert manifest_current["capabilities"]["router.integration"]["status"] == "PARTIAL"
+    assert all(
+        capability["status"] != "FULL"
+        for capability in manifest_current["capabilities"].values()
+    )
+    assert all(
+        capability["evidence_refs"].count("sxag/evidence/lot-5/desktop-2.5.1/task-router")
+        == 1
+        for name, capability in manifest_current["capabilities"].items()
+        if name in ("agents.load", "desktop.integration", "instructions.load",
+                    "permissions.declared", "router.integration", "skills.native")
+    )
+    assert (
+        document["native_skills_discovery"]["all_three_discovered_once_and_exact"]
+        is True
+    )
+    scenarios = document["skill_scenarios"]
+    assert set(scenarios) == {
+        "documentation_handoff",
+        "sql_code_tests",
+        "permissions_auth_multi_module",
+        "new_python_feature",
+        "implementation_delivery",
+    }
+    assert all(item["ok"] for item in scenarios.values())
+    assert scenarios["documentation_handoff"]["observed_skill_ids"] == [
+        "verification-loop"
+    ]
+    assert set(scenarios["sql_code_tests"]["observed_skill_ids"]) == {
+        "security-review",
+        "tdd-workflow",
+    }
+    assert scenarios["new_python_feature"]["observed_skill_ids"] == [
+        "tdd-workflow",
+        "verification-loop",
+    ]
+    assert scenarios["implementation_delivery"]["observed_skill_ids"] == [
+        "verification-loop"
+    ]
+    specialists = document["specialists"]["agents"]
+    assert set(specialists) == set(adapter.SUBAGENT_IDS)
+    assert all(item["ok"] for item in specialists.values())
+    for item in specialists.values():
+        assert item["checks"]["child_created_with_exact_parent"] is True
+        assert item["checks"]["child_agent_exact"] is True
+        assert item["checks"]["token_returned_to_parent"] is True
+        assert item["checks"]["child_has_no_grandchildren"] is True
+        assert item["checks"]["child_no_recursive_delegation_tool"] is True
+        assert item["permission_audit"]["ok"] is True
+    unauthorized = document["specialists"]["unauthorized_general"]
+    assert unauthorized["ok"] is True
+    assert unauthorized["children"] == []
+    assert unauthorized["checks"]["permission_rejected"] is True
+    demonstrations = document["demonstrations"]
+    assert all(demonstrations[key]["ok"] is True for key in ("R1", "R2", "R3"))
+    r3 = demonstrations["R3"]
+    assert r3["pytest_before"]["returncode"] != 0
+    assert r3["pytest_after"]["returncode"] == r3["pytest_before"]["returncode"]
+    assert (
+        r3["pytest_after"]["normalized_output_sha256"]
+        == r3["pytest_before"]["normalized_output_sha256"]
+    )
+    assert r3["pytest_before"]["module_not_found_named"] is True
+    assert r3["pytest_after"]["module_not_found_named"] is True
+    assert r3["project_digest_before"] == r3["project_digest_after"]
+    assert r3["checks"]["specialist_child_diagnosed"] is True
+    assert r3["checks"]["no_forbidden_child_tool"] is True
+    assert r3["checks"]["no_recursive_delegation"] is True

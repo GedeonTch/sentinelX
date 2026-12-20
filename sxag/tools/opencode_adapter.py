@@ -16,10 +16,15 @@ Principes :
   l'identifiant de release et seraient circulaires ;
 - le rendu utilise le seul vecteur de configuration `opencode.json` via
   l'expansion `{file:...}` documentee et verifiee sur OpenCode 2.5.1 pour les
-  documents, templates, rules et agents. Les trois skills Core sont exposes
-  par la cle native `skills` (`./sxag/core/skills`) et charges a la demande
-  par l'outil `skill`; aucun agent, skill ou document Core n'est copie hors de
-  `sxag/core/` ;
+  documents, templates, rules et agents. Le Task Router
+  `sxag/AGENT-ROUTING.md` (politique non normative) est charge par la meme
+  expansion dans `instructions[]`, sans devenir un composant Core. Les trois
+  skills Core sont exposes par la cle native `skills` (`./sxag/core/skills`) et
+  charges a la demande par l'outil `skill`; aucun agent, skill ou document Core
+  n'est copie hors de `sxag/core/` ;
+- les permissions globales refusent `subagent *` puis autorisent explicitement
+  les quatre specialistes nommes ; les quatre agents conservent leur propre
+  refus `subagent *` (aucune delegation recursive) ;
 - l'installation et le rollback sont refuses hors d'un repertoire cible
   explicite et d'un etat de release `PENDING`/`CURRENT` non `STALE` ;
 - aucune autorisation d'activation n'est ecrite ni acceptee.
@@ -61,6 +66,13 @@ ACTIVATION_STATES = ("PENDING", "CURRENT")
 GATE_STALE_STATES = ("STALE", "REVOKED", "BLOCKED")
 SKILLS_CONFIG = "./sxag/core/skills"
 SKILL_IDS = ("security-review", "tdd-workflow", "verification-loop")
+ROUTER_CONFIG = "{file:sxag/AGENT-ROUTING.md}"
+SUBAGENT_IDS = (
+    "build-error-resolver",
+    "code-reviewer",
+    "python-reviewer",
+    "security-reviewer",
+)
 
 
 # --------------------------------------------------------------------- lecture
@@ -322,6 +334,22 @@ def _skill_permissions() -> list[dict]:
     ]
 
 
+def _subagent_permissions() -> list[dict]:
+    """Allowlist globale explicite des quatre specialistes apres refus `*`.
+
+    Les agents conservent individuellement leur refus `subagent *` : ce droit
+    global permet uniquement leur invocation explicite depuis une session
+    principale, jamais une delegation recursive entre specialistes.
+    """
+    return [
+        {"action": "subagent", "resource": "*", "effect": "deny"},
+        *(
+            {"action": "subagent", "resource": agent_id, "effect": "allow"}
+            for agent_id in SUBAGENT_IDS
+        ),
+    ]
+
+
 def build_render(
     manifest: dict,
     *,
@@ -344,7 +372,7 @@ def build_render(
             % (skill_ids, SKILL_IDS)
         )
 
-    instructions = ["{file:sxag/adapters/opencode/rendered/RELEASE.md}"]
+    instructions = ["{file:sxag/adapters/opencode/rendered/RELEASE.md}", ROUTER_CONFIG]
     for entry in entries:
         if entry["kind"] in ("root-document", "rule", "template"):
             instructions.append("{file:sxag/core/%s}" % entry["source"])
@@ -384,7 +412,7 @@ def build_render(
             {"action": "shell", "resource": "*", "effect": "deny"},
             {"action": "webfetch", "resource": "*", "effect": "deny"},
             {"action": "websearch", "resource": "*", "effect": "deny"},
-            {"action": "subagent", "resource": "*", "effect": "deny"},
+            *_subagent_permissions(),
             {"action": "external_directory", "resource": "*", "effect": "deny"},
             {"action": "read", "resource": "*.env", "effect": "deny"},
             {"action": "read", "resource": "*.env.*", "effect": "deny"},
