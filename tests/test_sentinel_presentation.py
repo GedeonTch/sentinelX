@@ -52,7 +52,7 @@ def test_tables_do_not_replay_masked_details_or_count_refreshes(store, tty, widt
     text = output.getvalue()
     assert 'MASKED_CANARY' not in text
     assert '[red]' in text  # untrusted markup displayed literally
-    assert 'Affichées' in text or width == 35
+    assert 'affichées sur 60 min' in text or width == 35  # header wraps at narrow widths
     if not tty:
         assert '\x1b' not in text
         assert text.count('visible-0') == 1

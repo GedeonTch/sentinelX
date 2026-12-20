@@ -25,7 +25,7 @@ main{max-width:1140px;margin:auto;padding:36px 24px 72px}header{display:flex;ali
 <h2>Événements et notifications : deux mesures distinctes</h2>
 <p>Sur tout l’historique chargé : {{ counts.confirmed }} émissions confirmées, {{ counts.masked }} notifications explicitement masquées par quota, {{ counts.uncertain }} émissions incertaines, {{ counts.preparing }} émissions en préparation et {{ counts.unknown }} notifications inconnues.</p>
 <p class="muted">Seule une métadonnée explicite permet de qualifier une observation comme masquée pendant le silence. Les événements anciens ne sont jamais reclassés rétrospectivement. Une émission confirmée signifie une écriture terminal réussie, pas une preuve de lecture humaine. Les événements répétés restent distincts.</p>
-<details><summary>Voir plus — quotas par hôte à la génération (60 dernières minutes)</summary><div class="scroll"><table><thead><tr><th>Hôte</th><th>Affichées</th><th>Masquées</th><th>Réserves prudentes</th><th>État</th></tr></thead><tbody>
+<details><summary>Voir plus — quotas par hôte à la génération (60 dernières minutes)</summary><div class="scroll"><table><thead><tr><th>Hôte</th><th>Notifications affichées sur 60 min</th><th>Masquées sur 60 min</th><th>Réserves prudentes</th><th>État</th></tr></thead><tbody>
 {% for host in hosts %}<tr><td>{{ host.host }}</td><td>{{ host.displayed }}</td><td>{{ host.masked }}</td><td>{{ host.reserved }} ({{ host.unknown }} inconnues)</td><td>{{ host.state }}</td></tr>{% else %}<tr><td colspan="5">Aucune donnée par hôte disponible.</td></tr>{% endfor %}
 </tbody></table></div></details>
 <h2>Historique réseau</h2>

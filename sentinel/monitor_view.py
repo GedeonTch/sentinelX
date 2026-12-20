@@ -184,7 +184,7 @@ class MonitorView:
             return table
         table = Table(title='État des hôtes — fenêtre glissante de 60 min', expand=True)
         table.add_column('N°', justify='right', no_wrap=True)
-        for column in ('Hôte', 'Affichées (60 min)', 'Masquées (60 min)', 'État'):
+        for column in ('Hôte', 'Notifications affichées sur 60 min', 'Masquées sur 60 min', 'État'):
             table.add_column(column, overflow='fold')
         for number, (host, row) in enumerate(items, start=1):
             state = row['state']
