@@ -266,6 +266,21 @@ class TestUdpScan:
             with pytest.raises(UdpScanFailed):
                 udp_scan("192.168.1.1", "session-test", auto_confirm=True)
 
+    def test_extraports_without_state_raises(self):
+        xml = _udp_xml("""<extraports count="1"/>""", 1)
+        with patch("detect.udp_scan._run_nmap_udp", return_value=xml):
+            with pytest.raises(UdpScanFailed):
+                udp_scan("192.168.1.1", "session-test", auto_confirm=True)
+
+    def test_explicit_port_without_state_raises(self):
+        # Regression (review round 2): a port entry without a <state> must not
+        # be counted, otherwise an incomplete table could still pass as a
+        # successful empty scan.
+        xml = _udp_xml("""<port protocol="udp" portid="53"/>""", 1)
+        with patch("detect.udp_scan._run_nmap_udp", return_value=xml):
+            with pytest.raises(UdpScanFailed):
+                udp_scan("192.168.1.1", "session-test", auto_confirm=True)
+
     def test_host_down_raises(self):
         xml = _udp_xml("", 1, host_state="down")
         with patch("detect.udp_scan._run_nmap_udp", return_value=xml):

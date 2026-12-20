@@ -256,8 +256,11 @@ def _recorded_udp_port_states(ports: ET.Element, target: str) -> Optional[int]:
 
     nmap writes a port either as an explicit <port> (open, closed or
     open|filtered) or inside an <extraports state="..." count="N"> group that
-    summarises N ports of one state. Returns None when a group's count is not a
-    valid count, because the table then cannot be counted.
+    summarises N ports of one state. A port state is only counted when the
+    port actually carries a state: an explicit <port> without a <state>
+    element, an <extraports> group without a state, and a group without a
+    valid count all mean the table cannot be accounted for, so None is
+    returned and the scan fails.
     """
     total = 0
     seen_udp_ports = set()
@@ -269,9 +272,17 @@ def _recorded_udp_port_states(ports: ET.Element, target: str) -> Optional[int]:
             raise UdpScanFailed(
                 f"nmap XML for {target} records UDP port {port_id} more than once"
             )
+        if port_elem.find("state") is None:
+            raise UdpScanFailed(
+                f"nmap XML for {target} records UDP port {port_id} without a state"
+            )
         seen_udp_ports.add(port_id)
         total += 1
     for group in ports.findall("extraports"):
+        if not group.get("state"):
+            raise UdpScanFailed(
+                f"nmap XML for {target} has an <extraports> group without a state"
+            )
         count = _parse_udp_port_count(group.get("count"), minimum=0)
         if count is None:
             return None
@@ -289,8 +300,9 @@ def _check_udp_xml(xml_output: str, target: str) -> None:
       - a port table for that host,
       - a planned UDP port count (scaninfo numservices): an integer from 1 to
         MAX_UDP_PORT_COUNT on which every UDP scaninfo agrees,
-      - exactly that many UDP port states recorded: explicit <port> entries plus
-        the counts of <extraports> groups (each from 0 to MAX_UDP_PORT_COUNT).
+      - exactly that many UDP port states recorded: every explicit <port>
+        entry must carry a <state> element, and every <extraports> group must
+        carry a state and a valid count (0 to MAX_UDP_PORT_COUNT).
 
     Zero open ports is still a success when all of the above hold. In
     particular, a well-formed but semantically empty document such as
