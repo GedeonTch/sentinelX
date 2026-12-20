@@ -114,3 +114,30 @@ publiés ici, en texte, sans créer de mécanisme parallèle ni modifier `sxag/`
 - Preuves locales après correctifs : `test_scan_outcomes + test_pipeline_integration`
   39 passed ; `test_scan_sudo + test_udp_scan + test_device_fingerprint +
   test_tcp_scan` 241 passed ; `test_cli_coherence` 59 passed (807 s).
+
+---
+
+## RISK — 2026-12-20 (itération 2 : second avis Copilot)
+
+- Deuxième revue Copilot de `b5cf3d0` : verdict FAIL **partiel**.
+  - Constat 1 (HIGH, UDP) : **partiellement corrigé** — `_recorded_udp_port_states`
+    comptait des `<port protocol="udp">` sans élément `<state>` et des
+    `<extraports>` sans attribut `state` ; une table d'apparence complète mais
+    sans état pouvait passer le gate.
+  - Constat 2 (MEDIUM, OS) : **corrigé au niveau du statut** — distinction
+    `discover_status OK` + étape `partial` + session `partial` jugée cohérente.
+  - Constat 3 (LOW, ANSI) : la revue a été interrompue par une erreur API avant
+    de le statuer ; le fix est déjà prouvé localement (32 passed avec
+    `FORCE_COLOR=1`).
+- Correctif `6a246f33c04bd510c6bf35941b95fa844f10b612` : tout `<port>` UDP doit
+  porter un `<state>` ; tout `<extraports>` doit porter un `state` et un count
+  valide ; sinon `UdpScanFailed` explicite. Tests ajoutés
+  (`test_explicit_port_without_state_raises`, `test_extraports_without_state_raises`).
+- Preuves locales : `test_udp_scan + test_scan_sudo + test_scan_outcomes`
+  **102 passed** ; `test_pipeline_integration + test_device_fingerprint +
+  test_tcp_scan` **180 passed** ; `test_cli + test_scan_outcomes +
+  test_pipeline_integration + test_scan_confirmations` **161 passed** (772 s) ;
+  `test_sentinel_*` **167 passed** (658 s).
+- Push autorisé par le propriétaire (« itérez avec Copilot jusqu'à achèvement ») ;
+  aucune intégration/merge.
+- Troisième passe Copilot lancée sur `6a246f3` (lecture seule).

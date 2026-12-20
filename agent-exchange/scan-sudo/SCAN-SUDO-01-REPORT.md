@@ -223,6 +223,8 @@ Après les correctifs post-revue (`632402b`), mêmes suites du 2026-12-20 :
 | `pytest tests/test_cli_coherence.py -q` | **59 passed**, exit 0 (807 s) |
 | `pytest tests/test_scan_confirmations.py -q` | **14 passed**, exit 0 (51 s) |
 | `pytest tests/test_storage_paths.py tests/test_database_paths.py tests/test_user_paths.py tests/test_creds_security.py tests/test_creds_cli.py -q` | **97 passed**, exit 0 |
+| `pytest tests/test_cli.py tests/test_scan_outcomes.py tests/test_pipeline_integration.py tests/test_scan_confirmations.py -q` (HEAD `b5cf3d0`, post-correctifs) | **161 passed**, exit 0 (772 s) |
+| `pytest tests/test_sentinel_monitor.py tests/test_sentinel_baseline.py tests/test_sentinel_baseline_reliability.py tests/test_sentinel_stop_during_scan.py -q` (HEAD `b5cf3d0`, post-correctifs) | **167 passed**, exit 0 (658 s) |
 | `pytest tests/test_scan_sudo.py -q` (sans couleur) | **32 passed** |
 | `FORCE_COLOR=1 pytest tests/test_scan_sudo.py -q` | **32 passed** (fix ANSI) |
 
