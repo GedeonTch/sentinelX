@@ -61,8 +61,8 @@ Fichier `tests/test_cli.py` :
 
 ### D3 — Échappement de `cve_refs` (corrigé)
 
-- `cli.py` `_render_security_block` (2818 env.) et `_render_findings_table` :
-  `escape(", ".join(f.cve_refs))`. Test
+- `cli.py` `_render_findings_table` (2675), rendu compact (2779) et
+  `_render_security_block` (2827) : `escape(", ".join(f.cve_refs))`. Test
   `test_security_block_escapes_cve_markup` (1296) et
   `test_flat_table_escapes_cve_markup` (1304) vérifient que `[red]X[/red]`
   s'affiche littéralement à 80, 120 et 160 colonnes.
