@@ -6,7 +6,9 @@
 - **Commit de départ :** `4be01dcc62e0953cfd50d4b1299f3a26b87f086a`
   (`origin/cli-ux-01/operational-messages` au même SHA, vérifié avant création)
 - **Branche de correction :** `cli-ux-01/device-fingerprint-final-polish`
-- **Commit final :** `06795ad1e8d937c54c6f35f19019037c9e3de5ab`
+- **Commit de code :** `06795ad1e8d937c54c6f35f19019037c9e3de5ab`
+- **Tête de branche :** commit de code `06795ad` + commit(s) de documentation du
+  présent rapport (voir `git log cli-ux-01/device-fingerprint-final-polish`)
 - **Verdict :** `PASS WITH RESERVATIONS`
 
 ---
@@ -206,8 +208,9 @@ Preservation: committed-and-pushed
 
 ```text
 branche locale  : cli-ux-01/device-fingerprint-final-polish
-commit          : 06795ad1e8d937c54c6f35f19019037c9e3de5ab
+commit de code  : 06795ad1e8d937c54c6f35f19019037c9e3de5ab
 parent          : 4be01dcc62e0953cfd50d4b1299f3a26b87f086a
+rapport         : commit(s) de documentation au-dessus du commit de code
 branche distante: origin/cli-ux-01/device-fingerprint-final-polish
 ```
 
