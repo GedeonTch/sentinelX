@@ -43,6 +43,7 @@ from core.dependencies import (
 )
 from core.finding import Finding, Severity, format_finding_id
 from core.logger import display
+from core.nmap_privileges import PRIVILEGED_NMAP_NOTICE, privilege_notice_required
 from core.user_paths import (
     CredentialHomeError,
     CredentialPrivilegeError,
@@ -901,6 +902,11 @@ def scan(
         display(f"[red]{exc}[/red]")
         raise typer.Exit(code=1) from None
 
+    # Linux, non-root: explain that only the Nmap processes that need raw
+    # packets will go through sudo. SentinelX itself stays under the user.
+    if privilege_notice_required():
+        display(f"[yellow]{escape(PRIVILEGED_NMAP_NOTICE)}[/yellow]")
+
     display(Panel(
         f"[bold]Target:[/bold]  {target}\n"
         f"[bold]Profile:[/bold] {profile}\n"
@@ -1043,7 +1049,20 @@ def _run_pipeline(
                     {f.target_ip for f in host_findings if f.target_ip},
                     key=_host_sort_key,
                 )
-                result.add("discover", "ok", f"{len(active_ips)} host(s) found")
+                os_detection_failures = int(
+                    getattr(host_findings, "os_detection_failures", 0) or 0
+                )
+                if os_detection_failures:
+                    # The machine list is complete (discover_status stays OK),
+                    # but missing OS fingerprints make the step partial: the
+                    # scan must not be presented as fully successful.
+                    result.add(
+                        "discover", "partial",
+                        f"{len(active_ips)} host(s) found; OS detection "
+                        f"unavailable for {os_detection_failures} host(s)",
+                    )
+                else:
+                    result.add("discover", "ok", f"{len(active_ips)} host(s) found")
             else:
                 discover_status = "EMPTY"
                 result.add("discover", "empty", "EMPTY: discovery succeeded with 0 hosts")

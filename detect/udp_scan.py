@@ -19,6 +19,13 @@ nmap command used:
 
     -sU : UDP scan (requires root on Linux)
 
+    On Linux, when SentinelX is not root, only this Nmap process is launched
+    through sudo (core/nmap_privileges.py). SentinelX itself stays unprivileged.
+
+    A result is accepted only when the XML proves a finished run and a complete
+    port table for an up host. A well-formed but incomplete document is a
+    failure, never an empty successful scan.
+
 Confidence rules:
     CONFIRMED — port responded (rare for UDP)
     PROBABLE  — service version detected from response
@@ -33,6 +40,7 @@ Rules enforced here:
 - NEVER report closed or open|filtered ports
 """
 
+import re
 import subprocess
 import xml.etree.ElementTree as ET
 from typing import List, Optional
@@ -48,6 +56,7 @@ from core.finding import (
     Exposure,
 )
 from core.logger import display
+from core.nmap_privileges import SudoUnavailable, build_nmap_command
 from rich.progress import Progress, SpinnerColumn, TextColumn
 
 
@@ -86,7 +95,8 @@ def udp_scan(
 ) -> List[Finding]:
     """Scan UDP ports on a target and return one Finding per confirmed open port.
 
-    Requires root/sudo on Linux for raw socket access.
+    On Linux, when SentinelX is not root, only the Nmap UDP process is launched
+    through sudo; SentinelX and its data stay under the invoking user.
     Asks for (y/n) confirmation before sending any traffic,
     unless auto_confirm=True (used by netlab scan --yes pipeline).
 
@@ -102,7 +112,7 @@ def udp_scan(
                        when the scan succeeds and no open ports are found.
 
     Raises:
-        UdpScanFailed: If Nmap fails or returns invalid XML.
+        UdpScanFailed: If Nmap fails or returns invalid/incomplete XML.
         UdpScanCancelled: If the user cancels this host scan.
     """
     if profile not in PROFILE_FLAGS:
@@ -133,11 +143,7 @@ def udp_scan(
         display(f"[yellow]No response from nmap UDP scan on {target}.[/yellow]")
         raise UdpScanFailed(f"Nmap UDP scan returned no result for {target}")
 
-    try:
-        ET.fromstring(xml_output)
-    except ET.ParseError as exc:
-        display("[red]Failed to parse nmap UDP XML output.[/red]")
-        raise UdpScanFailed(f"Invalid nmap UDP XML output for {target}") from exc
+    _check_udp_xml(xml_output, target)
 
     findings = _parse_udp_xml(xml_output, target, session_id)
 
@@ -165,7 +171,13 @@ def _run_nmap_udp(target: str, profile: str, ports: str) -> Optional[str]:
         str: Raw XML from nmap, or None on error.
     """
     flags = PROFILE_FLAGS.get(profile, PROFILE_FLAGS["normal"])
-    cmd = ["nmap"] + flags + ["-oX", "-", "-p", ports, target]
+    base_cmd = ["nmap"] + flags + ["-oX", "-", "-p", ports, target]
+    try:
+        # UDP scanning always needs raw-packet privileges on Linux.
+        cmd = build_nmap_command(base_cmd, privileged=True)
+    except SudoUnavailable as exc:
+        display(f"[red]{exc}[/red]")
+        return None
     try:
         result = subprocess.run(
             cmd,
@@ -188,6 +200,160 @@ def _run_nmap_udp(target: str, profile: str, ports: str) -> Optional[str]:
     except Exception as exc:
         display(f"[red]nmap error: {exc}[/red]")
         return None
+
+
+# ---------------------------------------------------------------------------
+# XML completeness gate
+# ---------------------------------------------------------------------------
+
+# A UDP scan covers at most the 65535 port numbers, so no port count nmap writes
+# can exceed it. nmap writes counts as canonical decimal integers.
+MAX_UDP_PORT_COUNT = 65535
+_UDP_COUNT_RE = re.compile(r"0|[1-9][0-9]*")
+
+
+def _parse_udp_port_count(value: Optional[str], minimum: int) -> Optional[int]:
+    """Return an nmap port count as an int, or None when it is not valid."""
+    if value is None or _UDP_COUNT_RE.fullmatch(value) is None:
+        return None
+    count = int(value)
+    if count < minimum or count > MAX_UDP_PORT_COUNT:
+        return None
+    return count
+
+
+def _planned_udp_port_count(root: ET.Element, target: str) -> int:
+    """Return how many UDP ports nmap planned for this scan.
+
+    nmap prints one <scaninfo protocol="udp"> for a UDP scan. Its numservices
+    value is the number of port numbers that must be accounted for. Every UDP
+    scaninfo must agree, otherwise the table cannot be validated.
+    """
+    planned = None
+    for scaninfo in root.findall("scaninfo"):
+        if scaninfo.get("protocol") != "udp":
+            continue
+        count = _parse_udp_port_count(scaninfo.get("numservices"), minimum=1)
+        if count is None:
+            raise UdpScanFailed(
+                f"nmap XML for {target} has an invalid UDP planned port count: "
+                f"{scaninfo.get('numservices')!r}"
+            )
+        if planned is not None and count != planned:
+            raise UdpScanFailed(
+                f"nmap XML for {target} has conflicting UDP planned port counts"
+            )
+        planned = count
+    if planned is None:
+        raise UdpScanFailed(
+            f"nmap XML for {target} has no UDP scaninfo: planned ports unknown"
+        )
+    return planned
+
+
+def _recorded_udp_port_states(ports: ET.Element, target: str) -> Optional[int]:
+    """Count the port states nmap recorded in one host's <ports> table.
+
+    nmap writes a port either as an explicit <port> (open, closed or
+    open|filtered) or inside an <extraports state="..." count="N"> group that
+    summarises N ports of one state. A port state is only counted when the
+    port actually carries a state: an explicit <port> without a <state>
+    element, an <extraports> group without a state, and a group without a
+    valid count all mean the table cannot be accounted for, so None is
+    returned and the scan fails.
+    """
+    total = 0
+    seen_udp_ports = set()
+    for port_elem in ports.findall("port"):
+        if port_elem.get("protocol") != "udp":
+            continue
+        port_id = port_elem.get("portid")
+        if port_id in seen_udp_ports:
+            raise UdpScanFailed(
+                f"nmap XML for {target} records UDP port {port_id} more than once"
+            )
+        if port_elem.find("state") is None:
+            raise UdpScanFailed(
+                f"nmap XML for {target} records UDP port {port_id} without a state"
+            )
+        seen_udp_ports.add(port_id)
+        total += 1
+    for group in ports.findall("extraports"):
+        if not group.get("state"):
+            raise UdpScanFailed(
+                f"nmap XML for {target} has an <extraports> group without a state"
+            )
+        count = _parse_udp_port_count(group.get("count"), minimum=0)
+        if count is None:
+            return None
+        total += count
+    return total
+
+
+def _check_udp_xml(xml_output: str, target: str) -> None:
+    """Refuse nmap XML that does not prove a completed UDP scan of an up host.
+
+    A UDP scan is a success only when the XML shows, for the target:
+      - a well-formed nmaprun document,
+      - a finished run (runstats/finished, with exit="success" when present),
+      - a host whose status is "up" and that nmap did not flag as timedout,
+      - a port table for that host,
+      - a planned UDP port count (scaninfo numservices): an integer from 1 to
+        MAX_UDP_PORT_COUNT on which every UDP scaninfo agrees,
+      - exactly that many UDP port states recorded: every explicit <port>
+        entry must carry a <state> element, and every <extraports> group must
+        carry a state and a valid count (0 to MAX_UDP_PORT_COUNT).
+
+    Zero open ports is still a success when all of the above hold. In
+    particular, a well-formed but semantically empty document such as
+    <nmaprun/> is a failure, never an empty successful scan.
+    """
+    try:
+        root = ET.fromstring(xml_output)
+    except ET.ParseError as exc:
+        display("[red]Failed to parse nmap UDP XML output.[/red]")
+        raise UdpScanFailed(f"Invalid nmap UDP XML output for {target}") from exc
+
+    if root.tag != "nmaprun":
+        raise UdpScanFailed(f"Unexpected nmap XML root for {target}: {root.tag}")
+
+    finished = root.find("runstats/finished")
+    if finished is None or finished.get("exit", "success") != "success":
+        raise UdpScanFailed(f"nmap UDP run for {target} is not proven finished")
+
+    up_hosts = [
+        host for host in root.findall("host")
+        if host.find("status") is not None
+        and host.find("status").get("state") == "up"
+    ]
+    if not up_hosts:
+        display(f"[yellow]Host {target} is DOWN or was not reported by nmap.[/yellow]")
+        raise UdpScanFailed(f"Host {target} is DOWN or not reported by nmap")
+
+    if up_hosts[0].get("timedout") == "true":
+        raise UdpScanFailed(f"nmap stopped the UDP scan of {target} on its host timeout")
+
+    ports = up_hosts[0].find("ports")
+    if ports is None:
+        raise UdpScanFailed(f"nmap XML for {target} has no UDP port table")
+
+    planned = _planned_udp_port_count(root, target)
+    recorded = _recorded_udp_port_states(ports, target)
+    if recorded is None:
+        raise UdpScanFailed(
+            f"nmap XML for {target} has an invalid <extraports> count "
+            f"(expected 0 to {MAX_UDP_PORT_COUNT})"
+        )
+    if recorded < planned:
+        raise UdpScanFailed(
+            f"nmap XML for {target} records {recorded} of {planned} planned UDP "
+            "port state(s): partial port table"
+        )
+    if recorded > planned:
+        raise UdpScanFailed(
+            f"nmap XML for {target} records {recorded} UDP port state(s) "
+            f"for {planned} planned port(s)"
+        )
 
 
 # ---------------------------------------------------------------------------

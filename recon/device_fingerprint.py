@@ -20,6 +20,9 @@ Nmap calls:
     Pass 1 — ping scan    : nmap -sn -oX - <target>
     Pass 2 — OS detection : nmap -O --osscan-guess -oX - <ip>  (per active host)
 
+    On Linux, only the OS detection process is launched through sudo when
+    SentinelX is not root. The ping scan stays unprivileged.
+
 Confidence rules:
     CONFIRMED — host responded to ping AND MAC address confirmed
     PROBABLE  — OS detected by nmap with a high-accuracy match (>= 85%)
@@ -41,6 +44,7 @@ from core.finding import (
     Exposure,
 )
 from core.logger import display
+from core.nmap_privileges import SudoUnavailable, build_nmap_command
 from core.process_control import run_process
 from rich.progress import Progress, SpinnerColumn, TextColumn, BarColumn, TaskProgressColumn
 
@@ -57,6 +61,21 @@ class DiscoveryFailed(Exception):
     """Raised when the discovery tool cannot provide a valid result."""
 
 
+class FingerprintFindings(list):
+    """Host Findings plus the number of hosts whose OS scan failed.
+
+    Subclasses ``list`` so every existing caller keeps receiving the historic
+    ``List[Finding]`` contract. The pipeline reads
+    ``os_detection_failures`` to mark DISCOVER partial when an OS scan could
+    not run (for example when sudo is unavailable), while host discovery
+    itself remains valid.
+    """
+
+    def __init__(self, findings=(), os_detection_failures: int = 0) -> None:
+        super().__init__(findings)
+        self.os_detection_failures = os_detection_failures
+
+
 def confirm_discovery(target: str) -> bool:
     """Ask the single DISCOVER-specific consent.
 
@@ -71,7 +90,9 @@ def confirm_discovery(target: str) -> bool:
 # Public entry point
 # ---------------------------------------------------------------------------
 
-def fingerprint(target: str, session_id: str, auto_confirm: bool = False) -> List[Finding]:
+def fingerprint(
+    target: str, session_id: str, auto_confirm: bool = False,
+) -> FingerprintFindings:
     """Discover active hosts on a target and fingerprint their OS.
 
     Performs two nmap passes:
@@ -87,8 +108,10 @@ def fingerprint(target: str, session_id: str, auto_confirm: bool = False) -> Lis
         auto_confirm: If True, skip the (y/n) prompt. Default False.
 
     Returns:
-        List[Finding]: One Finding per active host. Empty list when discovery
-                       succeeds but no active hosts are found.
+        FingerprintFindings: One Finding per active host, plus
+        ``os_detection_failures`` — the number of hosts whose OS scan could
+        not run. The object is a ``List[Finding]``. Empty when discovery
+        succeeds but no active hosts are found.
 
     Raises:
         DiscoveryCancelled: If the user refuses the discovery confirmation.
@@ -117,12 +140,13 @@ def fingerprint(target: str, session_id: str, auto_confirm: bool = False) -> Lis
     active_ips = _parse_active_hosts(ping_xml)
     if not active_ips:
         display(f"[yellow]No active hosts found on {target}.[/yellow]")
-        return []
+        return FingerprintFindings()
 
     display(f"[green]✓ Pass 1 complete — {len(active_ips)} active host(s) found.[/green]")
 
     # Pass 2 — OS detection avec barre de progression
     findings: List[Finding] = []
+    os_detection_failures = 0
     with Progress(
         SpinnerColumn(),
         TextColumn("[cyan]{task.description}[/cyan]"),
@@ -142,6 +166,7 @@ def fingerprint(target: str, session_id: str, auto_confirm: bool = False) -> Lis
                 # Operational OS failure only: ping discovery remains valid.
                 os_xml = None
             if os_xml is None:
+                os_detection_failures += 1
                 display(
                     f"[yellow]OS detection unavailable for {ip}; "
                     "host retained without an OS fingerprint (no OS inferred).[/yellow]"
@@ -161,7 +186,9 @@ def fingerprint(target: str, session_id: str, auto_confirm: bool = False) -> Lis
             progress.advance(task)
 
     display(f"[green]Device fingerprint complete — {len(findings)} finding(s).[/green]")
-    return findings
+    return FingerprintFindings(
+        findings, os_detection_failures=os_detection_failures,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -172,6 +199,8 @@ def _run_nmap_ping(target: str, should_stop=None) -> Optional[str]:
     """Run a ping scan on a target and return raw XML output.
 
     Command: nmap -sn -oX - <target>
+
+    The ping scan needs no raw-packet privilege: it is never run through sudo.
 
     Args:
         target: IP or CIDR range.
@@ -190,8 +219,9 @@ def _run_nmap_os(ip: str) -> Optional[str]:
 
     Command: nmap -O --osscan-guess -oX - <ip>
 
-    Requires root/sudo on Linux for raw socket access.
-    Falls back gracefully if OS detection fails.
+    On Linux, when SentinelX is not root, only this Nmap process is launched
+    through sudo (core/nmap_privileges.py). OS detection failing for privilege
+    reasons remains an unavailable fingerprint, never a successful empty one.
 
     Args:
         ip: Single IP address.
@@ -199,7 +229,12 @@ def _run_nmap_os(ip: str) -> Optional[str]:
     Returns:
         str: Raw XML string from nmap, or None on error.
     """
-    cmd = ["nmap", "-O", "--osscan-guess", "-oX", "-", ip]
+    base_cmd = ["nmap", "-O", "--osscan-guess", "-oX", "-", ip]
+    try:
+        cmd = build_nmap_command(base_cmd, privileged=True)
+    except SudoUnavailable as exc:
+        display(f"[red]{exc}[/red]")
+        return None
     return _run_nmap(cmd, timeout=60)
 
 

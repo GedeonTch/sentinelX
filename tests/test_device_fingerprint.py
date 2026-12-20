@@ -32,6 +32,7 @@ from recon.device_fingerprint import (
     _run_nmap_os,
     DiscoveryCancelled,
     DiscoveryFailed,
+    FingerprintFindings,
     confirm_discovery,
     fingerprint,
 )
@@ -171,15 +172,25 @@ class TestExtractMacHostname:
 # ---------------------------------------------------------------------------
 
 class TestOsPrivilegeHandling:
-    def test_os_command_does_not_escalate_the_application(self):
+    def test_os_command_uses_targeted_sudo_on_linux_non_root(self, monkeypatch):
+        from core import nmap_privileges
+
+        monkeypatch.setattr(nmap_privileges, "is_linux", lambda: True)
+        monkeypatch.setattr(nmap_privileges, "effective_uid", lambda: 1000)
+        monkeypatch.setattr(
+            nmap_privileges.shutil, "which",
+            lambda name: "/usr/bin/sudo" if name == "sudo" else None,
+        )
+
         completed = subprocess.CompletedProcess(
             args=["nmap"], returncode=0, stdout=OS_XML_HIGH_ACCURACY, stderr=""
         )
         with patch("recon.device_fingerprint.subprocess.run", return_value=completed) as run:
             assert _run_nmap_os("192.0.2.10") == OS_XML_HIGH_ACCURACY
         command = run.call_args.args[0]
+        assert command[0].endswith("sudo")
+        assert command[1] == "nmap"
         assert "-O" in command
-        assert "sudo" not in command
 
     def test_os_nonzero_exit_is_unavailable(self):
         completed = subprocess.CompletedProcess(
@@ -379,6 +390,24 @@ class TestFingerprint:
              patch("recon.device_fingerprint._run_nmap_os", return_value=None):
             result = fingerprint("192.168.1.0/24", "session-test")
         assert len(result) == 2
+
+    def test_os_detection_failures_are_counted_without_losing_hosts(self):
+        with patch("recon.device_fingerprint.typer.confirm", return_value=True), \
+             patch("recon.device_fingerprint._run_nmap_ping", return_value=PING_XML_TWO_HOSTS), \
+             patch("recon.device_fingerprint._run_nmap_os",
+                   side_effect=[None, OS_XML_HIGH_ACCURACY]):
+            result = fingerprint("192.168.1.0/24", "session-test")
+        assert isinstance(result, FingerprintFindings)
+        assert isinstance(result, list)
+        assert len(result) == 2
+        assert result.os_detection_failures == 1
+
+    def test_successful_os_detection_reports_zero_failures(self):
+        with patch("recon.device_fingerprint.typer.confirm", return_value=True), \
+             patch("recon.device_fingerprint._run_nmap_ping", return_value=PING_XML_ONE_HOST), \
+             patch("recon.device_fingerprint._run_nmap_os", return_value=OS_XML_HIGH_ACCURACY):
+            result = fingerprint("192.168.1.10", "session-test")
+        assert result.os_detection_failures == 0
 
     def test_all_findings_have_session_id(self):
         with patch("recon.device_fingerprint.typer.confirm", return_value=True), \

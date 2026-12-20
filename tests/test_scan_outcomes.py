@@ -192,7 +192,31 @@ OS_XML = (
     '<os><osmatch name="Linux 5.x" accuracy="95"/></os>'
     "</host></nmaprun>"
 )
-UDP_NO_HOST = f'<?xml version="1.0"?><nmaprun>{RUN_OK}</nmaprun>'
+UDP_PLANNED_PORTS = 3
+UDP_NO_PORT = (
+    f'<extraports state="closed" count="{UDP_PLANNED_PORTS}"/>'
+)
+UDP_OPEN_PORT = (
+    f'<extraports state="closed" count="{UDP_PLANNED_PORTS - 1}"/>'
+    '<port protocol="udp" portid="{port}">'
+    '<state state="open" reason="udp-response"/>'
+    '<service name="snmp" product="net-snmp" version="5.7"/></port>'
+)
+UDP_COMPLETED_NO_PORT = (
+    '<?xml version="1.0"?><nmaprun>'
+    f'<scaninfo type="udp-scan" protocol="udp" numservices="{UDP_PLANNED_PORTS}"/>'
+    '<host><status state="up" reason="echo-reply"/>'
+    '<address addr="192.0.2.10" addrtype="ipv4"/>'
+    f"<ports>{UDP_NO_PORT}</ports></host>"
+    f"{RUN_OK}</nmaprun>"
+)
+UDP_DOWN_HOST = (
+    '<?xml version="1.0"?><nmaprun>'
+    f'<scaninfo type="udp-scan" protocol="udp" numservices="{UDP_PLANNED_PORTS}"/>'
+    '<host><status state="down" reason="no-response"/>'
+    '<address addr="192.0.2.10" addrtype="ipv4"/></host>'
+    f"{RUN_OK}</nmaprun>"
+)
 
 
 def ping_xml(ips) -> str:
@@ -241,15 +265,41 @@ def tcp_down_xml(ip: str) -> str:
     )
 
 
+UDP_NO_PORT = (
+    f'<extraports state="closed" count="{UDP_PLANNED_PORTS}"/>'
+)
+UDP_OPEN_PORT = (
+    f'<extraports state="closed" count="{UDP_PLANNED_PORTS - 1}"/>'
+    '<port protocol="udp" portid="{port}">'
+    '<state state="open" reason="udp-response"/>'
+    '<service name="snmp" product="net-snmp" version="5.7"/></port>'
+)
+UDP_COMPLETED_NO_PORT = (
+    '<?xml version="1.0"?><nmaprun>'
+    f'<scaninfo type="udp-scan" protocol="udp" numservices="{UDP_PLANNED_PORTS}"/>'
+    '<host><status state="up" reason="echo-reply"/>'
+    '<address addr="192.0.2.10" addrtype="ipv4"/>'
+    f"<ports>{UDP_NO_PORT}</ports></host>"
+    f"{RUN_OK}</nmaprun>"
+)
+UDP_DOWN_HOST = (
+    '<?xml version="1.0"?><nmaprun>'
+    f'<scaninfo type="udp-scan" protocol="udp" numservices="{UDP_PLANNED_PORTS}"/>'
+    '<host><status state="down" reason="no-response"/>'
+    '<address addr="192.0.2.10" addrtype="ipv4"/></host>'
+    f"{RUN_OK}</nmaprun>"
+)
+
+
 def udp_open_port_xml(ip: str, port: int = 161) -> str:
     return (
-        '<?xml version="1.0"?><nmaprun><host>'
+        '<?xml version="1.0"?><nmaprun>'
+        f'<scaninfo type="udp-scan" protocol="udp" numservices="{UDP_PLANNED_PORTS}"/>'
+        '<host>'
         '<status state="up" reason="echo-reply"/>'
         f'<address addr="{ip}" addrtype="ipv4"/>'
-        "<ports>"
-        f'<port protocol="udp" portid="{port}"><state state="open" reason="udp-response"/>'
-        '<service name="snmp" product="net-snmp" version="5.7"/></port>'
-        "</ports></host>"
+        f"<ports>{UDP_OPEN_PORT.format(port=port)}</ports>"
+        "</host>"
         f"{RUN_OK}</nmaprun>"
     )
 
@@ -299,7 +349,7 @@ class FakeNmap:
                 item = self.udp_sequence.pop(0)
                 behaviour = item(target) if callable(item) else item
             else:
-                behaviour = self.udp.get(target, UDP_NO_HOST)
+                behaviour = self.udp.get(target, UDP_COMPLETED_NO_PORT)
         else:
             self.calls.append(("tcp", target))
             if self.tcp_sequence:
@@ -418,20 +468,23 @@ class TestPipelineScanOutcomes:
             "192.0.2.20": ("failed", 0),
         }
 
-    def test_udp_down_host_stays_completed_t13_limitation(self, run_real_pipeline):
-        """T13 policy unchanged: a DOWN host with no UDP output is 'completed'.
+    def test_udp_down_host_is_explicit_failure(self, run_real_pipeline):
+        """SCAN-SUDO-01: a DOWN host is an explicit UDP failure.
 
-        This pins a documented limitation, not a validated Nmap behaviour.
+        The previous T13 behaviour recorded a DOWN host as 'completed' with no
+        proof of a completed scan. The completeness gate now refuses such XML,
+        so the row is 'failed' — an absence of output is never a success.
         """
         session = "t20-udp-down"
         fake = FakeNmap(
             ping_hosts=["192.0.2.10"],
             tcp={"192.0.2.10": tcp_down_xml("192.0.2.10")},
+            udp={"192.0.2.10": UDP_DOWN_HOST},
         )
         run_real_pipeline(session, fake)
 
         assert _tcp_rows(session) == {"192.0.2.10": ("failed", 0)}
-        assert _udp_rows(session) == {"192.0.2.10": ("completed", 0)}
+        assert _udp_rows(session) == {"192.0.2.10": ("failed", 0)}
 
     def test_empty_discovery_records_no_machine(self, run_real_pipeline):
         session = "t20-empty"
@@ -488,8 +541,8 @@ class TestPipelineScanOutcomes:
     def test_udp_ports_of_a_completed_host_are_stored_before_a_later_interruption(
         self, run_real_pipeline
     ):
-        # The UDP runner keeps its T13 policy and turns ordinary exceptions into
-        # a failed UDP scan, so the interruption used here is KeyboardInterrupt.
+        # The UDP runner turns ordinary exceptions into a failed UDP scan, so
+        # the interruption used here is KeyboardInterrupt.
         session = "t20-persist-udp"
         fake = FakeNmap(
             ping_hosts=MATRIX_HOSTS[:3],
