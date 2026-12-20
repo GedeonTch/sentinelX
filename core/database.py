@@ -27,6 +27,8 @@ import sqlite3
 from contextlib import contextmanager
 import json
 import os
+import shutil
+import tempfile
 import uuid
 from pathlib import Path
 from typing import List, Optional, Tuple
@@ -2141,6 +2143,39 @@ def _sentinel_read_snapshot(network_id):
         yield conn
     finally:
         conn.close()
+
+
+@contextmanager
+def _sentinel_candidate_read_snapshot(network_id):
+    """Read a candidate Sentinel DB from a private temporary copy.
+
+    Even ``mode=ro`` SQLite opens of a WAL database can create or touch the
+    real ``-shm``/``-wal`` sidecars. Identity resolution must be strictly
+    side-effect free on the user's storage, so the database and its existing
+    sidecars are copied into a temporary directory and SQLite only ever opens
+    the copy. The original files are never opened by SQLite.
+
+    Missing/unreadable originals behave like ``_sentinel_read_snapshot``: an
+    exception is raised so callers treat the candidate database conservatively.
+    """
+    path = get_sentinel_db_path(network_id)
+    if not path.is_file():
+        raise ValueError("Unknown Sentinel network")
+    with tempfile.TemporaryDirectory(prefix="sentinel-netid-") as temporary:
+        copy_path = Path(temporary) / path.name
+        shutil.copyfile(path, copy_path)
+        for suffix in ("-wal", "-shm"):
+            source = Path(f"{path}{suffix}")
+            if source.is_file():
+                shutil.copyfile(source, Path(f"{copy_path}{suffix}"))
+        conn = sqlite3.connect(str(copy_path))
+        conn.row_factory = sqlite3.Row
+        try:
+            conn.execute("PRAGMA query_only=ON")
+            conn.execute("BEGIN")
+            yield conn
+        finally:
+            conn.close()
 
 
 def sentinel_network_snapshot(network_id):
