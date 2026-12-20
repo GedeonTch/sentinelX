@@ -102,8 +102,10 @@ UDP_COMPLETE_XML = """<?xml version="1.0"?>
 </nmaprun>"""
 
 UDP_MIXED_XML = """<?xml version="1.0"?>
-<nmaprun>
+<nmaprun scanner="nmap" version="7.95" xmloutputversion="1.05">
+  <scaninfo type="udp" protocol="udp" numservices="3" services="53,69,161"/>
   <host>
+    <status state="up" reason="udp-response"/>
     <address addr="192.0.2.10" addrtype="ipv4"/>
     <ports>
       <port protocol="udp" portid="53">
@@ -120,6 +122,10 @@ UDP_MIXED_XML = """<?xml version="1.0"?>
       </port>
     </ports>
   </host>
+  <runstats>
+    <finished exit="success"/>
+    <hosts up="1" down="0" total="1"/>
+  </runstats>
 </nmaprun>"""
 
 
