@@ -42,9 +42,11 @@ def env(tmp_path, monkeypatch):
 
     # Discovery runs for real; only the nmap boundary is replaced.
     ping = Mock(return_value="<nmaprun/>")
+    os_xml = '<nmaprun><host><os><osmatch name="Linux" accuracy="90"/>' \
+             '</os></host></nmaprun>'
     monkeypatch.setattr(discovery, "_run_nmap_ping", ping)
     monkeypatch.setattr(discovery, "_parse_active_hosts", lambda xml: list(state.hosts))
-    monkeypatch.setattr(discovery, "_run_nmap_os", lambda ip: None)
+    monkeypatch.setattr(discovery, "_run_nmap_os", lambda ip: os_xml)
     monkeypatch.setattr(
         discovery, "_parse_host",
         lambda ip, ping_xml, os_xml, session_id: [_host(ip, session_id)],

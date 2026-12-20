@@ -5,6 +5,7 @@ detection and TCP SYN, the explicit failure modes, and the policies that must
 stay unchanged (root scan refusal, DEC-05 creds refusal, user-owned storage).
 """
 
+import re
 import subprocess
 
 import pytest
@@ -22,6 +23,13 @@ from detect.udp_scan import UdpScanFailed, _run_nmap_udp, udp_scan
 from recon.device_fingerprint import _run_nmap_os, _run_nmap_ping
 
 EMPTY_XML = '<?xml version="1.0"?><nmaprun></nmaprun>'
+
+_ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
+
+
+def _plain(text):
+    """Strip Rich ANSI styling so text assertions are colour-independent."""
+    return _ANSI_RE.sub("", text)
 
 
 @pytest.fixture
@@ -305,9 +313,10 @@ class TestScanWarning:
         result = CliRunner().invoke(
             cli.app, ["scan", "--target", "192.0.2.10"], input="n\n"
         )
-        assert "UDP (-sU)" in result.output
-        assert "Ne lancez pas sudo netlab scan" in result.output
-        compact = " ".join(result.output.split())
+        output = _plain(result.output)
+        compact = " ".join(output.split())
+        assert "UDP (-sU)" in compact
+        assert "Ne lancez pas sudo netlab scan" in compact
         assert " ".join(PRIVILEGED_NMAP_NOTICE.split()) in compact
 
     def test_warning_is_absent_when_root_or_not_linux(self, monkeypatch):
@@ -317,4 +326,4 @@ class TestScanWarning:
         result = CliRunner().invoke(
             cli.app, ["scan", "--target", "192.0.2.10"], input="n\n"
         )
-        assert "Ne lancez pas sudo netlab scan" not in result.output
+        assert "Ne lancez pas sudo netlab scan" not in _plain(result.output)
