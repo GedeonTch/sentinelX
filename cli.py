@@ -546,6 +546,18 @@ def smb_enum_cmd(
         display(f"[red]Could not create session: {escape(str(exc))}[/red]")
         return
 
+    # Confirmation belongs to the CLI boundary, not to the detection module.
+    confirmed = typer.confirm(
+        f"[smb_enum] Enumerate SMB shares, users and domain on {target}?"
+    )
+    if not confirmed:
+        display("[yellow]SMB enumeration cancelled.[/yellow]")
+        try:
+            close_session(session_id, status="cancelled")
+        except Exception:
+            pass
+        return
+
     findings = run_smb_enum(target, session_id)
 
     if findings is None:
