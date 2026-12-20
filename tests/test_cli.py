@@ -1898,7 +1898,7 @@ class TestStandaloneCommands:
         captured_save = {}
         def capture_save(findings):
             captured_save["findings"] = list(findings)
-        with patch("detect.smb_enum.run_smb_enum", return_value=[finding]) as smb,              patch("core.database.save_findings", side_effect=capture_save) as save,              patch("cli._render_smb_results"):
+        with patch("detect.smb_enum.run_smb_enum", return_value=[finding]) as smb,              patch("cli.typer.confirm", return_value=True),              patch("core.database.save_findings", side_effect=capture_save) as save,              patch("cli._render_smb_results"):
             result = runner.invoke(app, ["smb_enum", "--target", "192.168.1.50"])
         assert result.exit_code == 0
         smb.assert_called_once()
@@ -2046,6 +2046,7 @@ class TestSmbEnumScoring:
         def capture(findings):
             captured["findings"] = list(findings)
         with patch("detect.smb_enum.run_smb_enum", return_value=[finding]), \
+             patch("cli.typer.confirm", return_value=True), \
              patch("core.database.save_findings", side_effect=capture), \
              patch("cli._render_smb_results"):
             result = runner.invoke(app, ["smb_enum", "--target", "192.168.1.50"])
@@ -2193,7 +2194,7 @@ class TestSmbEnumCliOutcomes:
             return subprocess.CompletedProcess(command, rc, stdout="", stderr=stderr)
 
         with patch("detect.smb_enum._resolve_tool_path", return_value="/usr/bin/enum4linux-ng"), \
-             patch("detect.smb_enum.typer.confirm", return_value=True), \
+             patch("cli.typer.confirm", return_value=True), \
              patch("detect.smb_enum.subprocess.run", side_effect=fake_run), \
              patch("detect.smb_enum.display") as module_display, \
              patch("cli.display") as cli_display, \
@@ -2214,7 +2215,7 @@ class TestSmbEnumCliOutcomes:
             with open(base + ".json", "w") as fh:
                 fh.write(export)
             return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
-        with patch("detect.smb_enum._resolve_tool_path", return_value="/usr/bin/enum4linux-ng"),              patch("detect.smb_enum.typer.confirm", return_value=True),              patch("detect.smb_enum.subprocess.run", side_effect=fake_run),              patch("cli._render_smb_results") as render_smb,              patch("core.database.save_findings") as save:
+        with patch("detect.smb_enum._resolve_tool_path", return_value="/usr/bin/enum4linux-ng"),              patch("cli.typer.confirm", return_value=True),              patch("detect.smb_enum.subprocess.run", side_effect=fake_run),              patch("cli._render_smb_results") as render_smb,              patch("core.database.save_findings") as save:
             result = runner.invoke(app, ["smb_enum", "--target", "192.168.1.50"])
         assert result.exit_code == 0
         assert len(calls_e) == 1, "enum4linux-ng must be invoked exactly once"
@@ -2238,3 +2239,82 @@ class TestSmbEnumCliOutcomes:
         render.assert_not_called()
         assert any(m.startswith("[red]SMB enumeration FAILED") for m in messages)
         assert not any("No SMB findings" in m for m in messages)
+
+
+class TestSmbEnumCancellation:
+    """CLI-01 (option B): confirmation in CLI; cancellation distinct from empty result."""
+
+    def test_user_cancels_no_enumeration_runs(self):
+        """When the user declines, enum4linux-ng must never be invoked."""
+        with patch("detect.smb_enum._resolve_tool_path", return_value="/usr/bin/enum4linux-ng"), \
+             patch("cli.typer.confirm", return_value=False) as confirm, \
+             patch("detect.smb_enum.subprocess.run") as enum_run, \
+             patch("cli.display") as cli_display:
+            result = runner.invoke(app, ["smb_enum", "--target", "192.168.1.50"])
+        assert result.exit_code == 0
+        # The confirmation was asked
+        confirm.assert_called_once()
+        # enum4linux-ng was never launched
+        enum_run.assert_not_called()
+        # Cancellation message shown
+        messages = [str(c.args[0]) for c in cli_display.call_args_list]
+        assert any("cancelled" in m.lower() for m in messages)
+
+    def test_user_cancels_no_findings_message_shown(self):
+        """'No SMB findings' must never appear after a cancellation."""
+        with patch("detect.smb_enum._resolve_tool_path", return_value="/usr/bin/enum4linux-ng"), \
+             patch("cli.typer.confirm", return_value=False), \
+             patch("detect.smb_enum.subprocess.run"), \
+             patch("cli.display") as cli_display, \
+             patch("cli._render_smb_results") as render:
+            result = runner.invoke(app, ["smb_enum", "--target", "192.168.1.50"])
+        assert result.exit_code == 0
+        render.assert_not_called()
+        messages = [str(c.args[0]) for c in cli_display.call_args_list]
+        assert not any("No SMB findings" in m for m in messages)
+
+    def test_empty_enumeration_shows_no_findings_message(self):
+        """A successful enumeration that finds nothing must show 'No SMB findings'."""
+        import subprocess as _subprocess
+        calls = []
+
+        def fake_run(command, **kwargs):
+            calls.append(list(command))
+            base = command[command.index("-oJ") + 1]
+            with open(base + ".json", "w", encoding="utf-8") as fh:
+                fh.write("{}")
+            return _subprocess.CompletedProcess(command, 0, stdout="", stderr="")
+
+        with patch("detect.smb_enum._resolve_tool_path", return_value="/usr/bin/enum4linux-ng"), \
+             patch("cli.typer.confirm", return_value=True), \
+             patch("detect.smb_enum.subprocess.run", side_effect=fake_run), \
+             patch("cli.display") as cli_display, \
+             patch("detect.smb_enum.display"):
+            result = runner.invoke(app, ["smb_enum", "--target", "192.168.1.50"])
+        assert result.exit_code == 0
+        assert len(calls) == 1, "enum4linux-ng must run when confirmed"
+        messages = [str(c.args[0]) for c in cli_display.call_args_list]
+        assert any("No SMB findings" in m for m in messages)
+
+    def test_execution_error_distinct_from_empty_result(self):
+        """An execution failure must show a red error, not 'No SMB findings'."""
+        import subprocess as _subprocess
+
+        def fake_run(command, **kwargs):
+            return _subprocess.CompletedProcess(command, 1, stdout="", stderr="error")
+
+        with patch("detect.smb_enum._resolve_tool_path", return_value="/usr/bin/enum4linux-ng"), \
+             patch("cli.typer.confirm", return_value=True), \
+             patch("detect.smb_enum.subprocess.run", side_effect=fake_run), \
+             patch("cli.display") as cli_display, \
+             patch("detect.smb_enum.display") as smb_display:
+            result = runner.invoke(app, ["smb_enum", "--target", "192.168.1.50"])
+        assert result.exit_code == 0
+        all_messages = [str(c.args[0]) for c in
+                        cli_display.call_args_list + smb_display.call_args_list]
+        assert any("FAILED" in m or "[red]" in m for m in all_messages), (
+            "An execution error must produce an explicit red failure message"
+        )
+        assert not any("No SMB findings" in m for m in all_messages), (
+            "An execution failure must never be shown as 'No SMB findings'"
+        )
