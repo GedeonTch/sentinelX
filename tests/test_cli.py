@@ -35,6 +35,9 @@ from cli import (
     _render_scan_summary,
     _run_pipeline,
 )
+from core.dependencies import Enum4linuxNgCommand
+_SMB_COMMAND = Enum4linuxNgCommand(executable="/usr/bin/enum4linux-ng")
+
 from recon.device_fingerprint import DiscoveryCancelled, DiscoveryFailed
 from detect.tcp_scan import TcpScanCancelled, TcpScanFailed
 from detect.udp_scan import UdpScanCancelled, UdpScanFailed
@@ -1833,7 +1836,7 @@ class TestSmbEnumCliOutcomes:
                     handle.write(export)
             return subprocess.CompletedProcess(command, rc, stdout="", stderr=stderr)
 
-        with patch("detect.smb_enum._resolve_tool_path", return_value="/usr/bin/enum4linux-ng"), \
+        with patch("detect.smb_enum._enum4linux_command", return_value=_SMB_COMMAND), \
              patch("detect.smb_enum.typer.confirm", return_value=True), \
              patch("detect.smb_enum.subprocess.run", side_effect=fake_run), \
              patch("detect.smb_enum.display") as module_display, \
@@ -1855,7 +1858,7 @@ class TestSmbEnumCliOutcomes:
             with open(base + ".json", "w") as fh:
                 fh.write(export)
             return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
-        with patch("detect.smb_enum._resolve_tool_path", return_value="/usr/bin/enum4linux-ng"),              patch("detect.smb_enum.typer.confirm", return_value=True),              patch("detect.smb_enum.subprocess.run", side_effect=fake_run),              patch("cli._render_smb_results") as render_smb,              patch("core.database.save_findings") as save:
+        with patch("detect.smb_enum._enum4linux_command", return_value=_SMB_COMMAND),              patch("detect.smb_enum.typer.confirm", return_value=True),              patch("detect.smb_enum.subprocess.run", side_effect=fake_run),              patch("cli._render_smb_results") as render_smb,              patch("core.database.save_findings") as save:
             result = runner.invoke(app, ["smb_enum", "--target", "192.168.1.50"])
         assert result.exit_code == 0
         assert len(calls_e) == 1, "enum4linux-ng must be invoked exactly once"
