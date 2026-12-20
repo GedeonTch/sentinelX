@@ -2619,32 +2619,68 @@ def config_show() -> None:
 # Rendering helpers — no logic, display only
 # ---------------------------------------------------------------------------
 
+# Minimum terminal width that fits the full 11-column Findings tables. Below
+# this width, findings are rendered as compact two-line blocks so that the full
+# identifier and every essential field stay visible.
+_WIDE_FINDINGS_TABLE_MIN_WIDTH = 160
+
+
+def _console_width() -> int:
+    """Return the width of the console used by the CLI."""
+    from core.logger import get_console
+
+    return get_console().width
+
+
+def _format_cvss_max(value: Optional[float]) -> str:
+    """Format the external CVSS score, or an em-dash when absent."""
+    return f"{value:.1f}" if value is not None else "—"
+
+
+def _format_sentinelx_score(value: Optional[float]) -> str:
+    """Format the SentinelX risk score, or an em-dash when not scored yet."""
+    return f"{value:.1f}" if value is not None else "—"
+
+
 def _render_findings_table(findings: list) -> None:
     from core.finding import format_finding_id
 
-    table = Table(title=f"Findings ({len(findings)} total)", box=box.ROUNDED)
-    table.add_column("ID", style="dim", max_width=12)
+    if _console_width() < _WIDE_FINDINGS_TABLE_MIN_WIDTH:
+        _render_findings_compact(findings, include_target=True,
+                                 title=f"Findings ({len(findings)} total)")
+        return
+
+    # No horizontal padding: at 160 columns it keeps every value complete
+    # (no ellipsis) while the table still fits the terminal width.
+    table = Table(title=f"Findings ({len(findings)} total)", box=box.ROUNDED,
+                  padding=(0, 0))
+    table.add_column("ID", style="dim", min_width=12, max_width=12, no_wrap=True)
     table.add_column("Severity")
     table.add_column("Confidence", no_wrap=True)
-    table.add_column("Module", no_wrap=True)
-    table.add_column("Target")
-    table.add_column("Service")
+    table.add_column("Module", overflow="fold")
+    table.add_column("Target", overflow="fold")
+    table.add_column("Service", overflow="fold")
+    table.add_column("Version", overflow="fold")
+    table.add_column("CVE(s)", min_width=15, overflow="fold")
+    table.add_column("CVSS max (external)", no_wrap=True)
     table.add_column("Status")
-    table.add_column("Score")
+    table.add_column("Score (SentinelX)", no_wrap=True)
     for f in findings:
         color = _SEVERITY_COLORS.get(f.severity.value, "white")
         table.add_row(
             format_finding_id(f.id),
             f"[{color}]{f.severity.value}[/{color}]",
             f.confidence.name,
-            f.module,
-            f"{f.target_ip}:{f.target_port}" if f.target_port else f.target_ip,
-            f.target_service or "—",
+            escape(f.module),
+            escape(f"{f.target_ip}:{f.target_port}" if f.target_port else f.target_ip),
+            escape(f.target_service or "—"),
+            escape(f.service_version or "—"),
+            escape(", ".join(f.cve_refs)) if f.cve_refs else "—",
+            _format_cvss_max(f.cvss_score),
             f.status.value,
-            f"{f.risk_score:.1f}" if f.risk_score is not None else "—",
+            _format_sentinelx_score(f.risk_score),
         )
     display(table)
-
 
 # ---------------------------------------------------------------------------
 # findings list — grouped by machine
@@ -2712,6 +2748,49 @@ def _render_grouped_findings(findings: List[Finding]) -> None:
         display("")
 
 
+def _render_findings_compact(findings: List[Finding], *, include_target: bool,
+                             title: str = "") -> None:
+    """Render findings as compact blocks for narrow terminals.
+
+    Each finding uses three lines: the first carries its full identifier and
+    identity fields, the second carries Version and CVE(s), the third carries
+    CVSS max (external) and Score (SentinelX). Long lines wrap instead of
+    losing data.
+    """
+    from core.finding import format_finding_id
+
+    if title:
+        display(f"[bold]{escape(title)}[/bold]")
+    for f in findings:
+        color = _SEVERITY_COLORS.get(f.severity.value, "white")
+        if include_target:
+            place = (
+                f"[bold]Target:[/bold] {escape(f.target_ip)}"
+                + (f":{f.target_port}" if f.target_port else "")
+            )
+        else:
+            port = str(f.target_port) if f.target_port is not None else "—"
+            place = f"[bold]Port:[/bold] {port}"
+        display(
+            f"[bold]{escape(format_finding_id(f.id))}[/bold]  "
+            f"[{color}]{escape(f.severity.value)}[/{color}]  "
+            f"Confidence: {escape(f.confidence.name)}  "
+            f"Module: {escape(f.module)}  "
+            f"{place}  "
+            f"Service: {escape(f.target_service or '—')}  "
+            f"Status: {f.status.value}"
+        )
+        cves = escape(", ".join(f.cve_refs)) if f.cve_refs else "—"
+        display(
+            f"    Version: {escape(f.service_version or '—')}  |  "
+            f"CVE(s): {cves}"
+        )
+        display(
+            f"    CVSS max (external): {_format_cvss_max(f.cvss_score)}  |  "
+            f"Score (SentinelX): {_format_sentinelx_score(f.risk_score)}"
+        )
+
+
 def _render_security_block(findings: List[Finding]) -> None:
     """Render the Security Findings block for one machine."""
     display(f"[bold]Security Findings ({len(findings)})[/bold]")
@@ -2723,15 +2802,22 @@ def _render_security_block(findings: List[Finding]) -> None:
         )
         return
 
-    table = Table(box=box.ROUNDED)
-    table.add_column("ID", style="dim", max_width=12)
+    if _console_width() < _WIDE_FINDINGS_TABLE_MIN_WIDTH:
+        _render_findings_compact(findings, include_target=False)
+        return
+
+    table = Table(box=box.ROUNDED, padding=(0, 0))
+    table.add_column("ID", style="dim", min_width=12, max_width=12, no_wrap=True)
     table.add_column("Severity")
     table.add_column("Confidence", no_wrap=True)
-    table.add_column("Module", no_wrap=True)
+    table.add_column("Module", overflow="fold")
     table.add_column("Port")
-    table.add_column("Service")
+    table.add_column("Service", overflow="fold")
+    table.add_column("Version", overflow="fold")
+    table.add_column("CVE(s)", min_width=15, overflow="fold")
+    table.add_column("CVSS max (external)", no_wrap=True)
     table.add_column("Status")
-    table.add_column("Score")
+    table.add_column("Score (SentinelX)", no_wrap=True)
     for f in findings:
         color = _SEVERITY_COLORS.get(f.severity.value, "white")
         table.add_row(
@@ -2741,11 +2827,13 @@ def _render_security_block(findings: List[Finding]) -> None:
             escape(f.module),
             str(f.target_port) if f.target_port is not None else "—",
             escape(f.target_service or "—"),
+            escape(f.service_version or "—"),
+            escape(", ".join(f.cve_refs)) if f.cve_refs else "—",
+            _format_cvss_max(f.cvss_score),
             f.status.value,
-            f"{f.risk_score:.1f}" if f.risk_score is not None else "—",
+            _format_sentinelx_score(f.risk_score),
         )
     display(table)
-
 
 def _render_inventory_block(findings: List[Finding]) -> None:
     """Render the Inventory Observations block for one machine.
@@ -2801,15 +2889,16 @@ def _render_finding_detail(finding: object) -> None:
         f"[bold]Severity:[/bold]   {f.severity.value}",
         f"[bold]Confidence:[/bold] {f.confidence.name} ({float(f.confidence):.2f})",
         f"[bold]Exposure:[/bold]   {f.exposure.value}",
-        f"[bold]Score:[/bold]      {f'{f.risk_score:.1f}' if f.risk_score is not None else 'not scored yet'}",
+        f"[bold]Score (SentinelX):[/bold] {f'{f.risk_score:.1f}' if f.risk_score is not None else 'not scored yet'}",
         f"[bold]Status:[/bold]     {f.status.value}",
-        f"[bold]CVEs:[/bold]       {', '.join(f.cve_refs) if f.cve_refs else '—'}",
+        f"[bold]CVEs:[/bold]       {escape(', '.join(f.cve_refs)) if f.cve_refs else '—'}",
+        f"[bold]CVSS max (external):[/bold] {_format_cvss_max(f.cvss_score)}",
         "",
         f"[bold]Evidence:[/bold]",
         f"  command : {f.evidence.command or '—'}",
         "  raw     : " + _format_evidence_raw(f.evidence.raw),
         "",
-        f"[dim]Severity: problem confirmed at this level | Confidence: how direct the proof is | Score: calculated by risk_scorer[/dim]",
+        f"[dim]Severity: problem confirmed at this level | Confidence: how direct the proof is | CVSS max (external): external reference score | Score (SentinelX): SentinelX risk score (calculated by risk_scorer)[/dim]",
     ]
     display(Panel("\n".join(lines), title="Finding Detail", border_style="cyan"))
 
