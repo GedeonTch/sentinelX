@@ -141,3 +141,20 @@ publiés ici, en texte, sans créer de mécanisme parallèle ni modifier `sxag/`
 - Push autorisé par le propriétaire (« itérez avec Copilot jusqu'à achèvement ») ;
   aucune intégration/merge.
 - Troisième passe Copilot lancée sur `6a246f3` (lecture seule).
+
+---
+
+## END (final) — 2026-12-20
+
+- État : implémentation + itérations de revue terminées ; **non intégré**, en
+  attente de décision propriétaire (intégration/merge).
+- Branche publiée : `origin/scan/privileged-nmap-sudo-01` = HEAD local
+  `99aa42f3eb935cec8bf5f5bc4200451a82c08f18` (vérifié par `git ls-remote`).
+- Base : `8d08f5886b23171e66f21421fb799dae9ff23242`.
+- Constats de revue fermés : gate UDP étanche (sonde exacte du reviewer
+  rejetée explicitement à `6a246f3`), statut partiel OS, tests ANSI.
+- Verdict de synthèse : PASS WITH RESERVATIONS (revue formelle d'une troisième
+  passe impossible : pannes API Copilot ; preuves ciblées exhaustives).
+- Worktrees de revue jetables supprimés.
+- Décisions restantes du propriétaire : intégration de la branche et éventuelle
+  revue indépendante finale complète.
