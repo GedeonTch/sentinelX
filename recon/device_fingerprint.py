@@ -20,6 +20,9 @@ Nmap calls:
     Pass 1 — ping scan    : nmap -sn -oX - <target>
     Pass 2 — OS detection : nmap -O --osscan-guess -oX - <ip>  (per active host)
 
+    On Linux, only the OS detection process is launched through sudo when
+    SentinelX is not root. The ping scan stays unprivileged.
+
 Confidence rules:
     CONFIRMED — host responded to ping AND MAC address confirmed
     PROBABLE  — OS detected by nmap with a high-accuracy match (>= 85%)
@@ -41,6 +44,7 @@ from core.finding import (
     Exposure,
 )
 from core.logger import display
+from core.nmap_privileges import SudoUnavailable, build_nmap_command
 from core.process_control import run_process
 from rich.progress import Progress, SpinnerColumn, TextColumn, BarColumn, TaskProgressColumn
 
@@ -173,6 +177,8 @@ def _run_nmap_ping(target: str, should_stop=None) -> Optional[str]:
 
     Command: nmap -sn -oX - <target>
 
+    The ping scan needs no raw-packet privilege: it is never run through sudo.
+
     Args:
         target: IP or CIDR range.
         should_stop: None runs nmap to completion; a callable returning True
@@ -190,8 +196,9 @@ def _run_nmap_os(ip: str) -> Optional[str]:
 
     Command: nmap -O --osscan-guess -oX - <ip>
 
-    Requires root/sudo on Linux for raw socket access.
-    Falls back gracefully if OS detection fails.
+    On Linux, when SentinelX is not root, only this Nmap process is launched
+    through sudo (core/nmap_privileges.py). OS detection failing for privilege
+    reasons remains an unavailable fingerprint, never a successful empty one.
 
     Args:
         ip: Single IP address.
@@ -199,7 +206,12 @@ def _run_nmap_os(ip: str) -> Optional[str]:
     Returns:
         str: Raw XML string from nmap, or None on error.
     """
-    cmd = ["nmap", "-O", "--osscan-guess", "-oX", "-", ip]
+    base_cmd = ["nmap", "-O", "--osscan-guess", "-oX", "-", ip]
+    try:
+        cmd = build_nmap_command(base_cmd, privileged=True)
+    except SudoUnavailable as exc:
+        display(f"[red]{exc}[/red]")
+        return None
     return _run_nmap(cmd, timeout=60)
 
 

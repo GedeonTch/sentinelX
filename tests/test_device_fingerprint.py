@@ -171,15 +171,25 @@ class TestExtractMacHostname:
 # ---------------------------------------------------------------------------
 
 class TestOsPrivilegeHandling:
-    def test_os_command_does_not_escalate_the_application(self):
+    def test_os_command_uses_targeted_sudo_on_linux_non_root(self, monkeypatch):
+        from core import nmap_privileges
+
+        monkeypatch.setattr(nmap_privileges, "is_linux", lambda: True)
+        monkeypatch.setattr(nmap_privileges, "effective_uid", lambda: 1000)
+        monkeypatch.setattr(
+            nmap_privileges.shutil, "which",
+            lambda name: "/usr/bin/sudo" if name == "sudo" else None,
+        )
+
         completed = subprocess.CompletedProcess(
             args=["nmap"], returncode=0, stdout=OS_XML_HIGH_ACCURACY, stderr=""
         )
         with patch("recon.device_fingerprint.subprocess.run", return_value=completed) as run:
             assert _run_nmap_os("192.0.2.10") == OS_XML_HIGH_ACCURACY
         command = run.call_args.args[0]
+        assert command[0].endswith("sudo")
+        assert command[1] == "nmap"
         assert "-O" in command
-        assert "sudo" not in command
 
     def test_os_nonzero_exit_is_unavailable(self):
         completed = subprocess.CompletedProcess(

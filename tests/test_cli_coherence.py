@@ -14,12 +14,28 @@ from typer.testing import CliRunner
 import cli
 import core.database as db
 import recon.device_fingerprint as discovery
+from core import nmap_privileges
 from core.finding import Finding, Evidence, Severity, Confidence
 from detect.tcp_scan import TcpScanCancelled, TcpScanFailed
 from detect.udp_scan import UdpScanCancelled
 
 SID = "coherence-test"
 IPS = ["192.0.2.1", "192.0.2.2", "192.0.2.3"]
+
+
+@pytest.fixture(autouse=True)
+def sudo_available_for_os_detection(monkeypatch):
+    """Keep OS-detection tests independent of the host's sudo installation.
+
+    SCAN-SUDO-01 makes ``nmap -O`` go through sudo on Linux non-root. The
+    subprocess boundary is mocked here, so only the sudo lookup needs a stable
+    answer.
+    """
+    monkeypatch.setattr(
+        nmap_privileges.shutil,
+        "which",
+        lambda name: "/usr/bin/sudo" if name == "sudo" else None,
+    )
 
 
 def finding(ip=IPS[0], module="tcp_scan", **kw):

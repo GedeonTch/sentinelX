@@ -17,6 +17,10 @@ Profile mapping:
     stealth   → -sS -T2 (SYN scan, slower — requires root)
     aggressive → -T4 --version-intensity 7 (faster, more intrusive)
 
+    On Linux, when SentinelX is not root, only the Nmap process whose profile
+    contains a privileged flag (-sS) is launched through sudo
+    (core/nmap_privileges.py). Ordinary profiles stay unprivileged.
+
 Confidence rules:
     CONFIRMED — port is open (TCP handshake or SYN-ACK confirmed)
     PROBABLE  — service version inferred from banner
@@ -48,6 +52,11 @@ from core.finding import (
     Exposure,
 )
 from core.logger import display
+from core.nmap_privileges import (
+    SudoUnavailable,
+    build_nmap_command,
+    flags_require_privileges,
+)
 from core.process_control import run_process
 from rich.progress import Progress, SpinnerColumn, TextColumn
 
@@ -424,7 +433,17 @@ def _run_nmap_tcp(
     """
     flags = PROFILE_FLAGS.get(profile, PROFILE_FLAGS["normal"])
     host_discovery = ["-Pn"] if skip_host_discovery else []
-    cmd = ["nmap"] + flags + host_discovery + ["-oX", "-", "-p", ports, target]
+    base_cmd = ["nmap"] + flags + host_discovery + ["-oX", "-", "-p", ports, target]
+    try:
+        # Only a profile that really needs raw packets (e.g. -sS stealth) is
+        # launched through sudo on Linux; ordinary profiles stay unchanged.
+        cmd = build_nmap_command(
+            base_cmd,
+            privileged=flags_require_privileges(flags),
+        )
+    except SudoUnavailable as exc:
+        display(f"[red]{exc}[/red]")
+        return None
     if strict:
         return _run_nmap_tcp_strict(cmd, should_stop=should_stop)
     try:

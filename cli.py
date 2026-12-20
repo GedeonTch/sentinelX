@@ -43,6 +43,7 @@ from core.dependencies import (
 )
 from core.finding import Finding, Severity, format_finding_id
 from core.logger import display
+from core.nmap_privileges import PRIVILEGED_NMAP_NOTICE, privilege_notice_required
 from core.user_paths import (
     CredentialHomeError,
     CredentialPrivilegeError,
@@ -888,6 +889,11 @@ def scan(
     except storage_paths.RootOperationRefused as exc:
         display(f"[red]{exc}[/red]")
         raise typer.Exit(code=1) from None
+
+    # Linux, non-root: explain that only the Nmap processes that need raw
+    # packets will go through sudo. SentinelX itself stays under the user.
+    if privilege_notice_required():
+        display(f"[yellow]{escape(PRIVILEGED_NMAP_NOTICE)}[/yellow]")
 
     display(Panel(
         f"[bold]Target:[/bold]  {target}\n"

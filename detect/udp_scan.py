@@ -19,6 +19,9 @@ nmap command used:
 
     -sU : UDP scan (requires root on Linux)
 
+    On Linux, when SentinelX is not root, only this Nmap process is launched
+    through sudo (core/nmap_privileges.py). SentinelX itself stays unprivileged.
+
 Confidence rules:
     CONFIRMED — port responded (rare for UDP)
     PROBABLE  — service version detected from response
@@ -48,6 +51,7 @@ from core.finding import (
     Exposure,
 )
 from core.logger import display
+from core.nmap_privileges import SudoUnavailable, build_nmap_command
 from rich.progress import Progress, SpinnerColumn, TextColumn
 
 
@@ -86,7 +90,8 @@ def udp_scan(
 ) -> List[Finding]:
     """Scan UDP ports on a target and return one Finding per confirmed open port.
 
-    Requires root/sudo on Linux for raw socket access.
+    On Linux, when SentinelX is not root, only the Nmap UDP process is launched
+    through sudo; SentinelX and its data stay under the invoking user.
     Asks for (y/n) confirmation before sending any traffic,
     unless auto_confirm=True (used by netlab scan --yes pipeline).
 
@@ -165,7 +170,13 @@ def _run_nmap_udp(target: str, profile: str, ports: str) -> Optional[str]:
         str: Raw XML from nmap, or None on error.
     """
     flags = PROFILE_FLAGS.get(profile, PROFILE_FLAGS["normal"])
-    cmd = ["nmap"] + flags + ["-oX", "-", "-p", ports, target]
+    base_cmd = ["nmap"] + flags + ["-oX", "-", "-p", ports, target]
+    try:
+        # UDP scanning always needs raw-packet privileges on Linux.
+        cmd = build_nmap_command(base_cmd, privileged=True)
+    except SudoUnavailable as exc:
+        display(f"[red]{exc}[/red]")
+        return None
     try:
         result = subprocess.run(
             cmd,

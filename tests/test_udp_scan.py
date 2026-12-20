@@ -33,15 +33,26 @@ import xml.etree.ElementTree as ET
 
 
 class TestUdpPrivilegeHandling:
-    def test_udp_command_keeps_privileged_operation_explicit(self):
+    def test_udp_command_uses_targeted_sudo_on_linux_non_root(self, monkeypatch):
+        from core import nmap_privileges
+
+        monkeypatch.setattr(nmap_privileges, "is_linux", lambda: True)
+        monkeypatch.setattr(nmap_privileges, "effective_uid", lambda: 1000)
+        monkeypatch.setattr(
+            nmap_privileges.shutil, "which",
+            lambda name: "/usr/bin/sudo" if name == "sudo" else None,
+        )
+
         completed = subprocess.CompletedProcess(
             args=["nmap"], returncode=0, stdout=UDP_XML_EMPTY, stderr=""
         )
         with patch("detect.udp_scan.subprocess.run", return_value=completed) as run:
             _run_nmap_udp("192.0.2.10", "normal", "161")
         command = run.call_args.args[0]
+        assert command[0].endswith("sudo")
+        assert command[1] == "nmap"
         assert "-sU" in command
-        assert "sudo" not in command
+        assert "-E" not in command
 
     def test_udp_nonzero_exit_is_failure_not_empty_success(self):
         completed = subprocess.CompletedProcess(
