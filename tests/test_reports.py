@@ -26,7 +26,16 @@ from core.finding import (
     Severity, Category, Confidence, Exposure, FindingStatus,
 )
 from core.risk_scorer import FORMULA_DESCRIPTION
-from reports.generator import generate_report, _count_by_severity, _compute_worst_current_threat
+from reports.generator import (
+    generate_report,
+    _count_by_severity,
+    _compute_worst_current_threat,
+    _compute_highest_severity,
+    _compute_targets_with_open_findings,
+    _compute_priority_target,
+    _compute_main_open_problems,
+    _build_findings_by_host,
+)
 
 
 SESSION = "session-report-test"
@@ -451,6 +460,31 @@ def _machine_card(content: str, ip: str) -> str:
     raise AssertionError(f"no machine card for {ip}")
 
 
+def _host_block(content: str, ip: str) -> str:
+    match = re.search(
+        rf'<article class="host-block" id="host-{re.escape(ip)}">(.*?)</article>',
+        content, flags=re.S,
+    )
+    assert match, f"no host block for {ip}"
+    return match.group(1)
+
+
+def _host_subsection_html(content: str, ip: str, name: str) -> str:
+    block = _host_block(content, ip)
+    match = re.search(
+        rf'<div class="host-subsection" data-host-section="{name}">'
+        rf'(.*?)(?=<div class="host-subsection"|$)',
+        block, flags=re.S,
+    )
+    assert match, f"no {name} subsection for {ip}"
+    return match.group(1)
+
+
+def _host_finding_targets(content: str, ip: str) -> list:
+    security = _host_subsection_html(content, ip, "security")
+    return re.findall(r'<span class="f-target">([^<]+)</span>', security)
+
+
 def _device(ip: str, version: str = "Linux 5.x") -> Finding:
     """Inventory observation (device_fingerprint) for one machine."""
     return Finding(
@@ -528,27 +562,37 @@ def _parse_markup(fragment: str) -> _Element:
     return root
 
 
-def _save_recommendations(count: int) -> None:
-    """Save open findings that carry defense text: each one is a recommendation.
+def _save_recommendations(count: int, ip: str = "192.168.1.100") -> None:
+    """Save open findings that carry defense text on one machine.
 
     With count 0, one finding without explanation is saved instead, so there is
     no recommendation. Risk scores fall with the index: "Defense step 0." ranks first.
     """
     if count == 0:
-        db.save_finding(make_finding(explanation=None))
+        db.save_finding(make_finding(explanation=None, target_ip=ip))
         return
     for i in range(count):
         db.save_finding(make_finding(
             risk_score=100.0 - i,
-            target_ip=f"192.168.1.{100 + i}",
+            target_ip=ip,
+            target_port=100 + i,
             explanation=Explanation(
                 what=f"Problem {i}.", attack=f"Attack {i}.", defense=f"Defense step {i}.",
             ),
         ))
 
 
-def _recommendations_root(content: str) -> _Element:
-    return _parse_markup(_section(content, "recommendations"))
+def _recommendations_root(content: str, ip: str = "192.168.1.100") -> _Element:
+    block = re.search(
+        rf'<article class="host-block" id="host-{re.escape(ip)}">(.*?)</article>',
+        content, flags=re.S,
+    )
+    assert block, f"no host block for {ip}"
+    root = _parse_markup(block.group(1))
+    for node in root.walk():
+        if node.attrs.get("data-host-section") == "recommendations":
+            return node
+    raise AssertionError(f"no recommendations subsection for {ip}")
 
 
 def _toggle_buttons(root: _Element) -> list:
@@ -580,26 +624,26 @@ class TestHtmlSectionsT20:
         ))
         content = _render(tmp_path)
 
-        order = re.findall(r'<section id="([a-z]+)">', content)
-        assert order == [
-            "summary", "session", "machines", "security",
-            "inventory", "recommendations", "formula",
-        ]
-        assert "Security Findings" in _section(content, "security")
-        assert "Inventory Observations" in _section(content, "inventory")
-        assert "Recommendations" in _section(content, "recommendations")
+        order = re.findall(r'<section id="([a-z-]+)">', content)
+        assert order == ["summary", "session", "machines", "by-host", "formula"]
+        assert "Worst Current Threat" in _section(content, "summary")
+        by_host = _section(content, "by-host")
+        assert "Security Findings" in by_host
+        assert "Inventory Observations" in by_host
+        assert "Recommendations" in by_host
 
     def test_inventory_observations_stay_out_of_security_findings(self, tmp_path):
         db.save_finding(_device("192.168.1.20"))
         db.save_finding(make_finding(target_ip="192.168.1.26"))
         content = _render(tmp_path)
 
-        security = _section(content, "security")
-        inventory = _section(content, "inventory")
-        assert "192.168.1.26" in security and "192.168.1.20" not in security
-        assert "192.168.1.20" in inventory and "192.168.1.26" not in inventory
-        assert "inventory observation" in inventory
-        assert "inventory observation" not in security
+        security_26 = _host_subsection_html(content, "192.168.1.26", "security")
+        inventory_20 = _host_subsection_html(content, "192.168.1.20", "inventory")
+        assert "inventory observation" not in security_26
+        assert "inventory observation" in inventory_20
+        assert "192.168.1.20" not in security_26
+        assert "192.168.1.26" not in inventory_20
+        assert 'data-host-section="inventory"' not in _host_block(content, "192.168.1.26")
 
     def test_recommendations_show_defense_text_only(self, tmp_path):
         db.save_finding(make_finding(explanation=Explanation(
@@ -609,14 +653,18 @@ class TestHtmlSectionsT20:
         )))
         content = _render(tmp_path)
 
-        assert "Disable SMBv1." in _section(content, "recommendations")
+        recs = _host_subsection_html(content, "192.168.1.26", "recommendations")
+        assert "Disable SMBv1." in recs
         assert "SMBv1 is enabled." not in content
         assert "EternalBlue exploitation." not in content
 
     def test_recommendations_section_absent_without_defense_text(self, tmp_path):
         db.save_finding(make_finding(explanation=None))
         content = _render(tmp_path)
-        assert 'id="recommendations"' not in content
+        assert 'data-host-section="recommendations"' not in content
+        assert '<div class="host-subsection-title">Recommendations</div>' not in _section(
+            content, "by-host",
+        )
 
     def test_untrusted_text_is_escaped(self, tmp_path):
         db.save_finding(make_finding(service_version="<img src=x onerror=alert(1)>"))
@@ -633,25 +681,25 @@ class TestHtmlSectionsT20:
 
 class TestTopFindings:
 
-    def test_five_most_critical_first_then_voir_plus_voir_moins(self, tmp_path):
+    def test_five_most_priority_first_then_voir_plus_voir_moins(self, tmp_path):
         scores = [10.0, 90.0, 50.0, 70.0, 30.0, 60.0, 20.0]
         for i, score in enumerate(scores):
-            db.save_finding(make_finding(risk_score=score, target_port=80,
-                                         target_ip=f"192.168.1.{100 + i}"))
+            db.save_finding(make_finding(
+                risk_score=score, target_port=100 + i, target_ip="192.168.1.100",
+            ))
         content = _render(tmp_path)
-        security = _section(content, "security")
+        security = _host_subsection_html(content, "192.168.1.100", "security")
 
         expected_order = [
-            "192.168.1.101",  # 90
-            "192.168.1.103",  # 70
-            "192.168.1.105",  # 60
-            "192.168.1.102",  # 50
-            "192.168.1.104",  # 30
-            "192.168.1.106",  # 20 (hidden until Voir plus)
-            "192.168.1.100",  # 10 (hidden until Voir plus)
+            "192.168.1.100:101",  # 90
+            "192.168.1.100:103",  # 70
+            "192.168.1.100:105",  # 60
+            "192.168.1.100:102",  # 50
+            "192.168.1.100:104",  # 30
+            "192.168.1.100:106",  # 20 (hidden until Voir plus)
+            "192.168.1.100:100",  # 10 (hidden until Voir plus)
         ]
-        positions = [security.index(ip) for ip in expected_order]
-        assert positions == sorted(positions)
+        assert _host_finding_targets(content, "192.168.1.100") == expected_order
         assert "Top 5 findings" in security
         assert security.count("is-extra") == 2
         assert 'data-more="Voir plus"' in security
@@ -659,20 +707,24 @@ class TestTopFindings:
         assert "Voir plus (2)" in security
 
     def test_verified_finding_never_outranks_an_open_one(self, tmp_path):
-        verified = make_finding(risk_score=99.0, target_ip="192.168.1.90")
+        verified = make_finding(risk_score=99.0, target_ip="192.168.1.90", target_port=446)
         verified.status = FindingStatus.VERIFIED
         db.save_finding(verified)
-        db.save_finding(make_finding(risk_score=5.0, target_ip="192.168.1.91"))
+        db.save_finding(make_finding(risk_score=5.0, target_ip="192.168.1.90", target_port=445))
         content = _render(tmp_path)
-        security = _section(content, "security")
-        assert security.index("192.168.1.91") < security.index("192.168.1.90")
+        assert _host_finding_targets(content, "192.168.1.90") == [
+            "192.168.1.90:445", "192.168.1.90:446",
+        ]
 
     def test_no_toggle_when_five_or_fewer(self, tmp_path):
         for i in range(5):
-            db.save_finding(make_finding(risk_score=float(i), target_ip=f"192.168.1.{110 + i}"))
+            db.save_finding(make_finding(
+                risk_score=float(i), target_port=100 + i, target_ip="192.168.1.100",
+            ))
         content = _render(tmp_path)
-        assert 'class="toggle-more"' not in content
-        assert "is-extra" not in _section(content, "security")
+        security = _host_subsection_html(content, "192.168.1.100", "security")
+        assert 'class="toggle-more"' not in security
+        assert "is-extra" not in security
 
     def test_details_are_collapsed_by_default(self, tmp_path):
         db.save_finding(make_finding(risk_score=50.0))
@@ -737,7 +789,7 @@ class TestRecommendationsPagination:
         _save_recommendations(count)
         content = _render(tmp_path)
         if count == 0:
-            assert 'id="recommendations"' not in content
+            assert 'data-host-section="recommendations"' not in content
             assert 'href="#recommendations"' not in content
             return
         root = _recommendations_root(content)
@@ -768,7 +820,7 @@ class TestRecommendationsPagination:
             f"Defense step {i}." for i in range(12)
         ]
         for i, item in enumerate(items):
-            assert _rec_text(item, "rec-target").startswith(f"192.168.1.{100 + i}")
+            assert _rec_text(item, "rec-target").startswith("192.168.1.100")
 
     def test_stylesheet_hides_extra_items_until_expanded_and_prints_them_all(self, tmp_path):
         _save_recommendations(12)
@@ -780,17 +832,25 @@ class TestRecommendationsPagination:
 
     def test_findings_button_still_follows_the_top_list(self, tmp_path):
         _save_recommendations(12)
-        button = _only_button(_parse_markup(_section(_render(tmp_path), "security")), "security")
+        content = _render(tmp_path)
+        security = _host_subsection_html(content, "192.168.1.100", "security")
+        button = _only_button(_parse_markup(security), "security")
         assert button.text == "Voir plus (7)"
-        assert button.previous_element_sibling().attrs.get("id") == "top-list"
+        assert button.previous_element_sibling().attrs.get("id") == "findings-192-168-1-100"
 
     @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
     def test_both_voir_plus_buttons_toggle_only_their_own_list(self, tmp_path):
         _save_recommendations(12)
         content = _render(tmp_path)
         spec = {"buttons": [], "clicks": ["recommendations", "recommendations", "findings"]}
-        for name, section_id in (("findings", "security"), ("recommendations", "recommendations")):
-            button = _only_button(_parse_markup(_section(content, section_id)), name)
+        block = _host_block(content, "192.168.1.100")
+        parsed = _parse_markup(block)
+        subtrees = {}
+        for node in parsed.walk():
+            if node.attrs.get("data-host-section") in ("security", "recommendations"):
+                subtrees[node.attrs["data-host-section"]] = node
+        for name, section_name in (("findings", "security"), ("recommendations", "recommendations")):
+            button = _only_button(subtrees[section_name], name)
             spec["buttons"].append({
                 "name": name,
                 "text": button.text,
@@ -949,7 +1009,9 @@ class TestPaletteAndTheme:
     def test_palette_is_red_black_and_white(self, tmp_path):
         content = _render(tmp_path)
         css = content.split("<style>")[1].split("</style>")[0]
-        assert re.search(r"--accent:\s*#e10600", css)
+        assert re.search(r"--accent:\s*#e02020", css)
+        assert re.search(r"--c-critical:\s*#ff3b3b", css)
+        assert "#e02020" != "#ff3b3b"
         assert re.search(r"--bg:\s*#0a0a0a", css)
         assert re.search(r"--bg:\s*#f4f4f4", css)
         # Previous teal/blue palette is gone.
@@ -959,7 +1021,7 @@ class TestPaletteAndTheme:
         content = _render(tmp_path)
         css = content.split("<style>")[1].split("</style>")[0]
         assert 'class="brand-x"' in content
-        assert re.search(r"\.brand-x\s*\{[^}]*font-size:\s*1\.[5-9]", css)
+        assert re.search(r"\.brand-x\s*\{[^}]*font-size:\s*1\.2em", css)
 
 
 class TestInlineScript:
@@ -1087,6 +1149,242 @@ console.log(JSON.stringify(out));
         out = self._run(tmp_path, script_path)
         assert out["duringPrint"] == [True, True]
         assert out["afterPrint"] == [False, True]
+
+
+class TestSection01Indicators:
+
+    def test_highest_severity_is_max_open_security_finding(self):
+        closed_critical = make_finding(severity=Severity.CRITICAL)
+        closed_critical.status = FindingStatus.REMEDIATED
+        observation = make_finding(module="device_fingerprint", severity=Severity.CRITICAL)
+        findings = [
+            make_finding(severity=Severity.HIGH),
+            make_finding(severity=Severity.MEDIUM),
+            closed_critical,
+            observation,
+        ]
+        assert _compute_highest_severity(findings) == "high"
+        assert _compute_highest_severity([closed_critical, observation]) is None
+        assert _compute_highest_severity([]) is None
+
+    def test_targets_with_open_findings_counts_distinct_ips(self):
+        closed = make_finding(target_ip="192.168.1.12")
+        closed.status = FindingStatus.VERIFIED
+        observation = _device("192.168.1.13")
+        findings = [
+            make_finding(target_ip="192.168.1.10", target_port=80),
+            make_finding(target_ip="192.168.1.10", target_port=443),
+            make_finding(target_ip="192.168.1.11", target_port=445),
+            closed,
+            observation,
+        ]
+        assert _compute_targets_with_open_findings(findings) == 2
+        assert _compute_targets_with_open_findings([]) == 0
+
+    def test_priority_target_is_open_finding_with_highest_score(self):
+        closed = make_finding(risk_score=100.0, target_ip="192.168.1.12")
+        closed.status = FindingStatus.REMEDIATED
+        observation = _device("192.168.1.13")
+        findings = [
+            make_finding(risk_score=50.0, target_ip="192.168.1.10"),
+            make_finding(risk_score=90.0, target_ip="192.168.1.11"),
+            closed,
+            observation,
+        ]
+        assert _compute_priority_target(findings) == "192.168.1.11"
+        assert _compute_priority_target([closed, observation]) is None
+        assert _compute_priority_target([]) is None
+        assert _compute_priority_target([make_finding(risk_score=None)]) is None
+
+    def test_priority_target_tie_is_deterministic(self):
+        findings = [
+            make_finding(risk_score=80.0, target_ip="192.168.1.20"),
+            make_finding(risk_score=80.0, target_ip="192.168.1.10"),
+        ]
+        assert _compute_priority_target(findings) == "192.168.1.10"
+
+    def test_main_open_problems_are_top_five_open_by_score(self):
+        scores = [10.0, 90.0, 50.0, 70.0, 30.0, 60.0, 20.0]
+        findings = [
+            make_finding(risk_score=score, target_ip="192.168.1.10", target_port=100 + i)
+            for i, score in enumerate(scores)
+        ]
+        closed = make_finding(risk_score=1000.0, target_ip="192.168.1.99")
+        closed.status = FindingStatus.REMEDIATED
+        findings.append(closed)
+        problems = _compute_main_open_problems(findings, 5)
+        assert [f.risk_score for f in problems] == [90.0, 70.0, 60.0, 50.0, 30.0]
+        assert all(f.status == FindingStatus.OPEN for f in problems)
+        assert _compute_main_open_problems([], 5) == []
+        assert _compute_main_open_problems([closed], 5) == []
+
+    def test_seven_indicators_are_visible_in_section_01(self, tmp_path):
+        db.save_finding(make_finding(risk_score=80.0, target_ip="192.168.1.26"))
+        content = _render(tmp_path)
+        summary = _section(content, "summary")
+        for label in (
+            "Worst Current Threat",
+            "Highest Severity",
+            "Targets with open findings",
+            "Assessment Completeness",
+            "Discovery State",
+            "Priority Target",
+            "Main Open Problems",
+        ):
+            assert label in summary, f"missing indicator {label}"
+        for card_id in (
+            "highest-severity", "targets-with-open-findings",
+            "assessment-completeness", "discovery-state",
+            "priority-target", "main-open-problems",
+        ):
+            assert f'id="{card_id}"' in summary
+        assert "192.168.1.26" in _card(content, "priority-target")
+        assert "HIGH" in _card(content, "highest-severity")
+        assert "80.0" in _card(content, "main-open-problems")
+
+    def test_indicator_cards_ignore_closed_findings(self, tmp_path):
+        closed = make_finding(severity=Severity.CRITICAL, risk_score=99.0,
+                              target_ip="192.168.1.50")
+        closed.status = FindingStatus.REMEDIATED
+        db.save_finding(closed)
+        db.save_finding(make_finding(severity=Severity.LOW, risk_score=10.0,
+                                     target_ip="192.168.1.51"))
+        content = _render(tmp_path)
+        assert "192.168.1.51" in _card(content, "priority-target")
+        assert "192.168.1.50" not in _card(content, "priority-target")
+        assert "LOW" in _card(content, "highest-severity")
+        assert "192.168.1.50" not in _card(content, "main-open-problems")
+        assert "192.168.1.51" in _card(content, "main-open-problems")
+        assert "remediated" in _host_subsection_html(content, "192.168.1.50", "security")
+
+    def test_no_findings_handled_cleanly(self, tmp_path):
+        content = _render(tmp_path)
+        assert "No findings for this session." in _section(content, "by-host")
+        assert _compute_highest_severity([]) is None
+        assert "192.168.1." not in _card(content, "priority-target")
+        assert "No OPEN security Finding" in _card(content, "main-open-problems")
+
+    def test_no_open_findings_handled_cleanly(self, tmp_path):
+        closed = make_finding(severity=Severity.CRITICAL, risk_score=90.0,
+                              target_ip="192.168.1.50")
+        closed.status = FindingStatus.VERIFIED
+        db.save_finding(closed)
+        db.save_finding(_device("192.168.1.20"))
+        content = _render(tmp_path)
+        assert "—" in _card(content, "highest-severity")
+        assert "192.168.1." not in _card(content, "priority-target")
+        assert "No OPEN security Finding" in _card(content, "main-open-problems")
+        assert "192.168.1.50" not in _card(content, "main-open-problems")
+
+    def test_inventory_only_produces_no_open_problem_indicator(self, tmp_path):
+        db.save_finding(_device("192.168.1.20"))
+        content = _render(tmp_path)
+        assert "—" in _card(content, "highest-severity")
+        assert "192.168.1.20" not in _card(content, "priority-target")
+        assert "No OPEN security Finding" in _card(content, "main-open-problems")
+        assert "inventory observation" in _host_subsection_html(content, "192.168.1.20", "inventory")
+
+
+class TestPerMachineRendering:
+
+    def test_findings_are_grouped_per_machine_without_mixing(self, tmp_path):
+        db.save_finding(make_finding(target_ip="192.168.1.10", target_port=80, risk_score=30.0))
+        db.save_finding(make_finding(target_ip="192.168.1.10", target_port=443, risk_score=40.0))
+        db.save_finding(make_finding(target_ip="192.168.1.11", target_port=445, risk_score=50.0))
+        content = _render(tmp_path)
+        assert _host_finding_targets(content, "192.168.1.10") == [
+            "192.168.1.10:443", "192.168.1.10:80",
+        ]
+        assert _host_finding_targets(content, "192.168.1.11") == ["192.168.1.11:445"]
+        assert "192.168.1.11" not in _host_block(content, "192.168.1.10")
+        assert "192.168.1.10" not in _host_block(content, "192.168.1.11")
+
+    def test_inventory_observations_carry_no_severity_or_score(self, tmp_path):
+        db.save_finding(_device("192.168.1.20"))
+        db.save_finding(make_finding(target_ip="192.168.1.26"))
+        content = _render(tmp_path)
+        inventory = _host_subsection_html(content, "192.168.1.20", "inventory")
+        assert "inventory observation" in inventory
+        assert "severity" not in inventory.lower()
+        assert "risk_score" not in inventory
+        assert "status-open" not in inventory
+        assert "No security finding recorded" in _host_subsection_html(
+            content, "192.168.1.20", "security",
+        )
+
+    def test_top_five_and_voir_plus_are_per_machine(self, tmp_path):
+        for i in range(7):
+            db.save_finding(make_finding(
+                risk_score=70.0 - i, target_port=100 + i, target_ip="192.168.1.10",
+                explanation=Explanation(what="w", attack="a", defense=f"Fix {i}."),
+            ))
+            if i < 2:
+                db.save_finding(make_finding(
+                    risk_score=40.0 - i, target_port=200 + i, target_ip="192.168.1.11",
+                    explanation=Explanation(what="w", attack="a", defense=f"Other {i}."),
+                ))
+        content = _render(tmp_path)
+        security_10 = _host_subsection_html(content, "192.168.1.10", "security")
+        recs_10 = _host_subsection_html(content, "192.168.1.10", "recommendations")
+        security_11 = _host_subsection_html(content, "192.168.1.11", "security")
+        recs_11 = _host_subsection_html(content, "192.168.1.11", "recommendations")
+        assert security_10.count("is-extra") == 2
+        assert "Voir plus (2)" in security_10
+        assert recs_10.count("is-extra") == 2
+        assert "Voir plus (2)" in recs_10
+        assert "is-extra" not in security_11
+        assert "toggle-more" not in security_11
+        assert "is-extra" not in recs_11
+        assert "toggle-more" not in recs_11
+
+    def test_recommendations_are_associated_with_their_machine(self, tmp_path):
+        db.save_finding(make_finding(
+            target_ip="192.168.1.10", risk_score=80.0,
+            explanation=Explanation(what="what A", attack="attack A", defense="Patch A."),
+        ))
+        db.save_finding(make_finding(
+            target_ip="192.168.1.11", risk_score=70.0,
+            explanation=Explanation(what="what B", attack="attack B", defense="Patch B."),
+        ))
+        content = _render(tmp_path)
+        recs_10 = _host_subsection_html(content, "192.168.1.10", "recommendations")
+        recs_11 = _host_subsection_html(content, "192.168.1.11", "recommendations")
+        assert "Patch A." in recs_10 and "Patch B." not in recs_10
+        assert "Patch B." in recs_11 and "Patch A." not in recs_11
+        assert "what A" not in content and "attack A" not in content
+
+    def test_finding_details_are_inline_and_collapsed(self, tmp_path):
+        db.save_finding(make_finding(
+            target_ip="192.168.1.26", cve_refs=["CVE-2017-0144"], risk_score=87.5,
+        ))
+        content = _render(tmp_path)
+        security = _host_subsection_html(content, "192.168.1.26", "security")
+        assert re.search(r'<details class="finding ', security)
+        assert "<summary>" in security
+        assert "CVE-2017-0144" in security
+        assert "nmap -sV 192.168.1.26" in security
+        assert "PORT 445/tcp open microsoft-ds" in security
+        assert not re.search(r"<details[^>]*\bopen\b", content)
+        assert "closed" not in security.split("<summary>")[1].split("</summary>")[0].lower()
+
+    def test_build_findings_by_host_structure_and_order(self):
+        closed = make_finding(target_ip="192.168.1.10", risk_score=99.0, target_port=445)
+        closed.status = FindingStatus.REMEDIATED
+        findings = [
+            closed,
+            make_finding(target_ip="192.168.1.10", risk_score=20.0, target_port=80,
+                         explanation=Explanation(what="w", attack="a", defense="Fix.")),
+            make_finding(target_ip="192.168.1.10", severity=Severity.CRITICAL,
+                         risk_score=10.0, target_port=443),
+            _device("192.168.1.10"),
+        ]
+        grouped = _build_findings_by_host(findings)
+        assert list(grouped) == ["192.168.1.10"]
+        entry = grouped["192.168.1.10"]
+        assert [f.target_port for f in entry["security_findings"]] == [443, 80, 445]
+        assert len(entry["inventory_observations"]) == 1
+        assert [f.target_port for f in entry["recommendations"]] == [80]
+        assert entry["security_findings"][0].severity == Severity.CRITICAL
 
 
 class TestJsonContractT20:
