@@ -86,3 +86,31 @@ publiés ici, en texte, sans créer de mécanisme parallèle ni modifier `sxag/`
 - Limites : aucun `sudo` réel exécuté `[MOCK]` ; validation terminal/lab
   `[DEFERRED]` ; aucun scan réseau réel `[NOT RUN]`.
 - Rapport : `agent-exchange/scan-sudo/SCAN-SUDO-01-REPORT.md`.
+
+---
+
+## RISK — 2026-12-20 (correctifs post-revue)
+
+- La revue indépendante (`SCAN-SUDO-01-INDEPENDENT-REVIEW.md`, verdict FAIL) a
+  rendu trois constats : UDP XML incomplet accepté comme succès (HIGH), échec
+  OS non propagé en statut partiel (MEDIUM), test d'avertissement sensible aux
+  codes ANSI (LOW).
+- Correctifs appliqués dans `632402b1717419d79d4af357cd7c0e9cbc1a08f9` :
+  - `detect/udp_scan.py` : nouveau gate `_check_udp_xml` — run terminé, hôte up
+    non timedout, table de ports, `scaninfo numservices` valide, nombre d'états
+    de ports exact ; `<nmaprun/>` et table partielle → `UdpScanFailed`.
+  - `recon/device_fingerprint.py` : `FingerprintFindings` (sous-classe `list`)
+  avec `os_detection_failures` ; contrat `List[Finding]` préservé.
+  - `cli.py` : étape `discover` marquée `partial` quand l'OS est indisponible ;
+    `discover_status` de session reste `OK` (liste des machines complète),
+    statut global de session `partial`.
+  - `tests/test_scan_sudo.py` : assertions de texte dépouillées des ANSI Rich.
+- Contrat T13 remplacé : un hôte UDP DOWN est désormais un échec explicite
+  (`test_udp_down_host_is_explicit_failure`) au lieu d'un « completed » sans
+  preuve. C'est exactement la garantie exigée par la revue ; le changement est
+  signalé au propriétaire dans le rapport de deuxième revue.
+- Politiques toujours intactes : DEC-05, `storage_paths`, `user_paths`,
+  SQLite, scoring, rendu des Findings. `sudo` toujours limité à Nmap.
+- Preuves locales après correctifs : `test_scan_outcomes + test_pipeline_integration`
+  39 passed ; `test_scan_sudo + test_udp_scan + test_device_fingerprint +
+  test_tcp_scan` 241 passed ; `test_cli_coherence` 59 passed (807 s).
