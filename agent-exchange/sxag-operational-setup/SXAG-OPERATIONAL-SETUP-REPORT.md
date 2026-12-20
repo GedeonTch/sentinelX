@@ -4,6 +4,7 @@
 **Mission :** `SXAG-OPENCODE-OPERATIONAL-01`
 **Branche de travail :** `sxag/opencode-operational-setup`
 **Base :** `3c825e4bedbe94c5561bed475d4e9761b473abf5` (`chore(sxag): record SXAG-OPENCODE-OPERATIONAL-INTEGRATION-01 END checkpoint`)
+**Commit de livraison :** `ea5da60a201c031cab44084e07afdb70f45cbe34` (poussé sur `origin/sxag/opencode-operational-setup`)
 **Worktree de mission :** `/home/anonymous/sentinelx-operational-setup`
 **Dépôt réel ciblé :** `/home/anonymous/sentinelX` (branche `rep-01/impl`, HEAD initial `8d08f5886b23171e66f21421fb799dae9ff23242`, puis commit externe `c04ed504d381a2e7d109d2ea7dbc149054efee33` observé le 21:47:33 +0200 pendant la mission)
 **Acteur :** `agent:deepseek` ; session de travail `ses_d6f3c5f48ffeUVsdUFHYo05DLB`.
@@ -175,9 +176,9 @@ Tous les checkpoints sont stockés dans la mémoire existante du dépôt réel `
 | `START` | `29f12f06-ff91-48e2-9468-458459173a6a` | session réelle `ses_d6b058e86ffehmXR5hFgjTV9iN` | `7e0a00cd12f0c1c9c850a516c3e8f9c13aa62f8ba171d773318a78081ace356f` | écrit + vérifié en session |
 | `STEP` | `45f103f7-e26f-47ed-8a9b-9c0f8121203a` | `ses_d6f3c5f48ffeUVsdUFHYo05DLB` | `8b17f3cdf237f4bf27561b6e40a66f15683938d81c7348c22f638f1aed1fcdd0` | écrit + vérifié (CLI `.sxag/checkpoint-request.json`) |
 | `RISK` | `b5ec9b6e-902e-4cdf-a069-58f974d48daf` | `ses_d6f3c5f48ffeUVsdUFHYo05DLB` | `58804e045652eebb47f199d0ccd8306b1c26db1f0a354a21e2bdc3fd681768d5` | écrit + vérifié avant commit/push |
-| `END` | à publier après commit/push final | `ses_d6f3c5f48ffeUVsdUFHYo05DLB` | — | référence ajoutée au commit de clôture |
+| `END` | `cfc39141-d730-4ab1-b2ec-7fce589d1a04` | `ses_d6f3c5f48ffeUVsdUFHYo05DLB` | `d3356c8792ff33d5f0858570f1cf61423d52df267adf235a792d6e5e05b2e0b1` | écrit + vérifié après commit/push, `state=CLOSED` |
 
-Chaîne linéaire : `START` → `STEP` → `RISK` → `END` (aucun checkpoint antérieur modifié ni supprimé).
+Chaîne linéaire : `START` → `STEP` → `RISK` → `END` (`state=CLOSED`, `chain_length=4`, aucun checkpoint antérieur modifié ni supprimé).
 
 ---
 
