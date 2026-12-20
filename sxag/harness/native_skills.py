@@ -43,9 +43,11 @@ from .desktop import (
     load_project,
 )
 from .operational import (
+    agent_read_only_permissions_ok,
     expected_agents,
     expected_skill_permissions,
     inspect_adapter_loading,
+    shell_permissions_ordered,
     skill_permissions_ordered,
 )
 
@@ -573,7 +575,6 @@ def collect_native_skills_evidence(
                     if isinstance(rule, dict) and rule.get("action") == "skill"
                 ]
                 restriction_actions = (
-                    "edit",
                     "shell",
                     "webfetch",
                     "websearch",
@@ -587,11 +588,21 @@ def collect_native_skills_evidence(
                     ),
                     "skill_rules": skill_rules,
                     "skill_permissions_ordered": skill_permissions_ordered(rules_list),
+                    "shell_permissions_ordered": shell_permissions_ordered(rules_list),
+                    "edit_workspace_allowed": (
+                        {"action": "edit", "resource": "*", "effect": "allow"}
+                        in rules_list
+                    ),
+                    "edit_denied": (
+                        {"action": "edit", "resource": "*", "effect": "deny"}
+                        in rules_list
+                    ),
                     "restrictions": {
                         action: {"action": action, "resource": "*", "effect": "deny"}
                         in rules_list
                         for action in restriction_actions
                     },
+                    "agent_read_only_ok": agent_read_only_permissions_ok(rules_list),
                     "env_read_denied": (
                         {"action": "read", "resource": "*.env", "effect": "deny"}
                         in rules_list
@@ -621,21 +632,30 @@ def collect_native_skills_evidence(
                     "configured": summarize_permissions(configured_permissions),
                     "resolved": summarize_permissions(resolved_permissions),
                 }
-            resolved_summaries = [global_summary, build_summary] + [
-                item["resolved"] for item in agent_summary.values()
-            ]
-            all_restrictions_ok = all(
-                summary["restrictions"]["edit"]
-                and summary["restrictions"]["shell"]
-                and summary["restrictions"]["webfetch"]
-                and summary["restrictions"]["websearch"]
-                and summary["restrictions"]["subagent"]
-                and summary["restrictions"]["external_directory"]
-                and summary["env_read_denied"]
-                for summary in resolved_summaries
-            ) and all(
-                item["configured"]["restrictions"]["subagent"]
-                for item in agent_summary.values()
+            def _surface_summary_ok(summary: dict) -> bool:
+                return bool(
+                    summary["restrictions"]["shell"]
+                    and summary["restrictions"]["webfetch"]
+                    and summary["restrictions"]["websearch"]
+                    and summary["restrictions"]["subagent"]
+                    and summary["restrictions"]["external_directory"]
+                    and summary["edit_workspace_allowed"]
+                    and summary["shell_permissions_ordered"]
+                    and summary["env_read_denied"]
+                )
+
+            all_restrictions_ok = bool(
+                _surface_summary_ok(global_summary)
+                and _surface_summary_ok(build_summary)
+                and all(
+                    item["configured"]["agent_read_only_ok"]
+                    and item["resolved"]["agent_read_only_ok"]
+                    and item["configured"]["restrictions"]["subagent"]
+                    and item["resolved"]["restrictions"]["subagent"]
+                    and item["configured"]["env_read_denied"]
+                    and item["resolved"]["env_read_denied"]
+                    for item in agent_summary.values()
+                )
             )
             permissions_resolution = {
                 "expected_skill_rules": expected_skill_permissions(),
@@ -653,9 +673,11 @@ def collect_native_skills_evidence(
                 ),
                 "all_restrictions_preserved": all_restrictions_ok,
                 "restriction_scope": (
-                    "Les agents configures declarent explicitement skill + subagent deny ; "
-                    "les restrictions edit/shell/reseau/external_directory et .env sont "
-                    "globales et apparaissent fusionnees dans les permissions resolues."
+                    "Les permissions globales autorisent l'edition workspace et une "
+                    "allowlist shell exacte apres refus par defaut, tout en refusant "
+                    "webfetch/websearch/external_directory et .env. Les quatre agents "
+                    "redefinissent explicitement les refus edit/shell/reseau/"
+                    "external_directory/subagent */.env : ils restent en lecture seule."
                 ),
                 "all_agents_subagent": all(
                     item["mode"] == "subagent"

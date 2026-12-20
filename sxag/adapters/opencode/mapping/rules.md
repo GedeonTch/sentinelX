@@ -42,6 +42,10 @@ charge.
   entrees (1 release derivee + 1 Router + 8 references Core).
 - Aucun fichier n'est copie dans `.opencode/` ; aucune seconde source
   d'instructions n'est creee.
+- Le chargement reste en lecture seule ; les permissions globales d'edition
+  workspace et l'allowlist shell SXAG (checkpoints Shared Memory, validation
+  et rendu de l'adapter, test dedie) ne ajoutent aucune source normative et
+  refusent toute ecriture externe au workspace.
 
 ## Etat
 

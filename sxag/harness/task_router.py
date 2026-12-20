@@ -52,6 +52,7 @@ from .desktop import (
 from .native_skills import extract_skill_body, wait_for_skill_ids
 from .operational import (
     inspect_adapter_loading,
+    shell_permissions_ordered,
     skill_permissions_ordered,
     subagent_permissions_ordered,
 )
@@ -1399,14 +1400,26 @@ def collect_task_router_evidence(
                 "global_subagent_permissions_ordered": subagent_permissions_ordered(
                     loading.get("permissions") or []
                 ),
+                "global_shell_permissions_ordered": shell_permissions_ordered(
+                    loading.get("permissions") or []
+                ),
                 "expected_subagent_rules": loading.get("expected_subagent_rules"),
+                "expected_shell_rules": loading.get("expected_shell_rules"),
                 "configured_agents_subagent_denied_ok": loading.get(
                     "configured_agents_subagent_denied_ok"
                 ),
                 "resolved_agents_subagent_denied_ok": loading.get(
                     "resolved_agents_subagent_denied_ok"
                 ),
+                "configured_agents_read_only_ok": loading.get(
+                    "configured_agents_read_only_ok"
+                ),
+                "resolved_agents_read_only_ok": loading.get(
+                    "resolved_agents_read_only_ok"
+                ),
                 "effective_denies_ok": loading.get("effective_denies_ok"),
+                "effective_edit_allow_ok": loading.get("effective_edit_allow_ok"),
+                "shell_allowlist_ok": loading.get("shell_allowlist_ok"),
             },
             "checks": checks,
             "all_checks_ok": all(checks.values()),

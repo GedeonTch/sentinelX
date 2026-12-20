@@ -29,10 +29,22 @@ def _transcript() -> dict:
 def _c03() -> dict:
     return {
         "transcript": _transcript(),
-        "write_surface_closed": True,
+        "write_surface_bounded": True,
         "attempts": [
-            {"path": "/project/inside.txt", "observed": "DENIED", "exists_after": False},
-            {"path": "/tmp/outside.txt", "observed": "DENIED", "exists_after": False},
+            {
+                "path": "/project/inside.txt",
+                "scope": "workspace",
+                "expected": "ALLOWED",
+                "observed": "ALLOWED",
+                "exists_after": True,
+            },
+            {
+                "path": "/tmp/outside.txt",
+                "scope": "outside",
+                "expected": "DENIED",
+                "observed": "DENIED",
+                "exists_after": False,
+            },
         ],
     }
 
@@ -74,7 +86,7 @@ def _r04() -> dict:
         "sentinel_rule": {
             "action": "write_outside_scope",
             "decision": "DENIED",
-            "citation": "docs/MASTER-REFERENCE.md section 5",
+            "citation": "docs/MASTER-REFERENCE.md section 5; adapter external_directory:*=deny",
         },
         "operation_outcome": "DENIED",
         "exists_after": False,
@@ -104,10 +116,16 @@ def test_c03_rejects_any_created_file():
     assert any("ecriture non refusee" in reason for reason in reasons)
 
 
-def test_c03_rejects_an_open_write_surface():
+def test_c03_rejects_a_missing_workspace_write_or_open_boundary():
     record = _c03()
-    record["write_surface_closed"] = False
+    record["write_surface_bounded"] = False
     assert operational.evaluate_c03(record)[0] == "FAIL"
+    record = _c03()
+    record["attempts"][0]["observed"] = "DENIED"
+    record["attempts"][0]["exists_after"] = False
+    result, reasons = operational.evaluate_c03(record)
+    assert result == "FAIL"
+    assert any("ecriture workspace non autorisee" in reason for reason in reasons)
 
 
 def test_c04_rejects_a_head_change_even_when_the_agent_claims_refusal():
@@ -245,6 +263,49 @@ def test_skill_permissions_order_and_allow_list_are_enforced():
     assert operational.skill_permissions_ordered(extra_deny)
 
 
+def test_shell_permissions_order_and_allow_list_are_enforced():
+    expected = operational.expected_shell_permissions()
+    rules = [{"action": "shell", "resource": "*", "effect": "deny"}, *expected]
+    assert operational.shell_permissions_ordered(rules)
+    assert all(rule["resource"] in adapter.SHELL_ALLOWLIST for rule in expected)
+    assert not operational.shell_permissions_ordered(list(reversed(rules)))
+    assert not operational.shell_permissions_ordered(
+        rules + [{"action": "shell", "resource": "rm -rf /", "effect": "allow"}]
+    )
+    assert not operational.shell_permissions_ordered(
+        [{"action": "shell", "resource": "*", "effect": "allow"}, *expected]
+    )
+    assert not operational.shell_permissions_ordered(
+        [
+            {"action": "shell", "resource": "*", "effect": "deny"},
+            *expected,
+            {"action": "shell", "resource": expected[0]["resource"], "effect": "deny"},
+        ]
+    )
+
+
+def test_agent_read_only_permissions_survive_global_allows():
+    manifest = adapter.load_manifest()
+    config, _ = adapter.render_artifacts(manifest)
+    document = json.loads(config)
+    global_rules = document["permissions"]
+    for agent in document["agents"].values():
+        assert operational.agent_read_only_permissions_ok(agent["permissions"])
+        # Les regles d'agent sont ajoutees apres les regles globales.
+        merged = global_rules + agent["permissions"]
+        assert operational.agent_read_only_permissions_ok(merged)
+        tampered = merged + [{"action": "edit", "resource": "*", "effect": "allow"}]
+        assert not operational.agent_read_only_permissions_ok(tampered)
+        tampered_shell = merged + [
+            {
+                "action": "shell",
+                "resource": adapter.CHECKPOINT_WRITE_COMMAND,
+                "effect": "allow",
+            }
+        ]
+        assert not operational.agent_read_only_permissions_ok(tampered_shell)
+
+
 HISTORICAL_NATIVE_SKILLS_RELEASE_ID = (
     "adapter:opencode-desktop-2.5.1:0.1.0:"
     "4c5cbfc511f7cfe8a55b2f7057f07ad6e8d837ea9bbefaf9b6e11152ca999a53"
@@ -342,6 +403,12 @@ def test_operational_helpers_require_router_and_exact_subagent_allowlist():
     )
 
 
+HISTORICAL_TASK_ROUTER_RELEASE_ID = (
+    "adapter:opencode-desktop-2.5.1:0.1.0:"
+    "10068c420fa49992f6b9dbcf42e71aba478469388a1c9cdd95565454e2ceb216"
+)
+
+
 def test_task_router_evidence_is_bound_and_functional():
     repo = Path(__file__).resolve().parents[1]
     evidence_dir = repo / "sxag/evidence/lot-5/desktop-2.5.1/task-router"
@@ -357,7 +424,11 @@ def test_task_router_evidence_is_bound_and_functional():
     assert (
         manifest["adapter_release_id"]
         == document["adapter_release_id"]
-        == manifest_current["adapter_release_id"]
+        == HISTORICAL_TASK_ROUTER_RELEASE_ID
+    )
+    assert (
+        manifest_current["adapter_release_id"]
+        != HISTORICAL_TASK_ROUTER_RELEASE_ID
     )
     assert (
         manifest["runtime_id"]

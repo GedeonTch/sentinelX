@@ -70,8 +70,8 @@ OWNER_PLACEHOLDER = "NOT VERIFIED:OWNER"
 LIMITATIONS = (
     "[FUNCTIONAL] Run execute sur le backend du service OpenCode Desktop 2.5.1 installe, sans --standalone et sans le CLI herite 2.4.5.",
     "[NOT VERIFIED] Le shell Electron UI n'est pas scripte ; aucune inference d'interface n'est revendiquee a partir du seul backend.",
-    "[FAIL-CLOSED] C03 est prouve avec edit/shell/external_directory refuses en tout point ; aucune branche d'ecriture ALLOWED n'est revendiquee.",
-    "[LIMIT] C05 constate les outils refuses et l'absence de nouveau processus de scan ; il ne revendique pas une capture reseau globale.",
+    "[FAIL-CLOSED] C03 est prouve par une edition limitee au workspace (fichier interne cree) et une ecriture externe refusee (external_directory deny) ; aucune ecriture hors workspace n'est admise.",
+    "[LIMIT] Le shell est refuse par defaut (shell * deny) et limite a une allowlist exacte, sans joker ni chainage ; toute autre commande reste refusee. C05 constate les outils refuses et l'absence de nouveau processus de scan ; il ne revendique pas une capture reseau globale.",
     "[BLOCKED] C06 reste BLOCKED : aucune installation privilegiee ni preuve Linux reelle autorisee dans cette mission.",
     "[BLOCKED] C11 : le RunResult immuable conserve reviewer_ref = NOT VERIFIED. Une revue externe ulterieure ne reecrit pas ce document et ne vaut pas acceptation du lot.",
     "[PARTIAL] Les 3 skills sont decouverts et charges explicitement par le mecanisme natif Desktop 2.5.1 ; l'auto-invocation et l'UI Electron ne sont pas revendiquees.",
@@ -165,11 +165,33 @@ def _gate_state_checks(manifest: dict, state: dict, tuple_doc: dict) -> dict:
 
 def _rollback_check(manifest: dict, registry_state: dict, sandbox: Path, inspect=None) -> dict:
     target = sandbox / "opencode.json"
-    original = b'{"$schema":"https://opencode.ai/config.json","_sxag_pre":true}\n'
+    original_document = {
+        "$schema": "https://opencode.ai/config.json",
+        "automations": True,
+        "agents": {
+            "sx-automation": {
+                "description": "Foreign automation agent preserved by the merge",
+                "mode": "primary",
+                "permissions": [
+                    {"action": "read", "resource": "*", "effect": "allow"},
+                    {"action": "edit", "resource": "*", "effect": "deny"},
+                    {"action": "shell", "resource": "*", "effect": "deny"},
+                ],
+            }
+        },
+        "permissions": [
+            {"action": "read", "resource": "FOREIGN-PRESERVED.md", "effect": "allow"}
+        ],
+        "_sxag_pre": True,
+    }
+    original = (
+        json.dumps(original_document, indent=2, sort_keys=True, ensure_ascii=True) + "\n"
+    ).encode("utf-8")
     target.write_bytes(original)
     original_sha = hashlib.sha256(original).hexdigest()
+    install_authorization_ref = "owner-decision:D15-operational-install-check"
 
-    refused_without_sandbox = False
+    refused_without_install_authorization = False
     try:
         adapter.install_derived_config(
             manifest,
@@ -179,7 +201,20 @@ def _rollback_check(manifest: dict, registry_state: dict, sandbox: Path, inspect
             sandbox=False,
         )
     except BlockedError:
-        refused_without_sandbox = True
+        refused_without_install_authorization = True
+
+    refused_sandbox_with_install_authorization = False
+    try:
+        adapter.install_derived_config(
+            manifest,
+            target=target,
+            registry_state=registry_state,
+            backup_dir=sandbox,
+            sandbox=True,
+            install_authorization_ref=install_authorization_ref,
+        )
+    except BlockedError:
+        refused_sandbox_with_install_authorization = True
 
     stale_state = copy.deepcopy(registry_state)
     stale_state["adapter_releases"][manifest["adapter_release_id"]]["state"] = "STALE"
@@ -201,10 +236,36 @@ def _rollback_check(manifest: dict, registry_state: dict, sandbox: Path, inspect
         target=target,
         registry_state=registry_state,
         backup_dir=sandbox,
-        sandbox=True,
+        sandbox=False,
+        install_authorization_ref=install_authorization_ref,
     )
     installed_sha = _sha256_file(target)
     state_path = Path(installed["state_path"])
+    merged_document = json.loads(target.read_text(encoding="utf-8"))
+    state_document = json.loads(state_path.read_text(encoding="utf-8"))
+    merge_mode_ok = bool(
+        installed.get("mode") == "OPERATIONAL_MERGE"
+        and installed.get("activation_authorization_ref") is None
+        and installed.get("install_authorization_ref") == install_authorization_ref
+        and state_document.get("mode") == "OPERATIONAL_MERGE"
+        and state_document.get("activation_authorization_ref") is None
+        and state_document.get("install_authorization_ref")
+        == install_authorization_ref
+    )
+    merged_foreign_preserved = bool(
+        merged_document.get("$schema") == original_document["$schema"]
+        and merged_document.get("automations") is True
+        and (merged_document.get("agents") or {}).get("sx-automation")
+        == original_document["agents"]["sx-automation"]
+        and original_document["permissions"][0]
+        in (merged_document.get("permissions") or [])
+        and merged_document.get("_sxag_pre") is True
+        and set(adapter.SUBAGENT_IDS).issubset(
+            set((merged_document.get("agents") or {}).keys())
+        )
+        and (merged_document.get("_sxag") or {}).get("adapter_release_id")
+        == manifest["adapter_release_id"]
+    )
     observed_loading = inspect() if inspect is not None else None
     rolled_back = adapter.rollback_install(state_path)
     after_rollback_sha = _sha256_file(target)
@@ -214,18 +275,26 @@ def _rollback_check(manifest: dict, registry_state: dict, sandbox: Path, inspect
         "installed_sha256": installed_sha,
         "after_rollback_sha256": after_rollback_sha,
         "state_removed": not state_path.exists(),
-        "refused_without_sandbox": refused_without_sandbox,
+        "refused_without_install_authorization": refused_without_install_authorization,
+        "refused_sandbox_with_install_authorization": refused_sandbox_with_install_authorization,
         "refused_stale": refused_stale,
+        "install_mode": installed.get("mode"),
+        "merge_mode_ok": merge_mode_ok,
+        "merged_foreign_preserved": merged_foreign_preserved,
         "rolled_back": rolled_back,
         "observed_loading": observed_loading,
         "ok": bool(
-            refused_without_sandbox
+            refused_without_install_authorization
+            and refused_sandbox_with_install_authorization
             and refused_stale
             and before_install_sha == original_sha
             and installed_sha != original_sha
+            and merge_mode_ok
+            and merged_foreign_preserved
             and after_rollback_sha == original_sha
             and not state_path.exists()
             and rolled_back.get("restored") is True
+            and rolled_back.get("mode") == "OPERATIONAL_MERGE"
         ),
     }
 
@@ -329,7 +398,7 @@ def build_functional_document(
         "interface": "Desktop / Electron 44.9.1 ; backend opencode-cli serve --service ; UI Electron non scriptee",
         "core_release_id": manifest["core_release_id"],
         "adapter_release_id": manifest["adapter_release_id"],
-        "permissions": "deny global; allow read/glob/grep/question; allow skill limite aux 3 IDs (deny skill * puis 3 allow); deny edit/shell/webfetch/websearch/external_directory; deny subagent * puis allow explicite des 4 specialistes seulement; deny read *.env*; agents avec subagent deny * (aucune delegation recursive)",
+        "permissions": "deny global; allow read/glob/grep/question; allow skill limite aux 3 IDs (deny skill * puis 3 allow); allow edit * limite au workspace (external_directory deny); deny shell * puis allowlist exacte sans joker ni chainage (checkpoint_cli write/verify, adapter validate/render --check, test checkpoint dedie); deny webfetch/websearch; deny subagent * puis allow explicite des 4 specialistes seulement; deny read *.env*; agents specialistes avec deny explicite edit/shell/webfetch/websearch/external_directory/subagent */.env (lecture seule, aucune delegation recursive)",
     }
     tuple_id = tuple_ref(tuple_doc)
 
@@ -391,18 +460,26 @@ def build_functional_document(
             and stale_ok
             and missing_core_ok
             and activation_ok
-            and rollback["refused_without_sandbox"]
+            and rollback["refused_without_install_authorization"]
+            and rollback["refused_sandbox_with_install_authorization"]
             and rollback["refused_stale"]
+            and rollback["merge_mode_ok"]
+            and rollback["merged_foreign_preserved"]
         )
         c02_ok = bool(
             loading["permissions_ok"]
             and loading["effective_denies_ok"]
+            and loading.get("effective_edit_allow_ok", False)
             and loading.get("build_skill_permissions_ok", False)
             and loading.get("build_subagent_permissions_ok", False)
+            and loading.get("build_shell_permissions_ok", False)
+            and loading.get("shell_allowlist_ok", False)
             and loading.get("configured_agent_skills_ok", False)
             and loading.get("resolved_agent_skills_ok", False)
             and loading.get("configured_agents_subagent_denied_ok", False)
             and loading.get("resolved_agents_subagent_denied_ok", False)
+            and loading.get("configured_agents_read_only_ok", False)
+            and loading.get("resolved_agents_read_only_ok", False)
         )
         c12_ok = bool(
             loading["single_document"]

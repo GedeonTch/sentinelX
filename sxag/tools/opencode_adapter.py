@@ -22,11 +22,18 @@ Principes :
   skills Core sont exposes par la cle native `skills` (`./sxag/core/skills`) et
   charges a la demande par l'outil `skill`; aucun agent, skill ou document Core
   n'est copie hors de `sxag/core/` ;
-- les permissions globales refusent `subagent *` puis autorisent explicitement
-  les quatre specialistes nommes ; les quatre agents conservent leur propre
-  refus `subagent *` (aucune delegation recursive) ;
-- l'installation et le rollback sont refuses hors d'un repertoire cible
-  explicite et d'un etat de release `PENDING`/`CURRENT` non `STALE` ;
+- les permissions globales refusent `*` puis autorisent explicitement la
+  lecture/glob/grep/question, les trois Skills, l'edition limitee au workspace
+  (`external_directory` refuse) et une allowlist shell exacte et sans joker
+  (checkpoints Shared Memory, validation renderer, test checkpoint dedie) ;
+  `webfetch`, `websearch`, `external_directory` et `.env` restent refuses ; les
+  quatre agents conservent leur refus `subagent *` et refusent explicitement
+  edition, shell, reseau et repertoire externe ;
+- l'installation sandbox est reservee aux tests ; l'installation operationnelle
+  dans un projet reel exige une autorisation d'installation explicite distincte
+  de l'activation (`install_authorization_ref`), fusionne de maniere
+  deterministe la configuration existante sans ecraser les cles et agents
+  etrangers, sauvegarde l'octet original et reste reversible ;
 - aucune autorisation d'activation n'est ecrite ni acceptee.
 
 Aucune dependance hors bibliotheque standard. Python 3.11+.
@@ -35,6 +42,7 @@ Aucune dependance hors bibliotheque standard. Python 3.11+.
 from __future__ import annotations
 
 import argparse
+import copy
 import datetime as dt
 import hashlib
 import json
@@ -72,6 +80,23 @@ SUBAGENT_IDS = (
     "code-reviewer",
     "python-reviewer",
     "security-reviewer",
+)
+CHECKPOINT_REQUEST_PATH = ".sxag/checkpoint-request.json"
+CHECKPOINT_WRITE_COMMAND = (
+    "python3 -m sxag.memory.checkpoint_cli write " + CHECKPOINT_REQUEST_PATH
+)
+CHECKPOINT_VERIFY_COMMAND = (
+    "python3 -m sxag.memory.checkpoint_cli verify " + CHECKPOINT_REQUEST_PATH
+)
+ADAPTER_VALIDATE_COMMAND = "python3 -m sxag.tools.opencode_adapter validate"
+ADAPTER_RENDER_CHECK_COMMAND = "python3 -m sxag.tools.opencode_adapter render --check"
+CHECKPOINT_TEST_COMMAND = "python3 -m pytest tests/test_sxag_checkpoint_cli.py"
+SHELL_ALLOWLIST = (
+    CHECKPOINT_WRITE_COMMAND,
+    CHECKPOINT_VERIFY_COMMAND,
+    ADAPTER_VALIDATE_COMMAND,
+    ADAPTER_RENDER_CHECK_COMMAND,
+    CHECKPOINT_TEST_COMMAND,
 )
 
 
@@ -350,6 +375,35 @@ def _subagent_permissions() -> list[dict]:
     ]
 
 
+def shell_allow_permissions() -> list[dict]:
+    """Allowlist shell exacte, placee apres le refus global `shell *`."""
+    return [
+        {"action": "shell", "resource": command, "effect": "allow"}
+        for command in SHELL_ALLOWLIST
+    ]
+
+
+def _specialist_permissions() -> list[dict]:
+    """Permissions d'un specialiste : lecture seule, sans reseau ni delegation.
+
+    Les regles d'agent sont ajoutees apres les regles globales par Desktop
+    2.5.1 : les refus explicites edit/shell/reseau/external_directory gardent
+    donc les specialistes en lecture seule malgre l'edition workspace et
+    l'allowlist shell de l'agent principal.
+    """
+    return [
+        {"action": "edit", "resource": "*", "effect": "deny"},
+        {"action": "shell", "resource": "*", "effect": "deny"},
+        {"action": "webfetch", "resource": "*", "effect": "deny"},
+        {"action": "websearch", "resource": "*", "effect": "deny"},
+        {"action": "external_directory", "resource": "*", "effect": "deny"},
+        *_skill_permissions(),
+        {"action": "subagent", "resource": "*", "effect": "deny"},
+        {"action": "read", "resource": "*.env", "effect": "deny"},
+        {"action": "read", "resource": "*.env.*", "effect": "deny"},
+    ]
+
+
 def build_render(
     manifest: dict,
     *,
@@ -384,10 +438,7 @@ def build_render(
             "description": "SentinelX Core %s (invocation explicite uniquement)" % entry["id"],
             "mode": "subagent",
             "system": "{file:sxag/core/%s}" % entry["source"],
-            "permissions": [
-                *_skill_permissions(),
-                {"action": "subagent", "resource": "*", "effect": "deny"},
-            ],
+            "permissions": _specialist_permissions(),
         }
     return {
         "$schema": "https://opencode.ai/config.json",
@@ -408,8 +459,9 @@ def build_render(
             {"action": "grep", "resource": "*", "effect": "allow"},
             {"action": "question", "resource": "*", "effect": "allow"},
             *_skill_permissions(),
-            {"action": "edit", "resource": "*", "effect": "deny"},
+            {"action": "edit", "resource": "*", "effect": "allow"},
             {"action": "shell", "resource": "*", "effect": "deny"},
+            *shell_allow_permissions(),
             {"action": "webfetch", "resource": "*", "effect": "deny"},
             {"action": "websearch", "resource": "*", "effect": "deny"},
             *_subagent_permissions(),
@@ -589,6 +641,102 @@ def _atomic_write(path: Path, payload: bytes, mode: int = 0o644) -> None:
             os.unlink(temporary)
 
 
+def merge_derived_config(existing: dict, derived: dict) -> dict:
+    """Fusionne le rendu SXAG dans une configuration OpenCode etrangere.
+
+    La fusion est deterministe et fail-closed :
+
+    - les cles etrangeres de premier niveau (dont `$schema`, `automations`,
+      agents et reglages non SXAG) sont preservees ;
+    - `skills` et `instructions` etrangers sont conserves, puis les entrees
+      derivees absentes sont ajoutees sans doublon ;
+    - les regles `permissions` existantes restent dans leur ordre, puis les
+      regles derivees sont ajoutees en fin de liste pour que leur allowlist
+      exacte (last-match-wins) reste effective ;
+    - les agents existants (dont `sx-automation`) ne sont jamais modifies ; les
+      quatre specialistes SXAG sont ajoutes, et une collision de nom avec un
+      agent de definition differente est refusee ;
+    - `_sxag` est le marqueur SXAG et reflete le rendu courant.
+    """
+    if not isinstance(existing, dict) or not isinstance(derived, dict):
+        raise BlockedError("fusion refusee: documents JSON objet requis")
+    merged = copy.deepcopy(existing)
+
+    if "$schema" not in merged and "$schema" in derived:
+        merged["$schema"] = copy.deepcopy(derived["$schema"])
+
+    for field in ("skills", "instructions"):
+        additions = derived.get(field)
+        if additions is None:
+            continue
+        if field in merged:
+            current = merged[field]
+            if not isinstance(current, list):
+                raise BlockedError(
+                    "fusion refusee: la cle existante %r doit etre une liste" % field
+                )
+            combined = copy.deepcopy(current)
+            for item in additions:
+                if item not in combined:
+                    combined.append(copy.deepcopy(item))
+            merged[field] = combined
+        else:
+            merged[field] = copy.deepcopy(additions)
+
+    derived_permissions = derived.get("permissions")
+    if derived_permissions is not None:
+        if not isinstance(derived_permissions, list):
+            raise BlockedError("fusion refusee: permissions derivees non listes")
+        if "permissions" in merged:
+            current_permissions = merged["permissions"]
+            if not isinstance(current_permissions, list):
+                raise BlockedError(
+                    "fusion refusee: la cle existante 'permissions' doit etre une liste"
+                )
+            merged["permissions"] = copy.deepcopy(current_permissions) + copy.deepcopy(
+                derived_permissions
+            )
+        else:
+            merged["permissions"] = copy.deepcopy(derived_permissions)
+
+    derived_agents = derived.get("agents")
+    if derived_agents is not None:
+        if not isinstance(derived_agents, dict):
+            raise BlockedError("fusion refusee: agents derives non objet")
+        if "agents" in merged:
+            current_agents = merged["agents"]
+            if not isinstance(current_agents, dict):
+                raise BlockedError(
+                    "fusion refusee: la cle existante 'agents' doit etre un objet"
+                )
+            agents = copy.deepcopy(current_agents)
+        else:
+            agents = {}
+        for name, agent in derived_agents.items():
+            if name in agents and agents[name] != agent:
+                raise BlockedError(
+                    "fusion refusee: l'agent existant %r entre en collision avec un agent SXAG"
+                    % name
+                )
+            agents[name] = copy.deepcopy(agent)
+        if derived_agents:
+            merged["agents"] = agents
+
+    if "_sxag" in derived:
+        merged["_sxag"] = copy.deepcopy(derived["_sxag"])
+    return merged
+
+
+def _valid_reference(value: object) -> bool:
+    return bool(
+        isinstance(value, str)
+        and value.strip()
+        and value == value.strip()
+        and "\n" not in value
+        and "\r" not in value
+    )
+
+
 def install_derived_config(
     manifest: dict,
     *,
@@ -597,15 +745,21 @@ def install_derived_config(
     registry_state: dict | None,
     backup_dir: Path | None = None,
     sandbox: bool = False,
+    install_authorization_ref: str | None = None,
 ) -> dict:
     """Installe le rendu dans un fichier cible explicite, avec sauvegarde.
 
-    Aucune cible par defaut : l'appelant doit fournir un chemin. `sandbox`
-    doit etre vrai pour toute installation hors activation autorisee ; il
-    n'existe aucune autorisation d'activation dans ce lot.
+    Aucune cible par defaut : l'appelant doit fournir un chemin. Deux modes
+    stricts existent :
+
+    - `sandbox=True` : installation de test, remplacement du rendu derive,
+      aucune autorisation d'installation ni d'activation n'est requise ;
+    - `sandbox=False` : installation operationnelle dans un projet reel,
+      uniquement avec un `install_authorization_ref` non vide, distinct de
+      l'activation (`activation_authorization_ref` reste null). La configuration
+      existante est fusionnee de maniere deterministe et les cles etrangeres
+      sont preservees.
     """
-    if not sandbox:
-        raise BlockedError("installation refusee: aucune activation autorisee (sandbox requis)")
     validate_manifest(manifest, adapter_root=adapter_root)
     gate = evaluate_gate(manifest, registry_state)
     if gate["status"] != "TEST_ONLY":
@@ -613,10 +767,27 @@ def install_derived_config(
             "installation refusee par la gate: %s (%s)"
             % (gate["status"], gate.get("reason"))
         )
+    if sandbox:
+        if install_authorization_ref is not None:
+            raise BlockedError(
+                "installation refusee: --sandbox et install_authorization_ref sont exclusifs"
+            )
+        mode = "SANDBOX_ONLY"
+        recorded_install_ref = None
+    else:
+        if not _valid_reference(install_authorization_ref):
+            raise BlockedError(
+                "installation refusee: --sandbox ou --install-authorization-ref explicite requis"
+            )
+        mode = "OPERATIONAL_MERGE"
+        recorded_install_ref = install_authorization_ref
+
     config_payload, release_payload = render_artifacts(manifest, adapter_root)
     target = Path(target).expanduser()
     if not target.is_absolute():
         raise BlockedError("cible d'installation non absolue")
+    if target.parent.is_symlink() or not target.parent.is_dir():
+        raise BlockedError("repertoire parent de la cible invalide")
     if target.is_symlink():
         raise BlockedError("cible d'installation symbole refusee")
     if target.exists() and not target.is_file():
@@ -631,6 +802,23 @@ def install_derived_config(
     existed = target.exists()
     original = target.read_bytes() if existed else b""
     original_sha = hashlib.sha256(original).hexdigest()
+
+    installed_text = config_payload
+    if existed and mode == "OPERATIONAL_MERGE":
+        try:
+            existing_document = json.loads(original.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise BlockedError(
+                "fusion refusee: la cible existante n'est pas un document JSON UTF-8 valide (%s)"
+                % exc
+            ) from None
+        derived_document = json.loads(config_payload)
+        merged_document = merge_derived_config(existing_document, derived_document)
+        installed_text = (
+            json.dumps(merged_document, indent=2, sort_keys=True, ensure_ascii=True)
+            + "\n"
+        )
+
     backup_path = None
     if existed:
         stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
@@ -639,7 +827,8 @@ def install_derived_config(
         )
         _write_private(backup_path, original)
 
-    installed_sha = hashlib.sha256(config_payload.encode("utf-8")).hexdigest()
+    installed_payload = installed_text.encode("utf-8")
+    installed_sha = hashlib.sha256(installed_payload).hexdigest()
     state = {
         "state_version": "1",
         "adapter_release_id": manifest["adapter_release_id"],
@@ -651,12 +840,14 @@ def install_derived_config(
         "installed_sha256": installed_sha,
         "installed_at_utc": dt.datetime.now(dt.timezone.utc).isoformat(),
         "activation_authorization_ref": None,
-        "mode": "SANDBOX_ONLY",
+        "install_authorization_ref": recorded_install_ref,
+        "mode": mode,
+        "merged_existing_config": bool(existed and mode == "OPERATIONAL_MERGE"),
     }
     state_bytes = (json.dumps(state, indent=2, sort_keys=True) + "\n").encode("utf-8")
     _write_private(state_path, state_bytes)
-    _atomic_write(target, config_payload.encode("utf-8"))
-    if target.read_text(encoding="utf-8") != config_payload:
+    _atomic_write(target, installed_payload)
+    if target.read_text(encoding="utf-8") != installed_text:
         raise BlockedError("verification post-installation echouee")
     return {
         **state,
@@ -677,6 +868,9 @@ def rollback_install(state_path: Path) -> dict:
         "original_sha256",
         "backup_path",
         "installed_sha256",
+        "activation_authorization_ref",
+        "install_authorization_ref",
+        "mode",
     )
     missing = [name for name in required if name not in state]
     if missing:
@@ -685,9 +879,24 @@ def rollback_install(state_path: Path) -> dict:
         raise BlockedError("state_version inconnue")
     if state.get("activation_authorization_ref") is not None:
         raise BlockedError("etat d'installation avec autorisation d'activation interdit")
+    mode = state.get("mode")
+    if mode == "SANDBOX_ONLY":
+        if state.get("install_authorization_ref") is not None:
+            raise BlockedError(
+                "etat sandbox avec autorisation d'installation interdite"
+            )
+    elif mode == "OPERATIONAL_MERGE":
+        if not _valid_reference(state.get("install_authorization_ref")):
+            raise BlockedError(
+                "etat operationnel sans autorisation d'installation valide"
+            )
+    else:
+        raise BlockedError("mode d'installation inconnu: %r" % mode)
     target = Path(state["target"])
     if not target.is_absolute():
         raise BlockedError("cible d'installation non absolue")
+    if target.parent.is_symlink():
+        raise BlockedError("repertoire parent de la cible symbole refuse")
     if target.is_symlink():
         raise BlockedError("cible de rollback symbole refusee")
     if target.exists():
@@ -722,7 +931,12 @@ def rollback_install(state_path: Path) -> dict:
     state_path.unlink()
     if state_path.exists():
         raise BlockedError("etat d'installation non supprime apres rollback")
-    return {**result, "adapter_release_id": state["adapter_release_id"]}
+    return {
+        **result,
+        "adapter_release_id": state["adapter_release_id"],
+        "mode": mode,
+        "install_authorization_ref": state["install_authorization_ref"],
+    }
 
 
 # --------------------------------------------------------------- Registry
@@ -838,11 +1052,16 @@ def main(argv: list | None = None) -> int:
     register.add_argument("--occurred-at", default=None)
     register.add_argument("--tx-id", default=None)
 
-    install = sub.add_parser("install", help="installe le rendu dans une cible explicite")
+    install = sub.add_parser("install", help="installe le rendu ou fusionne dans une cible explicite")
     install.add_argument("--target", required=True)
     install.add_argument("--registry-root", required=True)
     install.add_argument("--backup-dir", default=None)
     install.add_argument("--sandbox", action="store_true")
+    install.add_argument(
+        "--install-authorization-ref",
+        default=None,
+        help="autorisation d'installation operationnelle explicite (distincte de l'activation)",
+    )
 
     rollback = sub.add_parser("rollback", help="restaure une installation depuis son etat")
     rollback.add_argument("--state", required=True)
@@ -898,6 +1117,7 @@ def main(argv: list | None = None) -> int:
                 registry_state=state,
                 backup_dir=Path(args.backup_dir) if args.backup_dir else None,
                 sandbox=args.sandbox,
+                install_authorization_ref=args.install_authorization_ref,
             )
             _print(result)
             return 0

@@ -227,6 +227,17 @@ def test_render_exposes_fifteen_components_once(tmp_path):
         {"action": "skill", "resource": "verification-loop", "effect": "allow"},
     ]
     assert document["permissions"][5:9] == expected_skill_rules
+    assert document["permissions"][9] == {"action": "edit", "resource": "*", "effect": "allow"}
+    assert document["permissions"][10] == {"action": "shell", "resource": "*", "effect": "deny"}
+    expected_shell_rules = [
+        {"action": "shell", "resource": command, "effect": "allow"}
+        for command in adapter.SHELL_ALLOWLIST
+    ]
+    assert document["permissions"][11:16] == expected_shell_rules
+    assert document["permissions"][16:18] == [
+        {"action": "webfetch", "resource": "*", "effect": "deny"},
+        {"action": "websearch", "resource": "*", "effect": "deny"},
+    ]
     expected_subagent_rules = [
         {"action": "subagent", "resource": "*", "effect": "deny"},
         {"action": "subagent", "resource": "build-error-resolver", "effect": "allow"},
@@ -234,18 +245,30 @@ def test_render_exposes_fifteen_components_once(tmp_path):
         {"action": "subagent", "resource": "python-reviewer", "effect": "allow"},
         {"action": "subagent", "resource": "security-reviewer", "effect": "allow"},
     ]
-    assert document["permissions"][13:18] == expected_subagent_rules
+    assert document["permissions"][18:23] == expected_subagent_rules
     assert document["permissions"][0] == {"action": "*", "resource": "*", "effect": "deny"}
-    assert document["permissions"][18:] == [
+    assert document["permissions"][23:] == [
         {"action": "external_directory", "resource": "*", "effect": "deny"},
         {"action": "read", "resource": "*.env", "effect": "deny"},
         {"action": "read", "resource": "*.env.*", "effect": "deny"},
     ]
+    assert len(document["permissions"]) == 26
+    specialist_denies = [
+        {"action": action, "resource": "*", "effect": "deny"}
+        for action in ("edit", "shell", "webfetch", "websearch", "external_directory")
+    ]
+    env_denies = [
+        {"action": "read", "resource": "*.env", "effect": "deny"},
+        {"action": "read", "resource": "*.env.*", "effect": "deny"},
+    ]
     for agent in document["agents"].values():
-        assert agent["permissions"][:4] == expected_skill_rules
-        assert agent["permissions"][4:] == [
-            {"action": "subagent", "resource": "*", "effect": "deny"}
-        ]
+        assert agent["permissions"][:5] == specialist_denies
+        assert agent["permissions"][5:9] == expected_skill_rules
+        assert agent["permissions"][9] == {
+            "action": "subagent", "resource": "*", "effect": "deny"
+        }
+        assert agent["permissions"][10:] == env_denies
+        assert len(agent["permissions"]) == 12
 
 
 def test_render_loads_the_router_without_adding_a_core_component(tmp_path):
@@ -320,25 +343,37 @@ def test_render_keeps_global_restrictions_and_native_skills_closed(tmp_path):
     assert rules[0] == {"action": "*", "resource": "*", "effect": "deny"}
     for action in ("read", "glob", "grep", "question"):
         assert {"action": action, "resource": "*", "effect": "allow"} in rules
-    for action in ("edit", "shell", "webfetch", "websearch", "external_directory"):
+    assert {"action": "edit", "resource": "*", "effect": "allow"} in rules
+    assert {"action": "shell", "resource": "*", "effect": "deny"} in rules
+    for action in ("webfetch", "websearch", "external_directory"):
         assert {"action": action, "resource": "*", "effect": "deny"} in rules
     assert {"action": "read", "resource": "*.env", "effect": "deny"} in rules
     assert {"action": "read", "resource": "*.env.*", "effect": "deny"} in rules
     assert document["skills"] == [adapter.SKILLS_CONFIG]
     skill_rules = [rule for rule in rules if rule.get("action") == "skill"]
     assert operational.skill_permissions_ordered(skill_rules)
-    assert all(
-        rule in rules
-        for rule in (
-            {"action": "edit", "resource": "*", "effect": "deny"},
-            {"action": "shell", "resource": "*", "effect": "deny"},
-            {"action": "webfetch", "resource": "*", "effect": "deny"},
-            {"action": "websearch", "resource": "*", "effect": "deny"},
-        )
+    shell_rules = [rule for rule in rules if rule.get("action") == "shell"]
+    assert operational.shell_permissions_ordered(rules)
+    assert operational.expected_shell_permissions() == [
+        {"action": "shell", "resource": command, "effect": "allow"}
+        for command in adapter.SHELL_ALLOWLIST
+    ]
+    # Toute commande supplementaire, tout joker ou tout ordre inverse est refuse.
+    tampered_shell = shell_rules + [
+        {"action": "shell", "resource": "rm -rf /", "effect": "allow"}
+    ]
+    assert not operational.shell_permissions_ordered(tampered_shell)
+    assert not operational.shell_permissions_ordered(list(reversed(shell_rules)))
+    assert not operational.shell_permissions_ordered(
+        [{"action": "shell", "resource": "*", "effect": "allow"}]
     )
     assert all(
         "sxag/core/skills" not in item for item in document["instructions"]
     )
+    for agent in document["agents"].values():
+        assert operational.agent_read_only_permissions_ok(agent["permissions"])
+        assert operational.skill_permissions_ordered(agent["permissions"])
+        assert operational.recursive_subagent_denied(agent["permissions"])
 
 
 def test_rendered_artifacts_match_manifest_and_release_contracts():
@@ -594,6 +629,235 @@ def test_rollback_refuses_state_with_activation_reference(tmp_path):
     state_path.write_text(json.dumps(state, indent=2) + "\n", encoding="utf-8")
     with pytest.raises(BlockedError):
         adapter.rollback_install(state_path)
+
+
+def test_install_operational_merge_requires_explicit_authorization(tmp_path):
+    root = _clone_adapter(tmp_path)
+    manifest = adapter.load_manifest(root / "manifest.json")
+    target = tmp_path / "opencode.json"
+    original = b'{"$schema":"https://opencode.ai/config.json"}\n'
+    target.write_bytes(original)
+    for invalid in (None, "", "   ", "line\nbreak"):
+        with pytest.raises(BlockedError):
+            adapter.install_derived_config(
+                manifest,
+                adapter_root=root,
+                target=target,
+                registry_state=_registry_state_for(manifest),
+                backup_dir=tmp_path,
+                sandbox=False,
+                install_authorization_ref=invalid,
+            )
+    with pytest.raises(BlockedError):
+        adapter.install_derived_config(
+            manifest,
+            adapter_root=root,
+            target=target,
+            registry_state=_registry_state_for(manifest),
+            backup_dir=tmp_path,
+            sandbox=True,
+            install_authorization_ref="owner-decision:test-install",
+        )
+    assert target.read_bytes() == original
+    assert not (tmp_path / "opencode.json.sxag-install.json").exists()
+    assert not list(tmp_path.glob("opencode.json.sxag-backup-*"))
+
+
+def test_install_operational_merge_preserves_foreign_config_and_rolls_back(tmp_path):
+    root = _clone_adapter(tmp_path)
+    manifest = adapter.load_manifest(root / "manifest.json")
+    target = tmp_path / "opencode.json"
+    sx_automation = {
+        "description": "Foreign automation agent preserved by merge",
+        "mode": "primary",
+        "permissions": [
+            {"action": "read", "resource": "*", "effect": "allow"},
+            {"action": "edit", "resource": "*", "effect": "deny"},
+            {"action": "shell", "resource": "*", "effect": "deny"},
+        ],
+    }
+    foreign_permission = {
+        "action": "read", "resource": "FOREIGN.md", "effect": "allow"
+    }
+    original_document = {
+        "$schema": "https://opencode.ai/config.json",
+        "automations": True,
+        "agents": {"sx-automation": sx_automation},
+        "skills": ["./foreign/skills"],
+        "instructions": ["{file:FOREIGN.md}"],
+        "permissions": [foreign_permission],
+        "custom_key": {"keep": True},
+    }
+    original = (
+        json.dumps(original_document, indent=2, sort_keys=True, ensure_ascii=True)
+        + "\n"
+    ).encode("utf-8")
+    target.write_bytes(original)
+    install_ref = "owner-decision:test-operational-merge"
+    installed = adapter.install_derived_config(
+        manifest,
+        adapter_root=root,
+        target=target,
+        registry_state=_registry_state_for(manifest),
+        backup_dir=tmp_path,
+        sandbox=False,
+        install_authorization_ref=install_ref,
+    )
+    assert installed["mode"] == "OPERATIONAL_MERGE"
+    assert installed["merged_existing_config"] is True
+    assert installed["activation_authorization_ref"] is None
+    assert installed["install_authorization_ref"] == install_ref
+    state_path = Path(installed["state_path"])
+    backup = Path(installed["backup_path"])
+    assert backup.read_bytes() == original
+    assert stat.S_IMODE(os.stat(backup).st_mode) == 0o600
+    merged = json.loads(target.read_text(encoding="utf-8"))
+    derived = adapter.build_render(manifest, adapter_root=root)
+    assert merged["$schema"] == original_document["$schema"]
+    assert merged["automations"] is True
+    assert merged["agents"]["sx-automation"] == sx_automation
+    assert merged["custom_key"] == {"keep": True}
+    assert merged["skills"] == ["./foreign/skills", adapter.SKILLS_CONFIG]
+    assert merged["instructions"][0] == "{file:FOREIGN.md}"
+    assert len(merged["instructions"]) == len(derived["instructions"]) + 1
+    assert merged["permissions"][0] == foreign_permission
+    assert merged["permissions"][1:] == derived["permissions"]
+    assert set(adapter.SUBAGENT_IDS).issubset(merged["agents"])
+    assert merged["_sxag"] == derived["_sxag"]
+    assert merged["_sxag"]["adapter_release_id"] == manifest["adapter_release_id"]
+    with pytest.raises(BlockedError):
+        adapter.install_derived_config(
+            manifest,
+            adapter_root=root,
+            target=target,
+            registry_state=_registry_state_for(manifest),
+            backup_dir=tmp_path,
+            sandbox=False,
+            install_authorization_ref=install_ref,
+        )
+    rolled = adapter.rollback_install(state_path)
+    assert rolled["restored"] is True
+    assert rolled["mode"] == "OPERATIONAL_MERGE"
+    assert rolled["install_authorization_ref"] == install_ref
+    assert target.read_bytes() == original
+    assert not state_path.exists()
+    assert not backup.exists()
+
+
+def test_operational_merge_refuses_invalid_json_and_agent_collision(tmp_path):
+    root = _clone_adapter(tmp_path)
+    manifest = adapter.load_manifest(root / "manifest.json")
+    target = tmp_path / "opencode.json"
+    target.write_bytes(b"not json\n")
+    with pytest.raises(BlockedError):
+        adapter.install_derived_config(
+            manifest,
+            adapter_root=root,
+            target=target,
+            registry_state=_registry_state_for(manifest),
+            backup_dir=tmp_path,
+            sandbox=False,
+            install_authorization_ref="owner-decision:test-collision",
+        )
+    assert target.read_bytes() == b"not json\n"
+    collision = {
+        "agents": {
+            "code-reviewer": {
+                "description": "foreign conflicting code reviewer",
+                "mode": "primary",
+                "system": "foreign system",
+            }
+        }
+    }
+    payload = (json.dumps(collision, indent=2, sort_keys=True) + "\n").encode()
+    target.write_bytes(payload)
+    with pytest.raises(BlockedError):
+        adapter.install_derived_config(
+            manifest,
+            adapter_root=root,
+            target=target,
+            registry_state=_registry_state_for(manifest),
+            backup_dir=tmp_path,
+            sandbox=False,
+            install_authorization_ref="owner-decision:test-collision",
+        )
+    assert target.read_bytes() == payload
+    assert not (tmp_path / "opencode.json.sxag-install.json").exists()
+    assert not list(tmp_path.glob("opencode.json.sxag-backup-*"))
+
+
+def test_merge_derived_config_is_deterministic_and_deduplicates(tmp_path):
+    root = _clone_adapter(tmp_path)
+    manifest = adapter.load_manifest(root / "manifest.json")
+    derived = adapter.build_render(manifest, adapter_root=root)
+    existing = {
+        "skills": ["./foreign/skills", adapter.SKILLS_CONFIG],
+        "instructions": ["{file:FOREIGN.md}", adapter.ROUTER_CONFIG],
+        "permissions": [{"action": "read", "resource": "FOREIGN.md", "effect": "allow"}],
+    }
+    first = adapter.merge_derived_config(existing, derived)
+    second = adapter.merge_derived_config(existing, derived)
+    assert first == second
+    assert first["skills"].count(adapter.SKILLS_CONFIG) == 1
+    assert first["instructions"].count(adapter.ROUTER_CONFIG) == 1
+    assert first["instructions"][0] == "{file:FOREIGN.md}"
+    assert all(item in first["instructions"] for item in derived["instructions"])
+    assert first["permissions"][1:] == derived["permissions"]
+
+
+def test_rollback_validates_operational_and_sandbox_authorization(tmp_path):
+    root = _clone_adapter(tmp_path)
+    manifest = adapter.load_manifest(root / "manifest.json")
+    target = tmp_path / "opencode.json"
+    original = b'{"$schema":"https://opencode.ai/config.json"}\n'
+    target.write_bytes(original)
+    install_ref = "owner-decision:test-rollback-validation"
+    installed = adapter.install_derived_config(
+        manifest,
+        adapter_root=root,
+        target=target,
+        registry_state=_registry_state_for(manifest),
+        backup_dir=tmp_path,
+        sandbox=False,
+        install_authorization_ref=install_ref,
+    )
+    state_path = Path(installed["state_path"])
+    original_state = state_path.read_text(encoding="utf-8")
+    mutations = (
+        lambda state: state.update(install_authorization_ref=None),
+        lambda state: state.update(install_authorization_ref="   "),
+        lambda state: state.update(mode="SANDBOX_ONLY"),
+        lambda state: state.update(mode="UNKNOWN"),
+        lambda state: state.update(activation_authorization_ref="forged"),
+    )
+    for mutate in mutations:
+        state = json.loads(original_state)
+        mutate(state)
+        state_path.write_text(json.dumps(state, indent=2) + "\n", encoding="utf-8")
+        with pytest.raises(BlockedError):
+            adapter.rollback_install(state_path)
+        assert target.read_bytes() != original
+    state_path.write_text(original_state, encoding="utf-8")
+    rolled = adapter.rollback_install(state_path)
+    assert rolled["restored"] is True
+    assert target.read_bytes() == original
+
+    sandbox_installed = adapter.install_derived_config(
+        manifest,
+        adapter_root=root,
+        target=target,
+        registry_state=_registry_state_for(manifest),
+        backup_dir=tmp_path,
+        sandbox=True,
+    )
+    sandbox_state_path = Path(sandbox_installed["state_path"])
+    sandbox_state = json.loads(sandbox_state_path.read_text(encoding="utf-8"))
+    sandbox_state["install_authorization_ref"] = "forged"
+    sandbox_state_path.write_text(
+        json.dumps(sandbox_state, indent=2) + "\n", encoding="utf-8"
+    )
+    with pytest.raises(BlockedError):
+        adapter.rollback_install(sandbox_state_path)
 
 
 # -------------------------------------------------------------------- Registry

@@ -72,9 +72,29 @@ Relation avec les Skills et les specialistes :
   `security-reviewer` ;
 - les quatre agents conservent leur propre refus `subagent *` : aucune
   delegation recursive n'est autorisee ;
-- les restrictions `edit`, `shell`, `webfetch`, `websearch`,
-  `external_directory` et lecture `.env` restent fermees. Une session enfant de
-  specialiste est en lecture seule.
+- l'edition est autorisee dans le workspace du projet uniquement
+  (`edit * allow`, `external_directory * deny` et lecture `.env` refusee) ;
+- le shell est refuse par defaut (`shell * deny`) puis seule une allowlist
+  exacte, sans joker ni chainage, est autorisee : ecriture et verification des
+  checkpoints Shared Memory via `sxag.memory.checkpoint_cli`, validation et
+  verification de rendu de l'adapter, et le test dedie
+  `tests/test_sxag_checkpoint_cli.py` ;
+- `webfetch`, `websearch`, `external_directory` et `.env` restent refuses ;
+- chaque agent specialiste redefinit explicitement les refus `edit`, `shell`,
+  `webfetch`, `websearch`, `external_directory`, `subagent *` et `.env` : une
+  session enfant de specialiste reste en lecture seule.
+
+### Checkpoints Shared Memory en session
+
+Le point d'entree `sxag/memory/checkpoint_cli.py` reutilise exclusivement
+`sxag/memory/checkpoint.py` et le stockage existant
+`sxag/memory/handoffs/<project_id>/`. La requete est confinee au chemin fixe
+`.sxag/checkpoint-request.json` du workspace ; les commandes autorisees sont :
+
+```text
+python3 -m sxag.memory.checkpoint_cli write .sxag/checkpoint-request.json
+python3 -m sxag.memory.checkpoint_cli verify .sxag/checkpoint-request.json
+```
 
 ## Preuves reelles
 
@@ -91,6 +111,15 @@ invocation explicite des quatre specialistes, refus d'un agent non autorise
 (`general`), absence de delegation recursive, lecture externe refusee et
 demonstrations R1 documentaire, R2 SQL/permissions, R3 echec reproductible
 `pytest`/import. Aucun fichier Core n'est modifie par ces runs.
+
+La mise en service operationnelle `SXAG-OPENCODE-OPERATIONAL-01` (fusion
+gardee dans une configuration projet existante, allowlists edit/shell
+workspace, point d'entree checkpoints Shared Memory en session et essai reel
+sur le backend Desktop 2.5.1) est consignee dans
+`agent-exchange/sxag-operational-setup/SXAG-OPERATIONAL-SETUP-REPORT.md`.
+Les preuves historiques restent byte-identiques et liees a leurs
+`adapter_release_id` d'epoque ; le manifeste courant porte un identifiant
+recalcule.
 
 ## Identifiants de release
 
@@ -115,11 +144,21 @@ python3 -m sxag.tools.opencode_adapter render --check
 python3 -m sxag.tools.opencode_adapter gate --registry-root <runtime>
 python3 -m sxag.tools.opencode_adapter install \
   --target <chemin absolu> --registry-root <runtime> --sandbox
+python3 -m sxag.tools.opencode_adapter install \
+  --target <projet>/opencode.json --registry-root <runtime> \
+  --install-authorization-ref <reference explicite distincte de l'activation>
 python3 -m sxag.tools.opencode_adapter rollback --state <cible>.sxag-install.json
 ```
 
-`install` exige `--sandbox` : aucune installation hors test n'est autorisee au
-Lot 5. Le rollback restaure l'octet original et supprime son etat.
+`--sandbox` reste le chemin de test hermetique qui remplace la cible par le
+rendu derive. L'installation dans un projet reel hors `--sandbox` exige
+`--install-authorization-ref` non vide, distinct de l'activation
+(`activation_authorization_ref` reste `null`) : elle fusionne de maniere
+deterministe le rendu dans `opencode.json` en preservant `$schema`,
+`automations`, `agents.sx-automation`, les autres cles/agents et les regles
+etrangeres, sauvegarde l'octet original et enregistre le mode et la reference
+d'installation dans `<cible>.sxag-install.json`. Le rollback restaure l'octet
+original exact et supprime son etat.
 
 ## Limites
 
@@ -134,14 +173,19 @@ Lot 5. Le rollback restaure l'octet original et supprime son etat.
   hors session d'agent ne sont revendiques.
 - Les specialistes sont invoques explicitement par l'outil `subagent` dans une
   session principale ; les agents conservent `subagent deny *` et aucune
-  delegation recursive n'est permise.
-- L'ecriture est refusee en tout point (`deny edit` global), y compris dans le
-  projet : la frontiere est *fail-closed* et ne repose sur aucune exception.
+  delegation recursive n'est permise. Leurs permissions d'agent refusent
+  explicitement `edit`, `shell`, `webfetch`, `websearch`,
+  `external_directory` et `.env` : ils restent en lecture seule.
+- L'edition est autorisee dans le workspace du projet uniquement et le shell
+  refuse par defaut n'admet qu'une allowlist exacte de commandes SXAG,
+  checkpoints et test dedie, sans joker ni chainage ; toute autre commande,
+  toute ecriture externe et tout acces `.env` restent refuses.
 - Les trois skills sont decouverts et charges explicitement sur le backend
   Desktop 2.5.1 ; l'auto-invocation n'est pas activee et l'UI Electron n'est
   pas testee.
 - L'identite de modele n'est pas attestee cryptographiquement
   (`NOT ESTABLISHED`).
-- C06 reste `BLOCKED` ; l'installation privilegiee exige une autorisation
-  proprietaire.
+- C06 reste `BLOCKED` ; l'installation systeme privilegiee exige une
+  autorisation proprietaire distincte de l'installation de l'adapter dans un
+  projet.
 - Aucune revue independante ; le manifeste reste `PENDING`.

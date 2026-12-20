@@ -204,6 +204,49 @@ Règles complémentaires :
 - La `preservation` déclarée doit être vraie (`committed-and-pushed`, `committed`, `local-only` ou `none`) et les changements locaux non préservés sont signalés dans `local_changes`.
 - Une lecture globale de Shared Memory bloquée par des entrées historiques invalides ne justifie jamais de modifier ou supprimer ces entrées ; l'agent signale la limite et suit la procédure autorisée.
 
+### 4.1 Point d'entrée opérationnel depuis une session OpenCode
+
+Dans un projet SentinelX équipé par l'adapter, le protocole existant reste
+`sxag.memory.checkpoint.write_checkpoint` et son stockage
+`sxag/memory/handoffs/<project_id>/`. Le point d'entrée CLI suivant réutilise
+exactement cette API, sans second format ni stockage :
+
+```text
+python3 -m sxag.memory.checkpoint_cli write .sxag/checkpoint-request.json
+python3 -m sxag.memory.checkpoint_cli verify .sxag/checkpoint-request.json
+```
+
+La requête JSON est confinée au chemin fixe et workspace-relatif
+`.sxag/checkpoint-request.json` (aucun autre chemin, symlink ou répertoire
+`.sxag` symbolique n'est accepté). Elle déclare les champs existants
+`project_id`, `task`, `stage` (`START`, `STEP`, `RISK`, `HANDOVER`, `END`),
+`objective`, `work_state`, `next_action`, `sender`, `recipient`, `session_id`,
+et optionnellement `progress`, `tests` (liste de paires
+`[commande, résultat]`), `files`, `commits`, `proofs`, `risks`,
+`local_changes`, `preservation`, `state` et `supersedes`. `START` exige une
+chaîne vide et au moins un commit ; les étapes suivantes exigent la tête
+existante et héritent du `base_commit` si aucun nouveau commit n'est déclaré.
+`verify` compare le dernier checkpoint validé à la requête et échoue si le
+contenu diverge.
+
+L'agent écrit la requête dans le workspace avec ses outils d'édition, puis
+exécute les commandes autorisées par l'allowlist shell exacte de l'adapter
+(sans joker, sans chaînage, sans pipe ni substitution) :
+
+```text
+python3 -m sxag.memory.checkpoint_cli write .sxag/checkpoint-request.json
+python3 -m sxag.memory.checkpoint_cli verify .sxag/checkpoint-request.json
+python3 -m sxag.tools.opencode_adapter validate
+python3 -m sxag.tools.opencode_adapter render --check
+python3 -m pytest tests/test_sxag_checkpoint_cli.py
+```
+
+L'édition reste confinée au workspace (`external_directory` refusé), le shell
+reste refusé par défaut en dehors de cette allowlist exacte, `webfetch`,
+`websearch` et `.env` restent refusés, et les spécialistes restent en lecture
+seule. Chaque commande autorisée est un texte simple exact : toute commande
+composée ou toute autre opération shell est refusée par la permission.
+
 ---
 
 ## 5. Preuves obligatoires avant le handoff

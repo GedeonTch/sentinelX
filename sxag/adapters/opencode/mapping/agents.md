@@ -28,9 +28,11 @@ restent dans `sxag/core/agents/` et sont charges par reference `{file:...}`.
   autorisation `subagent` : un specialiste ne peut pas deleguer recursivement.
 - Les permissions d'agent limitent l'outil `skill` aux seuls identifiants
   `security-review`, `tdd-workflow` et `verification-loop` (refus generique
-  `skill *`, puis trois `allow` explicites). Les restrictions globales `edit`,
-  `shell`, `webfetch`, `websearch`, `external_directory` et fichiers `.env`
-  restent en place.
+  `skill *`, puis trois `allow` explicites). Chaque agent redefinit aussi
+  explicitement en fin de liste les refus `edit`, `shell`, `webfetch`,
+  `websearch`, `external_directory`, `subagent *` et lecture `.env` : les
+  allowlists globales d'edition workspace et de shell SXAG restent sans effet
+  dans une session enfant de specialiste, qui demeure en lecture seule.
 - Le texte du system prompt est resolu par OpenCode au chargement. La preuve
   fonctionnelle compare le texte resolu au fichier Core, sans transformation.
 

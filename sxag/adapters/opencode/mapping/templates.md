@@ -20,6 +20,9 @@ vecteur unique `opencode.json`.
 - Dans `instructions[]`, les templates suivent `RELEASE.md`, le Task Router
   non normatif (`sxag/AGENT-ROUTING.md`) et les documents/rule Core, dans
   l'ordre trie des identifiants.
+- Le chargement des documents reste en lecture seule ; les permissions
+  globales d'edition workspace et l'allowlist shell SXAG ne modifient ni le
+  contenu ni le role normatif de ces sources.
 
 ## Etat
 

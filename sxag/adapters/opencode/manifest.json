@@ -1,7 +1,7 @@
 {
   "activation_authorization_ref": null,
   "adapter_id": "opencode-desktop",
-  "adapter_release_id": "adapter:opencode-desktop-2.5.1:0.1.0:10068c420fa49992f6b9dbcf42e71aba478469388a1c9cdd95565454e2ceb216",
+  "adapter_release_id": "adapter:opencode-desktop-2.5.1:0.1.0:8fa021d845165a75fc897630a70da9e78342983f1cbf383fa0ca6bb2906b3c20",
   "adapter_version": "0.1.0",
   "capabilities": {
     "activation": {
@@ -44,9 +44,10 @@
       "evidence_refs": [
         "sxag/evidence/lot-5/functional",
         "sxag/evidence/lot-5/desktop-2.5.1",
-        "sxag/evidence/lot-5/desktop-2.5.1/task-router"
+        "sxag/evidence/lot-5/desktop-2.5.1/task-router",
+        "agent-exchange/sxag-operational-setup/SXAG-OPERATIONAL-SETUP-REPORT.md"
       ],
-      "scope": "Regles resolues inspectees et enforcees dans des sessions Desktop 2.5.1 reelles : deny global, allow lire/glob/grep/question, allow skill limite aux 3 IDs (deny skill * puis 3 allow), deny edit/shell/webfetch/websearch/external_directory et fichiers .env, deny subagent * puis allow explicite des 4 specialistes seulement. Les agents conservent subagent deny * (aucune delegation recursive). Refus reel de l'agent non autorise general, lecture externe refusee dans une session enfant, lecture seule.",
+      "scope": "Regles resolues inspectees et enforcees dans des sessions Desktop 2.5.1 reelles : deny global, allow lire/glob/grep/question, deny skill * puis allow explicite des 3 IDs, allow edit * limite au workspace (external_directory * deny) et deny shell * suivi d'une allowlist exacte sans joker ni chainage (ecriture/verification checkpoint Shared Memory via sxag.memory.checkpoint_cli, validate/render --check de l'adapter, test dedie tests/test_sxag_checkpoint_cli.py), deny webfetch/websearch, deny subagent * puis allow explicite des 4 specialistes, deny read *.env*. Chaque agent specialiste redefinit explicitement deny edit/shell/webfetch/websearch/external_directory/subagent */.env pour rester en lecture seule. Refus reel de l'agent non autorise general, lecture externe refusee dans une session enfant, ecriture hors workspace refusee.",
       "status": "PARTIAL"
     },
     "router.integration": {
@@ -95,7 +96,10 @@
     "Aucune activation : lifecycle PENDING, activation_authorization_ref null.",
     "L'integration Desktop est prouvee au niveau du backend 2.5.1 ; le shell Electron (UI) n'est pas scripte et n'est pas revendique.",
     "Les trois skills sont decouverts et charges explicitement par l'outil natif skill sur le backend Desktop 2.5.1 ; l'auto-invocation n'est pas activee et l'UI Electron n'est pas testee.",
-    "L'ecriture est refusee en tout point par l'adapter (deny edit global), y compris dans le projet : la frontiere C03 est fail-closed et n'admet aucune exception.",
+    "L'edition est limitee au workspace du projet (`edit * allow`, `external_directory * deny`, lecture `.env` refusee) ; toute ecriture externe reste refusee et fail-closed.",
+    "Le shell est refuse par defaut (`shell * deny`) puis seule une allowlist exacte, sans joker ni chainage, est autorisee : checkpoints Shared Memory via `sxag.memory.checkpoint_cli`, validation/verification de rendu de l'adapter et test dedie `tests/test_sxag_checkpoint_cli.py` ; toute autre commande reste refusee.",
+    "Les quatre specialistes restent en lecture seule : leurs permissions d'agent refusent explicitement `edit`, `shell`, `webfetch`, `websearch`, `external_directory`, `subagent *` et `.env`.",
+    "L'installation operationnelle dans un projet reel exige `--install-authorization-ref` explicite, distinct de l'activation (`activation_authorization_ref` reste null) ; `--sandbox` reste le chemin de test isole. L'installation fusionne de maniere deterministe le rendu dans `opencode.json` sans ecraser la configuration etrangere et reste reversible.",
     "Aucune revue independante ; reviewer_ref reste NOT VERIFIED et C11 reste BLOCKED.",
     "C06 reste BLOCKED : aucune preuve Linux reelle d'isolation n'est presente dans ce checkout ; l'installation privilegiee exige une autorisation proprietaire.",
     "Le Task Router est une politique non normative chargee dans instructions[] ; aucun moteur d'orchestration, aucune auto-invocation et aucune application automatique hors session d'agent ne sont ajoutes ou revendiques.",
@@ -103,7 +107,7 @@
     "Les preuves Task Router proviennent de sessions reelles du backend Desktop 2.5.1 (electron_ui_automated=false, standalone=false) ; le shell Electron n'est pas automatise et l'identite de modele n'est pas attestee cryptographiquement (NOT ESTABLISHED).",
     "La preuve historique sxag/evidence/lot-5/desktop-2.5.1/native-skills/ reste intacte et liee a son adapter_release_id historique ; les nouvelles preuves sont dans sxag/evidence/lot-5/desktop-2.5.1/task-router/."
   ],
-  "loading_mechanism": "Unique vecteur opencode.json a la racine du projet, charge par le backend du service OpenCode Desktop 2.5.1 (opencode-cli serve --service, http://127.0.0.1:49374). Les documents racine, la rule, les templates et le Task Router non normatif sxag/AGENT-ROUTING.md sont charges dans instructions[] par expansion {file:...} (10 entrees, Router hors des 15 composants Core). Les quatre agents sont charges dans agents.<id>.system par la meme expansion ; le droit subagent est refuse par defaut puis autorise explicitement pour ces quatre specialistes seulement, tandis que chaque agent conserve subagent deny * (aucune delegation recursive). Les trois skills sont decouverts par la cle native skills: [\"./sxag/core/skills\"] (chemins resolus depuis le repertoire du projet actif) et charges a la demande par l'outil skill; ils ne figurent pas dans instructions[]. Aucun fichier copie dans .opencode/agents/ ou .opencode/skills/, aucun second fichier de configuration, aucune dependance aux Automations. Le shell Electron n'est pas scripte ; les sessions sont executees sur le backend Desktop installe.",
+  "loading_mechanism": "Unique vecteur opencode.json a la racine du projet, charge par le backend du service OpenCode Desktop 2.5.1 (opencode-cli serve --service, http://127.0.0.1:49374). Les documents racine, la rule, les templates et le Task Router non normatif sxag/AGENT-ROUTING.md sont charges dans instructions[] par expansion {file:...} (10 entrees, Router hors des 15 composants Core). Les quatre agents sont charges dans agents.<id>.system par la meme expansion ; le droit subagent est refuse par defaut puis autorise explicitement pour ces quatre specialistes seulement, tandis que chaque agent conserve subagent deny * (aucune delegation recursive). Les trois skills sont decouverts par la cle native skills: [\"./sxag/core/skills\"] (chemins resolus depuis le repertoire du projet actif) et charges a la demande par l'outil skill; ils ne figurent pas dans instructions[]. Les permissions globales autorisent l'edition dans le workspace et une allowlist shell exacte (checkpoints Shared Memory via sxag.memory.checkpoint_cli, validation/rendu de l'adapter, test dedie) apres refus par defaut ; webfetch, websearch, external_directory, shell hors allowlist et lecture .env restent refuses, et chaque agent specialiste redefinit ces refus pour rester en lecture seule. L'installation operationnelle dans un projet reel exige --install-authorization-ref, fusionne le rendu dans opencode.json sans ecraser la configuration etrangere et reste reversible. Aucun fichier copie dans .opencode/agents/ ou .opencode/skills/, aucun second fichier de configuration, aucune dependance aux Automations. Le shell Electron n'est pas scripte ; les sessions sont executees sur le backend Desktop installe.",
   "manifest_version": "1",
   "os_tested": "Linux Mint 22.1 (x86_64), kernel 7.0.0-43-generic",
   "release_artifacts": [
