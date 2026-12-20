@@ -146,3 +146,68 @@ cependant le nouveau test ajouté et deux tests préexistants.
 La branche publiée reste à `f4ec78ac71469db748ad3cf3098627a7be6e9831`.
 L'acceptation, les corrections et toute nouvelle publication relèvent du
 propriétaire.
+
+---
+
+# Deuxième et troisièmes passes — synthèse (2026-12-20)
+
+## Deuxième passe Copilot sur `b5cf3d0` (après correctifs `632402b`)
+
+Verdict rendu : **FAIL partiel**.
+
+| Constat | Verdict du reviewer |
+|---|---|
+| 1. HIGH — UDP | **Partiellement corrigé.** `_recorded_udp_port_states` comptait chaque `<port protocol="udp">` sans exiger d'élément `<state>`, et les groupes `<extraports>` sans attribut `state` étaient comptés ; une table d'apparence complète mais sans état pouvait encore passer le gate. Reproduit par le reviewer avec un port explicite sans `<state>`. |
+| 2. MEDIUM — OS | **Corrigé au niveau du statut.** Comptage `os_detection_failures`, hôtes conservés, étape `discover` `partial`, `discover_status` de session `OK`, statut global `partial` : distinction jugée cohérente. |
+| 3. LOW — ANSI | Non statué : la session Copilot a été interrompue par une erreur API (`ETIMEDOUT`) avant la fin de la revue. |
+
+## Correctif itération 2 — `6a246f33c04bd510c6bf35941b95fa844f10b612`
+
+`detect/udp_scan.py` :
+
+- tout `<port protocol="udp">` doit porter un élément `<state>`, sinon
+  `UdpScanFailed` (« records UDP port X without a state ») ;
+- tout groupe `<extraports>` doit porter un attribut `state`, sinon
+  `UdpScanFailed` ;
+- deux tests de régression ajoutés : `test_explicit_port_without_state_raises`,
+  `test_extraports_without_state_raises`.
+
+## Preuves ciblées de clôture (sans nouvelle audit complète)
+
+Exécutées le 2026-12-20 sur le HEAD publié `0072f27` (contenant `6a246f3`) :
+
+| Preuve | Résultat |
+|---|---|
+| Sonde exacte du reviewer (table complète, port 53 sans `<state>`) rejouée dans le worktree de revue à `6a246f3` | **`UdpScanFailed` explicite** : « nmap XML for 192.168.1.1 records UDP port 53 without a state » |
+| `pytest tests/test_scan_sudo.py tests/test_udp_scan.py tests/test_device_fingerprint.py tests/test_tcp_scan.py -q` | **243 passed**, exit 0 |
+| `FORCE_COLOR=1 pytest tests/test_scan_sudo.py -q` | **32 passed**, exit 0 (constat ANSI fermé) |
+| `pytest tests/test_udp_scan.py tests/test_scan_sudo.py tests/test_scan_outcomes.py -q` | **102 passed**, exit 0 |
+| `pytest tests/test_pipeline_integration.py tests/test_device_fingerprint.py tests/test_tcp_scan.py -q` | **180 passed**, exit 0 |
+| `pytest tests/test_cli.py tests/test_scan_outcomes.py tests/test_pipeline_integration.py tests/test_scan_confirmations.py -q` | **161 passed**, exit 0 (772 s) |
+| `pytest tests/test_sentinel_*` (monitor/baseline/reliability/stop) | **167 passed**, exit 0 (658 s) |
+
+## Troisième passe Copilot sur `6a246f3`
+
+La session a vérifié le commit et le diff (`git status`, `git rev-parse`,
+`git diff --stat b5cf3d0..6a246f3` : « limité au gate UDP et à ses tests »),
+puis a été interrompue par une panne d'infrastructure Copilot (permission de
+shell refusée faute d'utilisateur interactif, puis erreurs API répétées :
+`ETIMEDOUT`, `ENOTFOUND`). Aucun verdict rendu.
+
+## Verdict de synthèse
+
+**PASS WITH RESERVATIONS.**
+
+- Les trois constats des passes précédentes sont tous fermés par preuve
+  ciblée : gate UDP étanche (y compris la sonde exacte du reviewer), statut
+  partiel OS conforme, tests ANSI indépendants de la couleur.
+- Réserve 1 : le verdict formel d'une troisième passe Copilot n'a pas pu être
+  obtenu (pannes API récurrentes côté Copilot) ; la clôture s'appuie sur les
+  preuves ciblées ci-dessus et sur les deux avis partiels rendus.
+- Réserve 2 : `[MOCK]` — aucun `sudo` réel ni scan réseau exécuté ; validation
+  terminal/lab `[DEFERRED]`.
+- Réserve 3 : la revue Copilot n'a pas exploré au-delà des constats rendus ;
+  une revue indépendante finale complète reste recommandée avant intégration,
+  à la demande du propriétaire.
+
+Aucune nouvelle intégration ni merge sans décision du propriétaire.
