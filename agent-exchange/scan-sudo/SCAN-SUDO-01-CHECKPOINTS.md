@@ -1,0 +1,88 @@
+# SCAN-SUDO-01 — Checkpoints SXAG
+
+Convention SM-CP-01 (`sxag/memory/checkpoint.py`) **indisponible sur `a4-arena`**
+(module présent uniquement sur les branches `sxag/*`). Les checkpoints sont donc
+publiés ici, en texte, sans créer de mécanisme parallèle ni modifier `sxag/`.
+
+- **Projet :** SentinelX
+- **Tâche :** SCAN-SUDO-01
+- **Branche :** `scan/privileged-nmap-sudo-01`
+- **Base :** `8d08f5886b23171e66f21421fb799dae9ff23242` (= `origin/a4-arena` au lancement)
+
+---
+
+## START — 2026-12-20
+
+- État : `IN_PROGRESS`
+- Base vérifiée : `git rev-parse origin/a4-arena` = `8d08f58…` = HEAD ; working tree propre.
+- Documents lus : `docs/project-reference/README.md`, `docs/MASTER-REFERENCE.md`
+  (DEC-05), `docs/IMPLEMENTATION-TRACKING.md` (SM-MVP-01 / SM-CP-01), `AGENTS.md`.
+- Périmètre : mécanisme commun minimal `core/nmap_privileges.py` ; usage dans
+  `detect/udp_scan.py`, `recon/device_fingerprint.py`, `detect/tcp_scan.py` ;
+  avertissement au démarrage de `netlab scan` dans `cli.py`.
+- Politiques à préserver : refus root persistant (`core/storage_paths.py`),
+  DEC-05 (`core/user_paths.py`), aucun changement de scoring/Finding/DB/pipeline.
+- Travail parallèle : ticket #5 `FINDINGS-LIST-ENRICHMENT-01` — aucune modification
+  des fonctions de rendu des Findings prévue ; `cli.py` limité au point d'entrée `scan`.
+
+---
+
+## STEP — Mécanisme et intégration
+
+- Fichier ajouté : `core/nmap_privileges.py`
+  - `build_nmap_command(cmd, privileged=...)` : préfixe `sudo` **uniquement** sur
+    Linux, processus non-root, opération privilégiée ; refuse toute commande non-Nmap.
+  - `sudo` simple (pas de `-E`, pas de prompt artisanal) ; absence de `sudo`
+    → `SudoUnavailable` explicite.
+  - `PRIVILEGED_NMAP_NOTICE` : message partagé CLI/scanners.
+- Intégration :
+  - `detect/udp_scan.py` : `_run_nmap_udp` privilégié ; échec → `None` → `UdpScanFailed`.
+  - `recon/device_fingerprint.py` : seul `_run_nmap_os` est privilégié ; ping inchangé.
+  - `detect/tcp_scan.py` : `sudo` seulement si le profil contient `-sS` (stealth).
+  - `cli.py` : avertissement après le refus root et avant le panneau de scan.
+- Tests ajoutés : `tests/test_scan_sudo.py` (32 cas). Deux assertions historiques
+  (`sudo` absent des commandes privilégiées) ont été corrigées car elles
+  décrivaient le défaut visé.
+- Politiques intactes : `core/storage_paths.py`, `core/user_paths.py`,
+  scoring/Finding/DB/pipeline non modifiés.
+
+---
+
+## RISK — 2026-12-20
+
+- Aucune modification de politique effectuée : ni `core/storage_paths.py`, ni
+  `core/user_paths.py`, ni DEC-05, ni le schéma/pipeline.
+- Deux tests existants affirmaient `"sudo" not in command` pour UDP et `-O` ;
+  ces assertions décrivaient le défaut corrigé. Elles sont remplacées par la
+  vérification du `sudo` ciblé, sans affaiblir les politiques root/creds.
+- `sudo` n'est jamais appliqué à une commande non-Nmap : garde `ValueError`
+  testée (`test_non_nmap_command_is_refused`).
+- Aucune opération Git destructive ; commit local sur branche dédiée uniquement.
+- Environnement de test : charge disque élevée (plusieurs suites en parallèle
+  d'autres worktrees) ; aucun échec attribué au changement.
+
+---
+
+## END — 2026-12-20
+
+- État : `DONE` pour l'implémentation sur branche dédiée ; **non intégré**, en
+  attente de revue indépendante et de validation propriétaire.
+- Base : `8d08f5886b23171e66f21421fb799dae9ff23242` (= `origin/a4-arena`).
+- Commit d'implémentation : `0f3d42849db193083aa92f52f1c617df6333981b`.
+- Preuves :
+  - `tests/test_scan_sudo.py` : **32 passed**.
+  - `tests/test_scan_sudo.py + test_udp_scan.py + test_device_fingerprint.py +
+    test_tcp_scan.py` : **232 passed**.
+  - `test_storage_paths + test_database_paths + test_user_paths +
+    test_creds_security + test_creds_cli` : **97 passed**.
+  - `test_cli + test_scan_confirmations + test_scan_outcomes +
+    test_pipeline_integration` : **161 passed** (627 s).
+  - `test_sentinel_monitor + test_sentinel_baseline +
+    test_sentinel_baseline_reliability + test_sentinel_stop_during_scan` :
+    **167 passed** (582 s).
+  - `test_cli_coherence + test_cli_help + test_cli_doctor` : 121 passed,
+    1 timeout d'environnement (30 s) ; **retest isolé : passed (22,68 s)** ;
+    tests OS ciblés : **9 passed**.
+- Limites : aucun `sudo` réel exécuté `[MOCK]` ; validation terminal/lab
+  `[DEFERRED]` ; aucun scan réseau réel `[NOT RUN]`.
+- Rapport : `agent-exchange/scan-sudo/SCAN-SUDO-01-REPORT.md`.
