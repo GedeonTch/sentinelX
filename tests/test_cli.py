@@ -506,6 +506,7 @@ class TestScan:
         side_effect=None,
         expose_mocks=False,
         close_session_side_effect=None,
+        extra_args=None,
     ):
         import core.database as db
 
@@ -538,7 +539,7 @@ class TestScan:
 
             result = runner.invoke(
                 app,
-                ["scan", "--target", "192.168.1.0/24"],
+                ["scan", "--target", "192.168.1.0/24"] + list(extra_args or []),
                 # Global consent, then one batch consent for TCP and one for UDP.
                 input="y\ny\ny\n",
             )
@@ -571,6 +572,29 @@ class TestScan:
         close_session.assert_called_once_with(
             close_session.call_args.args[0], status="completed", discover_status="EMPTY"
         )
+
+    def test_strict_exit_empty_discovery_returns_two(self):
+        result = self._run_scan_with_discovery_outcome(
+            return_value=[], extra_args=["--strict-exit"]
+        )
+        assert result.exit_code == 2
+        assert "discover [EMPTY]" in result.output
+
+    def test_strict_exit_partial_pipeline_returns_three(self):
+        result = PipelineResult()
+        result.add("session", "ok")
+        result.add("discover", "ok")
+        result.add("tcp_scan", "partial")
+        assert result.exit_code(True) == 3
+        # Default compatibility is unchanged: PARTIAL still exits 0.
+        assert result.exit_code(False) == 0
+
+    def test_strict_exit_failure_is_one_in_both_modes(self):
+        result = PipelineResult()
+        result.add("session", "ok")
+        result.add("discover", "failed")
+        assert result.exit_code(True) == 1
+        assert result.exit_code(False) == 1
 
     def test_discover_user_cancellation_is_cancelled(self):
         result, tcp_scan, udp_scan, close_session = self._run_scan_with_discovery_outcome(

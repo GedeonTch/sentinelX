@@ -36,10 +36,12 @@ Rules enforced here:
 """
 
 import re
+import shlex
 import subprocess
+import uuid
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 
 import typer
 
@@ -57,7 +59,16 @@ from core.nmap_privileges import (
     build_nmap_command,
     flags_require_privileges,
 )
-from core.process_control import run_process
+from core.platform_runtime import redact_argv
+from core.process_control import RawNmapResult, run_process
+from core.scan_context import (
+    InvocationEvidence,
+    PortProtocol,
+    Technique,
+    normalize_ports,
+)
+from core.scan_phase import ScanPhaseResult, build_phase_result, expand_scope
+from core.target_validation import validate_target
 from rich.progress import Progress, SpinnerColumn, TextColumn
 
 
@@ -281,19 +292,36 @@ class TcpScanCancelled(Exception):
 
 
 class TcpScanFindings(list):
-    """List-compatible TCP findings carrying the Nmap port states."""
+    """List-compatible TCP findings carrying the Nmap port states and proof."""
 
-    def __init__(self, findings: List[Finding], states: Dict[int, str]):
+    def __init__(
+        self,
+        findings: List[Finding],
+        states: Dict[int, str],
+        phase_result: Optional[ScanPhaseResult] = None,
+        run_ref: str = "",
+        argv: Tuple[str, ...] = (),
+    ):
         super().__init__(findings)
         self.states = states
+        self.phase_result = phase_result
+        self.run_ref = run_ref
+        self.argv = tuple(argv)
 
 
 @dataclass(frozen=True)
 class TcpPortScanResult:
-    """Open findings and Nmap states returned by one TCP scan."""
+    """Open findings, Nmap states and proof returned by one TCP scan.
+
+    ``phase_result`` is the certified run proof produced by the same scan. It
+    is optional so historic callers/tests that replace ``tcp_scan`` with a plain
+    list keep working; when absent, VERIFY treats the run as uncertified and
+    never closes a Finding from it (SCAN-01 D-2).
+    """
 
     findings: List[Finding]
     states: Dict[int, str]
+    phase_result: Optional[ScanPhaseResult] = None
 
 
 # ---------------------------------------------------------------------------
@@ -328,7 +356,10 @@ def tcp_scan(
         TcpScanFailed: If Nmap fails, the host is DOWN or not reported, or the
                        XML does not prove a completed scan of an up host.
         TcpScanCancelled: If the user cancels this host scan.
+        TargetValidationError: If the target is not an admitted target form.
     """
+    target = validate_target(target)
+
     if profile not in PROFILE_FLAGS:
         display(f"[red]Unknown profile '{profile}'. Using 'normal'.[/red]")
         profile = "normal"
@@ -357,8 +388,38 @@ def tcp_scan(
 
     _check_tcp_xml(xml_output, target)
 
-    findings, states = _parse_tcp_xml_with_states(xml_output, target, session_id)
-    findings = TcpScanFindings(findings, states)
+    argv = tuple(_tcp_command(target, profile, ports))
+    run_ref = uuid.uuid4().hex[:16]
+    findings, states = _parse_tcp_xml_with_states(
+        xml_output, target, session_id, argv=argv, run_ref=run_ref,
+    )
+    raw = RawNmapResult(
+        argv_redacted=redact_argv(list(argv)),
+        returncode=0,
+        stdout=xml_output,
+        stderr_redacted="",
+        timed_out=False,
+        cancelled=False,
+        launch_error=None,
+        duration=0.0,
+    )
+    invocation = InvocationEvidence(
+        technique=_tcp_technique(profile),
+        protocol=PortProtocol.TCP,
+        requested_scope=normalize_ports(ports),
+        requested_targets=(target,),
+    )
+    phase_result = build_phase_result(
+        raw=raw,
+        invocation=invocation,
+        findings=findings,
+        run_ref=run_ref,
+        phase="tcp_scan",
+        expected_ports=expand_scope(invocation.requested_scope),
+    )
+    findings = TcpScanFindings(
+        findings, states, phase_result=phase_result, run_ref=run_ref, argv=argv,
+    )
 
     if findings:
         display(f"[green]TCP scan complete — {len(findings)} open port(s) found.[/green]")
@@ -386,20 +447,51 @@ def tcp_scan_port_state(
     )
     if isinstance(findings, TcpScanFindings):
         states = findings.states
+        phase_result = findings.phase_result
     else:
         # Compatibility for callers/tests replacing tcp_scan with the historic
-        # plain List[Finding] contract. Real scans always carry Nmap states.
+        # plain List[Finding] contract. Real scans always carry Nmap states and
+        # a certified phase result; without the latter VERIFY cannot prove a
+        # closure.
         states = {
             item.target_port: "open"
             for item in findings
             if item.target_port is not None
         }
-    return TcpPortScanResult(findings=list(findings), states=states)
+        phase_result = None
+    return TcpPortScanResult(
+        findings=list(findings), states=states, phase_result=phase_result,
+    )
 
 
 # ---------------------------------------------------------------------------
 # nmap subprocess
 # ---------------------------------------------------------------------------
+
+def _tcp_technique(profile: str) -> Technique:
+    """Effective TCP technique requested by a profile (stealth uses -sS)."""
+    return Technique.TCP_SYN if profile == "stealth" else Technique.TCP_CONNECT
+
+
+def _tcp_command(
+    target: str,
+    profile: str,
+    ports: str,
+    skip_host_discovery: bool = False,
+) -> List[str]:
+    """Build the exact nmap argv used for one TCP scan.
+
+    The same builder feeds execution and evidence so that the recorded command
+    is the real invoked argv, never a synthetic reconstruction.
+    """
+    flags = PROFILE_FLAGS.get(profile, PROFILE_FLAGS["normal"])
+    host_discovery = ["-Pn"] if skip_host_discovery else []
+    base_cmd = ["nmap"] + flags + host_discovery + ["-oX", "-", "-p", ports, target]
+    return build_nmap_command(
+        base_cmd,
+        privileged=flags_require_privileges(flags),
+    )
+
 
 def _run_nmap_tcp(
     target: str,
@@ -431,16 +523,10 @@ def _run_nmap_tcp(
     Returns:
         str: Raw XML from nmap, or None on error.
     """
-    flags = PROFILE_FLAGS.get(profile, PROFILE_FLAGS["normal"])
-    host_discovery = ["-Pn"] if skip_host_discovery else []
-    base_cmd = ["nmap"] + flags + host_discovery + ["-oX", "-", "-p", ports, target]
     try:
         # Only a profile that really needs raw packets (e.g. -sS stealth) is
         # launched through sudo on Linux; ordinary profiles stay unchanged.
-        cmd = build_nmap_command(
-            base_cmd,
-            privileged=flags_require_privileges(flags),
-        )
+        cmd = _tcp_command(target, profile, ports, skip_host_discovery=skip_host_discovery)
     except SudoUnavailable as exc:
         display(f"[red]{exc}[/red]")
         return None
@@ -566,6 +652,26 @@ def _recorded_port_states(ports: ET.Element) -> Optional[int]:
     return total
 
 
+def _parse_portid(port_elem: ET.Element) -> Optional[int]:
+    """Return a valid 1-65535 portid, or None for a malformed/missing value.
+
+    A malformed portid is never coerced to 0: doing so would fabricate a port
+    number and could hide or duplicate a real state. Callers either reject the
+    whole run (tcp_scan) or ignore the host (standalone parser).
+    """
+    raw = port_elem.get("portid")
+    if raw is None or not raw.isascii() or not raw.isdigit():
+        return None
+    # Length check before int(): a very long digit string is necessarily out
+    # of range and could hit the interpreter's integer-conversion limit.
+    if len(raw) > 5:
+        return None
+    value = int(raw)
+    if not 1 <= value <= _MAX_PORT_NUMBER:
+        return None
+    return value
+
+
 def _check_tcp_xml(xml_output: str, target: str) -> None:
     """Refuse nmap XML that does not prove a completed scan of an up host.
 
@@ -573,7 +679,8 @@ def _check_tcp_xml(xml_output: str, target: str) -> None:
       - a well-formed nmaprun document,
       - a finished run (runstats/finished, with exit="success" when present),
       - a host whose status is "up" and that nmap did not flag as timedout,
-      - a port table for that host,
+      - a port table for that host whose TCP portid values are real ports
+        (1-65535, decimal ASCII) and are recorded at most once,
       - a planned port count (TCP scaninfo numservices): an integer from 1 to
         MAX_TCP_PORT_COUNT on which every TCP scaninfo agrees,
       - exactly that many port states recorded: explicit <port> entries plus the
@@ -619,19 +726,25 @@ def _check_tcp_xml(xml_output: str, target: str) -> None:
     if ports is None:
         raise TcpScanFailed(f"nmap XML for {target} has no port table")
 
-    # Each TCP port is recorded once. A repeated <port> would be counted twice
-    # by the planned-count check and then reported as two open ports for one
-    # port number: the table is not trusted, so the scan is not a success.
+    # Each TCP port is recorded once and its portid must be a real port number.
+    # A repeated or malformed <port> would make the planned-count check and the
+    # reported states disagree: the table is not trusted, so the scan is not a
+    # success. A missing/garbage portid is never coerced to port 0.
     seen_tcp_ports = set()
     for port_elem in ports.findall("port"):
         if port_elem.get("protocol") != "tcp":
             continue
-        port_id = port_elem.get("portid")
-        if port_id in seen_tcp_ports:
+        port_value = _parse_portid(port_elem)
+        if port_value is None:
             raise TcpScanFailed(
-                f"nmap XML for {target} records TCP port {port_id} more than once"
+                f"nmap XML for {target} has an invalid TCP portid: "
+                f"{port_elem.get('portid')!r}"
             )
-        seen_tcp_ports.add(port_id)
+        if port_value in seen_tcp_ports:
+            raise TcpScanFailed(
+                f"nmap XML for {target} records TCP port {port_value} more than once"
+            )
+        seen_tcp_ports.add(port_value)
 
     planned = _planned_port_count(root, target)
     recorded = _recorded_port_states(ports)
@@ -660,6 +773,9 @@ def _parse_tcp_xml_with_states(
     xml_output: str,
     target: str,
     session_id: str,
+    *,
+    argv: Optional[Tuple[str, ...]] = None,
+    run_ref: str = "",
 ) -> tuple[List[Finding], Dict[int, str]]:
     """Parse nmap XML output and build one Finding per open TCP port.
 
@@ -675,10 +791,14 @@ def _parse_tcp_xml_with_states(
         xml_output: Raw XML string from nmap.
         target:     IP or hostname scanned.
         session_id: Current audit session ID.
+        argv:       Real redacted-capable nmap argv of that run, when known.
+                    When absent, ``Evidence.command`` stays empty rather than
+                    being fabricated.
+        run_ref:    Opaque reference to the persisted run details row.
 
     Returns:
         Tuple[List[Finding], Dict[int, str]]: Open findings and the Nmap state
-        for every scanned TCP port.
+        for every explicit TCP port.
     """
     try:
         root = ET.fromstring(xml_output)
@@ -686,6 +806,7 @@ def _parse_tcp_xml_with_states(
         display("[red]Failed to parse nmap TCP XML output.[/red]")
         return [], {}
 
+    command = shlex.join(redact_argv(list(argv))) if argv else ""
     findings = []
     states: Dict[int, str] = {}
 
@@ -698,12 +819,23 @@ def _parse_tcp_xml_with_states(
         if ports_elem is None:
             continue
 
-        for port_elem in ports_elem.findall("port"):
-            if port_elem.get("protocol") != "tcp":
-                continue
+        tcp_ports = [
+            port_elem for port_elem in ports_elem.findall("port")
+            if port_elem.get("protocol") == "tcp"
+        ]
+        if any(_parse_portid(port_elem) is None for port_elem in tcp_ports):
+            # The host table contains a port number that cannot be interpreted.
+            # Ignore the whole host rather than invent port 0 or keep a partial
+            # state map; tcp_scan() already rejects this run in _check_tcp_xml.
+            display(
+                f"[red]nmap XML for {host_ip} has an invalid TCP portid; "
+                "host ignored.[/red]"
+            )
+            continue
 
+        for port_elem in tcp_ports:
             state_elem = port_elem.find("state")
-            port_num = int(port_elem.get("portid", 0))
+            port_num = _parse_portid(port_elem)
             state = state_elem.get("state", "unknown") if state_elem is not None else "unknown"
             states[port_num] = state
             if state != "open":
@@ -725,7 +857,8 @@ def _parse_tcp_xml_with_states(
                 exposure=Exposure.INTERNAL,
                 evidence=Evidence(
                     raw=ET.tostring(port_elem, encoding="unicode"),
-                    command=f"nmap -sV -oX - -p {port_num} {host_ip}",
+                    command=command,
+                    run_ref=run_ref,
                 ),
                 explanation=None,
                 cve_refs=[],

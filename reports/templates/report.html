@@ -844,6 +844,18 @@ footer .highlight { color: var(--text2); }
               {{ m.udp.label }}{% if m.udp.open_ports is not none %} · {{ m.udp.open_ports }} open port(s){% endif %}
             </div>
           </div>
+          {% if m.tcp_proof %}
+          <div class="m-field">
+            <div class="fk">TCP proof</div>
+            <div class="fv">{{ m.tcp_proof }}</div>
+          </div>
+          {% endif %}
+          {% if m.udp_proof %}
+          <div class="m-field">
+            <div class="fk">UDP proof</div>
+            <div class="fv">{{ m.udp_proof }}</div>
+          </div>
+          {% endif %}
           <div class="m-field wide">
             <div class="fk">Open TCP ports</div>
             <div class="fv mono">{{ m.tcp_ports|join(', ') if m.tcp_ports else '—' }}</div>

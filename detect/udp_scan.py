@@ -15,9 +15,11 @@ Only "open" ports produce Findings. "open|filtered" are excluded —
 they cannot be confirmed without a service-specific probe.
 
 nmap command used:
-    nmap -sU --version-intensity 5 -oX - -p <ports> <target>
+    nmap -sU -oX - -p <ports> <target>
 
     -sU : UDP scan (requires root on Linux)
+    No version detection is performed in V1: -sV on UDP is an opt-in that
+    requires the D07 laboratory measurement (SCAN-01 D-5).
 
     On Linux, when SentinelX is not root, only this Nmap process is launched
     through sudo (core/nmap_privileges.py). SentinelX itself stays unprivileged.
@@ -41,9 +43,11 @@ Rules enforced here:
 """
 
 import re
+import shlex
 import subprocess
+import uuid
 import xml.etree.ElementTree as ET
-from typing import List, Optional
+from typing import Dict, List, Optional, Tuple
 
 import typer
 
@@ -57,16 +61,30 @@ from core.finding import (
 )
 from core.logger import display
 from core.nmap_privileges import SudoUnavailable, build_nmap_command
+from core.platform_runtime import redact_argv
+from core.process_control import RawNmapResult
+from core.scan_context import (
+    InvocationEvidence,
+    PortProtocol,
+    Technique,
+    normalize_ports,
+)
+from core.scan_phase import ScanPhaseResult, build_phase_result, expand_scope
+from core.target_validation import validate_target
 from rich.progress import Progress, SpinnerColumn, TextColumn
 
 
 # Top UDP ports — scanning all 65535 UDP ports takes hours
 DEFAULT_UDP_PORTS = "53,67,68,69,123,137,138,139,161,162,500,514,520,1194,1900,4500,5353"
 
+# SCAN-01 D-5: no --version-intensity without -sV. The flag is inert unless a
+# version scan is requested, so advertising it in a UDP profile would claim a
+# service-detection behaviour the scan never performs. UDP -sV stays an
+# explicit opt-in to be decided after the D07 laboratory measurement.
 PROFILE_FLAGS = {
-    "normal":     ["-sU", "--version-intensity", "5", "-T3"],
-    "stealth":    ["-sU", "--version-intensity", "3", "-T2"],
-    "aggressive": ["-sU", "--version-intensity", "7", "-T4"],
+    "normal":     ["-sU", "-T3"],
+    "stealth":    ["-sU", "-T2"],
+    "aggressive": ["-sU", "-T4"],
 }
 
 
@@ -80,6 +98,45 @@ class UdpScanFailed(Exception):
 
 class UdpScanCancelled(Exception):
     """Raised when the user cancels a UDP scan."""
+
+
+class UdpScanFindings(list):
+    """List-compatible UDP findings carrying the Nmap states and proof."""
+
+    def __init__(
+        self,
+        findings: List[Finding],
+        states: Dict[int, str],
+        phase_result: Optional[ScanPhaseResult] = None,
+        run_ref: str = "",
+        argv: Tuple[str, ...] = (),
+    ):
+        super().__init__(findings)
+        self.states = states
+        self.phase_result = phase_result
+        self.run_ref = run_ref
+        self.argv = tuple(argv)
+
+
+# R2.2 §C.8 / INV-4: until the SCAN-01 UDP completeness gate is defined and
+# validated, a UDP run is never claimed complete. This is the exact user-facing
+# message for every successful UDP run, with or without open ports.
+UDP_COMPLETENESS_UNAVAILABLE_MESSAGE = (
+    "UDP scan finished — SCAN-01 gate unavailable; coverage not certified."
+)
+
+
+def _parse_portid(port_elem: ET.Element) -> Optional[int]:
+    """Return a valid 1-65535 portid, or None for a malformed/missing value."""
+    raw = port_elem.get("portid")
+    if raw is None or not raw.isascii() or not raw.isdigit():
+        return None
+    if len(raw) > 5:
+        return None
+    value = int(raw)
+    if not 1 <= value <= 65535:
+        return None
+    return value
 
 
 # ---------------------------------------------------------------------------
@@ -114,7 +171,10 @@ def udp_scan(
     Raises:
         UdpScanFailed: If Nmap fails or returns invalid/incomplete XML.
         UdpScanCancelled: If the user cancels this host scan.
+        TargetValidationError: If the target is not an admitted target form.
     """
+    target = validate_target(target)
+
     if profile not in PROFILE_FLAGS:
         display(f"[red]Unknown profile '{profile}'. Using 'normal'.[/red]")
         profile = "normal"
@@ -145,12 +205,42 @@ def udp_scan(
 
     _check_udp_xml(xml_output, target)
 
-    findings = _parse_udp_xml(xml_output, target, session_id)
+    argv = tuple(_udp_command(target, profile, ports))
+    run_ref = uuid.uuid4().hex[:16]
+    findings, states = _parse_udp_xml_with_states(
+        xml_output, target, session_id, argv=argv, run_ref=run_ref,
+    )
+    raw = RawNmapResult(
+        argv_redacted=redact_argv(list(argv)),
+        returncode=0,
+        stdout=xml_output,
+        stderr_redacted="",
+        timed_out=False,
+        cancelled=False,
+        launch_error=None,
+        duration=0.0,
+    )
+    invocation = InvocationEvidence(
+        technique=Technique.UDP,
+        protocol=PortProtocol.UDP,
+        requested_scope=normalize_ports(ports),
+        requested_targets=(target,),
+    )
+    phase_result = build_phase_result(
+        raw=raw,
+        invocation=invocation,
+        findings=findings,
+        run_ref=run_ref,
+        phase="udp_scan",
+        expected_ports=expand_scope(invocation.requested_scope),
+    )
+    findings = UdpScanFindings(
+        findings, states, phase_result=phase_result, run_ref=run_ref, argv=argv,
+    )
 
-    if findings:
-        display(f"[green]UDP scan complete — {len(findings)} open port(s) found.[/green]")
-    else:
-        display(f"[yellow]UDP scan complete — no confirmed open UDP ports on {target}.[/yellow]")
+    # Never claim completeness: the UDP gate is not defined yet (R2.2 §C.8).
+    # An empty result is "no proven open port", never "proven no open port".
+    display(f"[yellow]{UDP_COMPLETENESS_UNAVAILABLE_MESSAGE}[/yellow]")
 
     return findings
 
@@ -158,6 +248,13 @@ def udp_scan(
 # ---------------------------------------------------------------------------
 # nmap subprocess
 # ---------------------------------------------------------------------------
+
+def _udp_command(target: str, profile: str, ports: str) -> List[str]:
+    """Build the exact nmap argv used for one UDP scan (execution + evidence)."""
+    flags = PROFILE_FLAGS.get(profile, PROFILE_FLAGS["normal"])
+    base_cmd = ["nmap"] + flags + ["-oX", "-", "-p", ports, target]
+    return build_nmap_command(base_cmd, privileged=True)
+
 
 def _run_nmap_udp(target: str, profile: str, ports: str) -> Optional[str]:
     """Run nmap UDP scan and return raw XML output.
@@ -170,11 +267,9 @@ def _run_nmap_udp(target: str, profile: str, ports: str) -> Optional[str]:
     Returns:
         str: Raw XML from nmap, or None on error.
     """
-    flags = PROFILE_FLAGS.get(profile, PROFILE_FLAGS["normal"])
-    base_cmd = ["nmap"] + flags + ["-oX", "-", "-p", ports, target]
     try:
         # UDP scanning always needs raw-packet privileges on Linux.
-        cmd = build_nmap_command(base_cmd, privileged=True)
+        cmd = _udp_command(target, profile, ports)
     except SudoUnavailable as exc:
         display(f"[red]{exc}[/red]")
         return None
@@ -360,31 +455,42 @@ def _check_udp_xml(xml_output: str, target: str) -> None:
 # XML parser
 # ---------------------------------------------------------------------------
 
-def _parse_udp_xml(
+def _parse_udp_xml_with_states(
     xml_output: str,
     target: str,
     session_id: str,
-) -> List[Finding]:
-    """Parse nmap XML output and build one Finding per confirmed open UDP port.
+    *,
+    argv: Optional[Tuple[str, ...]] = None,
+    run_ref: str = "",
+) -> Tuple[List[Finding], Dict[int, str]]:
+    """Parse nmap XML and build one Finding per confirmed open UDP port.
 
     Only ports with state="open" produce a Finding.
-    "open|filtered" and "closed" are explicitly excluded.
+    "open|filtered" and "closed" are explicitly excluded but their state is
+    retained in the returned map so the phase result can report them.
 
     Args:
         xml_output: Raw XML string from nmap.
         target:     IP or hostname scanned.
         session_id: Current audit session ID.
+        argv:       Real nmap argv of that run, when known.
+        run_ref:    Opaque reference to the persisted run details row.
 
     Returns:
-        List[Finding]: One per confirmed open UDP port.
+        Tuple[List[Finding], Dict[int, str]]: Open findings and the Nmap state
+        for every explicit UDP port.
     """
     try:
         root = ET.fromstring(xml_output)
-    except ET.ParseError:
+    except ET.ParseError as exc:
         display("[red]Failed to parse nmap UDP XML output.[/red]")
-        return []
+        # SILENT EMPTY RESULT IS FORBIDDEN: unparseable XML proves nothing and
+        # must never be returned as "no open UDP port".
+        raise UdpScanFailed(f"Invalid nmap UDP XML output for {target}") from exc
 
+    command = shlex.join(redact_argv(list(argv))) if argv else ""
     findings = []
+    states: Dict[int, str] = {}
 
     for host in root.findall("host"):
         addr_elem = host.find("address[@addrtype='ipv4']")
@@ -403,11 +509,20 @@ def _parse_udp_xml(
                 continue
 
             state = state_elem.get("state", "")
+            port_num = _parse_portid(port_elem)
+            if port_num is None:
+                # Never coerce an unreadable portid to 0 or skip it silently:
+                # the XML is not trustworthy for this host.
+                raise UdpScanFailed(
+                    f"Invalid UDP portid in nmap XML for {target}: "
+                    f"{port_elem.get('portid')!r}"
+                )
+            states[port_num] = state
+
             # Strict: only "open" — never "open|filtered"
             if state != "open":
                 continue
 
-            port_num = int(port_elem.get("portid", 0))
             service_elem = port_elem.find("service")
             service_name, service_version, confidence = _extract_udp_service(service_elem)
 
@@ -424,13 +539,24 @@ def _parse_udp_xml(
                 exposure=Exposure.INTERNAL,
                 evidence=Evidence(
                     raw=ET.tostring(port_elem, encoding="unicode"),
-                    command=f"nmap -sU -oX - -p {port_num} {host_ip}",
+                    command=command,
+                    run_ref=run_ref,
                 ),
                 explanation=None,
                 cve_refs=[],
                 risk_score=None,
             ))
 
+    return findings, states
+
+
+def _parse_udp_xml(
+    xml_output: str,
+    target: str,
+    session_id: str,
+) -> List[Finding]:
+    """Parse nmap XML while preserving the existing open-finding contract."""
+    findings, _ = _parse_udp_xml_with_states(xml_output, target, session_id)
     return findings
 
 

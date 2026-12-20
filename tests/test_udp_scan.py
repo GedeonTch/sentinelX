@@ -17,6 +17,7 @@ from core.finding import (
     FindingStatus,
 )
 from detect.udp_scan import (
+    UDP_COMPLETENESS_UNAVAILABLE_MESSAGE,
     UdpScanCancelled,
     UdpScanFailed,
     udp_scan,
@@ -61,6 +62,14 @@ class TestUdpPrivilegeHandling:
         )
         with patch("detect.udp_scan.subprocess.run", return_value=completed):
             assert _run_nmap_udp("192.0.2.10", "normal", "161") is None
+
+    def test_profiles_do_not_advertise_an_inert_version_scan(self):
+        """D-5: --version-intensity is inert without -sV and must be removed."""
+        from detect.udp_scan import PROFILE_FLAGS
+
+        for profile, flags in PROFILE_FLAGS.items():
+            assert "--version-intensity" not in flags, profile
+            assert "-sV" not in flags, profile
 
 
 def _udp_xml(
@@ -174,9 +183,17 @@ class TestParseUdpXml:
         findings = _parse_udp_xml(UDP_XML_EMPTY, "192.168.1.1", "session-test")
         assert findings == []
 
-    def test_malformed_xml_returns_empty(self):
-        findings = _parse_udp_xml("not xml <<<", "192.168.1.1", "session-test")
-        assert findings == []
+    def test_malformed_xml_refuses_instead_of_returning_empty(self):
+        """CRITICAL: invalid XML proves nothing and must not become []."""
+        with pytest.raises(UdpScanFailed, match="Invalid nmap UDP XML output"):
+            _parse_udp_xml("not xml <<<", "192.168.1.1", "session-test")
+
+    def test_invalid_portid_refuses_instead_of_coercing_to_zero(self):
+        xml = """<nmaprun><host><address addr="192.168.1.1" addrtype="ipv4"/>
+        <ports><port protocol="udp" portid="not-a-port">
+        <state state="open" reason="udp-response"/></port></ports></host></nmaprun>"""
+        with pytest.raises(UdpScanFailed, match="Invalid UDP portid"):
+            _parse_udp_xml(xml, "192.168.1.1", "session-test")
 
 
 # ---------------------------------------------------------------------------
@@ -315,6 +332,19 @@ class TestUdpScan:
             result = udp_scan("192.168.1.1", "session-test")
         assert len(result) == 1
         assert result[0].target_port == 53
+
+    def test_message_never_claims_completeness(self):
+        """R2.2 §C.8: the exact message, both with and without Findings."""
+        for xml in (UDP_XML_ONE_OPEN, UDP_XML_EMPTY):
+            with patch("detect.udp_scan.typer.confirm", return_value=True), \
+                 patch("detect.udp_scan._run_nmap_udp", return_value=xml), \
+                 patch("detect.udp_scan.display") as shown:
+                udp_scan("192.168.1.1", "session-test")
+            messages = [str(call.args[0]) for call in shown.call_args_list if call.args]
+            assert any(UDP_COMPLETENESS_UNAVAILABLE_MESSAGE in m for m in messages)
+        assert UDP_COMPLETENESS_UNAVAILABLE_MESSAGE == (
+            "UDP scan finished — SCAN-01 gate unavailable; coverage not certified."
+        )
 
     def test_all_findings_risk_score_none(self):
         with patch("detect.udp_scan.typer.confirm", return_value=True), \

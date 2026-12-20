@@ -46,6 +46,7 @@ from core.finding import (
 from core.logger import display
 from core.nmap_privileges import SudoUnavailable, build_nmap_command
 from core.process_control import run_process
+from core.target_validation import validate_target
 from rich.progress import Progress, SpinnerColumn, TextColumn, BarColumn, TaskProgressColumn
 
 
@@ -116,7 +117,10 @@ def fingerprint(
     Raises:
         DiscoveryCancelled: If the user refuses the discovery confirmation.
         DiscoveryFailed: If the discovery tool returns no valid result.
+        TargetValidationError: If the target is not an admitted target form.
     """
+    target = validate_target(target)
+
     if not auto_confirm:
         if not confirm_discovery(target):
             display("[yellow]Host discovery cancelled.[/yellow]")
@@ -333,15 +337,20 @@ def _parse_host(
     raw_evidence = f"[ping]\n{ping_xml}"
     if os_xml:
         raw_evidence += f"\n[os]\n{os_xml}"
+    if os_name:
+        # D-4: the OS certainty is a distinct axis from host presence. It is
+        # exposed in the evidence instead of overwriting Finding.confidence.
+        raw_evidence += f"\n[os-confidence]\n{os_confidence.name.lower()}"
 
     evidence = Evidence(
         raw=raw_evidence,
         command=f"nmap -sn -oX - {ip} && nmap -O --osscan-guess -oX - {ip}",
     )
 
-    # Confidence: CONFIRMED if host is up (ping responded)
-    # OS confidence may downgrade to PROBABLE or POSSIBLE
-    host_confidence = Confidence.CONFIRMED  # host is up — that is certain
+    # Finding.confidence describes the observed subject: the host answered the
+    # discovery probe, so host presence is CONFIRMED. nmap's OS accuracy
+    # (PROBABLE/POSSIBLE) is reported in evidence above, never as host certainty.
+    host_confidence = Confidence.CONFIRMED
 
     # Build service version string
     service_version = os_name if os_name else ""
