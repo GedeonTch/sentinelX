@@ -1,0 +1,4 @@
+label: sealed-manifest-after
+workdir: /home/anonymous/sentinelx-integration-full-activation
+sudo: 0
+argv: /home/anonymous/.venvs/yt-dlp/bin/python3 /home/anonymous/sentinelx-integration-full-activation/sxag/evidence/lot-5/desktop-2.5.1/c06-privileged/20261220T201241Z/tools/verify_manifest.py /home/anonymous/sentinelx-integration-full-activation/sxag/evidence/lot-5/desktop-2.5.1/manifest.json

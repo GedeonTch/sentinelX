@@ -1,0 +1,1 @@
+90bda660d3f6a29458849fb26321ed12844fc933c45b48fc3bd8c41375ca1ab1  /home/anonymous/sentinelx-integration-full-activation/scripts/sxag-c06-privileged-validation.sh

@@ -1,0 +1,37 @@
+
+============================================================
+SXAG C06 — privileged validation wrapper
+============================================================
+Mode: plan
+Repo: /home/anonymous/sentinelx-integration-full-activation
+Evidence: /home/anonymous/sentinelx-integration-full-activation/sxag/evidence/lot-5/desktop-2.5.1/c06-privileged/20261220T201241Z
+Preconditions: PASS (C06 preflight ok; targeted tests passed)
+Tests: PASS (178 passed, 1 skipped in 40.95s)
+
+Existing installation: METADATA_PASS (existing Lot 4B installation metadata conforms; root-only contents intentionally not read in metadata phase)
+  install repo_path: unknown
+Root-only files: NOT_RUN (not read)
+Installer check: NOT_RUN
+Launcher: NOT_RUN
+Verify native: NOT_RUN
+Bundle copy: NOT_RUN
+Verify copy: NOT_RUN
+Protected evidence: PASS (protected evidence unchanged and sealed manifest verified)
+Installation action: verify and reuse only (no install/uninstall/reinstall)
+------------------------------------------------------------
+C06 SCENARIO STATUS: NOT_EXECUTED
+FINAL STATUS: NOT_EXECUTED
+Reason: plan mode only; no privileged command was executed and root-only file contents were not read
+Owner review required: yes
+C06 validation declared: no
+Activation: none
+Merge: none
+------------------------------------------------------------
+Native bundle: none
+Dedicated copy: none
+Commands log: /home/anonymous/sentinelx-integration-full-activation/sxag/evidence/lot-5/desktop-2.5.1/c06-privileged/20261220T201241Z/commands
+Summary JSON: /home/anonymous/sentinelx-integration-full-activation/sxag/evidence/lot-5/desktop-2.5.1/c06-privileged/20261220T201241Z/summary.json
+Evidence: /home/anonymous/sentinelx-integration-full-activation/sxag/evidence/lot-5/desktop-2.5.1/c06-privileged/20261220T201241Z
+============================================================
+Note: plan mode only. No privileged command was executed and root-only
+file contents remain unread until the owner runs --execute.

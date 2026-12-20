@@ -1,0 +1,4 @@
+label: protected-hashes-before
+workdir: /home/anonymous/sentinelx-integration-full-activation
+sudo: 0
+argv: sha256sum -- sxag/evidence/lot-5/desktop-2.5.1/manifest.json sxag/evidence/lot-5/desktop-2.5.1/functional/5645e0e6-8db7-44db-a892-32b768c7e850/run-result.json sxag/evidence/lot-5/desktop-2.5.1/operational-be20bd8d-8763-467d-ad9e-6bfb6d4acbbf/operational-evidence.json sxag/evidence/lot-5/desktop-2.5.1/c06/preflight.json sxag/evidence/lot-5/desktop-2.5.1/c06/pytest.txt sxag/evidence/lot-5/functional/run-result.json

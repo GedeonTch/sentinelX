@@ -1,0 +1,136 @@
+{
+  "schema": "sxag-c06-existing-install-check-v1",
+  "phase": "metadata",
+  "status": "PASS",
+  "reason": "existing Lot 4B installation metadata conforms; root-only contents intentionally not read in metadata phase",
+  "errors": [],
+  "user": "anonymous",
+  "repo_root_arg": "/home/anonymous/sentinelx-integration-full-activation",
+  "repo_path": "",
+  "launcher_sha256": "d52e4e79857bb1f7c653660ff7cef4ab812aa1f8d6d2653c58250991b866d799",
+  "sudoers_sha256": null,
+  "install_record_sha256": null,
+  "checks": {
+    "launcher": {
+      "path": "/usr/local/sbin/sxag-c06-run",
+      "exists": true,
+      "is_symlink": false,
+      "is_file": true,
+      "uid": 0,
+      "gid": 0,
+      "mode": "0755",
+      "nlink": 1,
+      "sha256": "d52e4e79857bb1f7c653660ff7cef4ab812aa1f8d6d2653c58250991b866d799",
+      "ok": true,
+      "reason": ""
+    },
+    "trusted": {
+      "dir": {
+        "path": "/opt/sxag-c06/trusted",
+        "exists": true,
+        "is_symlink": false,
+        "is_dir": true,
+        "uid": 0,
+        "gid": 0,
+        "mode": "0755",
+        "ok": true,
+        "reason": ""
+      },
+      "entries": [
+        "constants.py",
+        "proof.py",
+        "verify.py"
+      ],
+      "files": {
+        "constants.py": {
+          "path": "/opt/sxag-c06/trusted/constants.py",
+          "exists": true,
+          "is_symlink": false,
+          "is_file": true,
+          "uid": 0,
+          "gid": 0,
+          "mode": "0444",
+          "nlink": 1,
+          "sha256": "9e969b33603a04e5ff17a0f1ded94672a7e23aeff4eea4f08dd3ca72d3f4bd24",
+          "ok": true,
+          "reason": ""
+        },
+        "proof.py": {
+          "path": "/opt/sxag-c06/trusted/proof.py",
+          "exists": true,
+          "is_symlink": false,
+          "is_file": true,
+          "uid": 0,
+          "gid": 0,
+          "mode": "0444",
+          "nlink": 1,
+          "sha256": "f8fd688b87b8c330442ab8889ef0223c1c474c2b3cb7a3f46b5997d98fa5cf2b",
+          "ok": true,
+          "reason": ""
+        },
+        "verify.py": {
+          "path": "/opt/sxag-c06/trusted/verify.py",
+          "exists": true,
+          "is_symlink": false,
+          "is_file": true,
+          "uid": 0,
+          "gid": 0,
+          "mode": "0444",
+          "nlink": 1,
+          "sha256": "0da034c32f12242f2992a18711f7bb04c894a2abc861a15bdfd535300b8a2010",
+          "ok": true,
+          "reason": ""
+        }
+      },
+      "ok": true
+    },
+    "runtime_venv": {
+      "path": "/opt/sxag-c06/venv",
+      "exists": true,
+      "is_symlink": false,
+      "is_dir": true,
+      "uid": 0,
+      "gid": 0,
+      "mode": "0755",
+      "files": 2226,
+      "dirs": 188,
+      "links": 0,
+      "specials": 0,
+      "bad": [],
+      "python": {
+        "path": "/opt/sxag-c06/venv/bin/python",
+        "ok": true,
+        "reason": "interpréteur runtime régulier, root:root, non inscriptible"
+      },
+      "ok": true,
+      "reason": "arbre root:root sans lien/fichier spécial ni écriture groupe/autres"
+    },
+    "sudoers": {
+      "path": "/etc/sudoers.d/sxag-c06",
+      "exists": true,
+      "is_symlink": false,
+      "is_file": true,
+      "uid": 0,
+      "gid": 0,
+      "mode": "0440",
+      "nlink": 1,
+      "sha256": null,
+      "ok": true,
+      "reason": ""
+    },
+    "install_record": {
+      "path": "/etc/sxag/c06-install.json",
+      "exists": true,
+      "is_symlink": false,
+      "is_file": true,
+      "uid": 0,
+      "gid": 0,
+      "mode": "0600",
+      "nlink": 1,
+      "sha256": null,
+      "ok": true,
+      "reason": ""
+    }
+  },
+  "root_only_content_verified": false
+}

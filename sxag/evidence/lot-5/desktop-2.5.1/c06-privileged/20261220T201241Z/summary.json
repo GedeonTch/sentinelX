@@ -1,0 +1,201 @@
+{
+  "schema": "sxag-c06-privileged-wrapper-v2",
+  "mode": "plan",
+  "repo_root": "/home/anonymous/sentinelx-integration-full-activation",
+  "evidence_dir": "/home/anonymous/sentinelx-integration-full-activation/sxag/evidence/lot-5/desktop-2.5.1/c06-privileged/20261220T201241Z",
+  "transcript": "/home/anonymous/sentinelx-integration-full-activation/sxag/evidence/lot-5/desktop-2.5.1/c06-privileged/20261220T201241Z/transcript.log",
+  "commands_dir": "/home/anonymous/sentinelx-integration-full-activation/sxag/evidence/lot-5/desktop-2.5.1/c06-privileged/20261220T201241Z/commands",
+  "commands_index": "/home/anonymous/sentinelx-integration-full-activation/sxag/evidence/lot-5/desktop-2.5.1/c06-privileged/20261220T201241Z/commands/index.tsv",
+  "commands": [
+    {
+      "label": "01-git-head",
+      "exit_code": 0,
+      "directory": "/home/anonymous/sentinelx-integration-full-activation/sxag/evidence/lot-5/desktop-2.5.1/c06-privileged/20261220T201241Z/commands/01-git-head"
+    },
+    {
+      "label": "02-git-branch",
+      "exit_code": 0,
+      "directory": "/home/anonymous/sentinelx-integration-full-activation/sxag/evidence/lot-5/desktop-2.5.1/c06-privileged/20261220T201241Z/commands/02-git-branch"
+    },
+    {
+      "label": "03-git-status",
+      "exit_code": 0,
+      "directory": "/home/anonymous/sentinelx-integration-full-activation/sxag/evidence/lot-5/desktop-2.5.1/c06-privileged/20261220T201241Z/commands/03-git-status"
+    },
+    {
+      "label": "04-script-sha256",
+      "exit_code": 0,
+      "directory": "/home/anonymous/sentinelx-integration-full-activation/sxag/evidence/lot-5/desktop-2.5.1/c06-privileged/20261220T201241Z/commands/04-script-sha256"
+    },
+    {
+      "label": "05-identity",
+      "exit_code": 0,
+      "directory": "/home/anonymous/sentinelx-integration-full-activation/sxag/evidence/lot-5/desktop-2.5.1/c06-privileged/20261220T201241Z/commands/05-identity"
+    },
+    {
+      "label": "06-kernel",
+      "exit_code": 0,
+      "directory": "/home/anonymous/sentinelx-integration-full-activation/sxag/evidence/lot-5/desktop-2.5.1/c06-privileged/20261220T201241Z/commands/06-kernel"
+    },
+    {
+      "label": "07-python-version",
+      "exit_code": 0,
+      "directory": "/home/anonymous/sentinelx-integration-full-activation/sxag/evidence/lot-5/desktop-2.5.1/c06-privileged/20261220T201241Z/commands/07-python-version"
+    },
+    {
+      "label": "08-sudo-available",
+      "exit_code": 0,
+      "directory": "/home/anonymous/sentinelx-integration-full-activation/sxag/evidence/lot-5/desktop-2.5.1/c06-privileged/20261220T201241Z/commands/08-sudo-available"
+    },
+    {
+      "label": "09-python-module",
+      "exit_code": 0,
+      "directory": "/home/anonymous/sentinelx-integration-full-activation/sxag/evidence/lot-5/desktop-2.5.1/c06-privileged/20261220T201241Z/commands/09-python-module"
+    },
+    {
+      "label": "10-protected-hashes-before",
+      "exit_code": 0,
+      "directory": "/home/anonymous/sentinelx-integration-full-activation/sxag/evidence/lot-5/desktop-2.5.1/c06-privileged/20261220T201241Z/commands/10-protected-hashes-before"
+    },
+    {
+      "label": "11-sealed-manifest-before",
+      "exit_code": 0,
+      "directory": "/home/anonymous/sentinelx-integration-full-activation/sxag/evidence/lot-5/desktop-2.5.1/c06-privileged/20261220T201241Z/commands/11-sealed-manifest-before"
+    },
+    {
+      "label": "12-existing-installation-metadata",
+      "exit_code": 0,
+      "directory": "/home/anonymous/sentinelx-integration-full-activation/sxag/evidence/lot-5/desktop-2.5.1/c06-privileged/20261220T201241Z/commands/12-existing-installation-metadata"
+    },
+    {
+      "label": "13-preflight",
+      "exit_code": 0,
+      "directory": "/home/anonymous/sentinelx-integration-full-activation/sxag/evidence/lot-5/desktop-2.5.1/c06-privileged/20261220T201241Z/commands/13-preflight"
+    },
+    {
+      "label": "14-pytest-c06",
+      "exit_code": 0,
+      "directory": "/home/anonymous/sentinelx-integration-full-activation/sxag/evidence/lot-5/desktop-2.5.1/c06-privileged/20261220T201241Z/commands/14-pytest-c06"
+    },
+    {
+      "label": "15-protected-hashes-after",
+      "exit_code": 0,
+      "directory": "/home/anonymous/sentinelx-integration-full-activation/sxag/evidence/lot-5/desktop-2.5.1/c06-privileged/20261220T201241Z/commands/15-protected-hashes-after"
+    },
+    {
+      "label": "16-sealed-manifest-after",
+      "exit_code": 0,
+      "directory": "/home/anonymous/sentinelx-integration-full-activation/sxag/evidence/lot-5/desktop-2.5.1/c06-privileged/20261220T201241Z/commands/16-sealed-manifest-after"
+    },
+    {
+      "label": "17-protected-hashes-diff",
+      "exit_code": 0,
+      "directory": "/home/anonymous/sentinelx-integration-full-activation/sxag/evidence/lot-5/desktop-2.5.1/c06-privileged/20261220T201241Z/commands/17-protected-hashes-diff"
+    }
+  ],
+  "plan": "/home/anonymous/sentinelx-integration-full-activation/sxag/evidence/lot-5/desktop-2.5.1/c06-privileged/20261220T201241Z/plan.txt",
+  "script": {
+    "path": "/home/anonymous/sentinelx-integration-full-activation/scripts/sxag-c06-privileged-validation.sh",
+    "sha256": "90bda660d3f6a29458849fb26321ed12844fc933c45b48fc3bd8c41375ca1ab1"
+  },
+  "user": "anonymous",
+  "hostname": "Guardian",
+  "platform": "Linux 7.0.0-43-generic",
+  "python": {
+    "path": "/home/anonymous/.venvs/yt-dlp/bin/python3",
+    "source": "PATH",
+    "module_path": "/home/anonymous/sentinelx-integration-full-activation/sxag/harness/c06_linux/installer.py"
+  },
+  "git": {
+    "head": "993189cdbc4926c411c05ecdf1f6f8439b73b7ba",
+    "branch": "sxag/integration-full-activation",
+    "dirty": "dirty"
+  },
+  "preconditions": {
+    "status": "PASS",
+    "reason": "C06 preflight ok; targeted tests passed"
+  },
+  "tests": {
+    "status": "PASS",
+    "exit_code": 0,
+    "summary": "178 passed, 1 skipped in 40.95s"
+  },
+  "installer_check": {
+    "status": "NOT_RUN",
+    "exit_code": null
+  },
+  "existing_installation": {
+    "status": "METADATA_PASS",
+    "reason": "existing Lot 4B installation metadata conforms; root-only contents intentionally not read in metadata phase",
+    "phase": "metadata",
+    "report": "/home/anonymous/sentinelx-integration-full-activation/sxag/evidence/lot-5/desktop-2.5.1/c06-privileged/20261220T201241Z/existing-installation-metadata.json",
+    "repo_path": "",
+    "launcher_sha256": "d52e4e79857bb1f7c653660ff7cef4ab812aa1f8d6d2653c58250991b866d799",
+    "sudoers_sha256": "",
+    "install_record_sha256": ""
+  },
+  "root_only_files": {
+    "status": "NOT_RUN",
+    "reason": "not read",
+    "sudoers_read_exit_code": null,
+    "install_record_read_exit_code": null
+  },
+  "run": {
+    "status": "NOT_RUN",
+    "exit_code": null,
+    "verdict": "",
+    "code": null,
+    "run_id": "",
+    "errors_count": null,
+    "native_bundle": ""
+  },
+  "bundle_copy": {
+    "status": "NOT_RUN",
+    "path": ""
+  },
+  "verify_native": {
+    "status": "NOT_RUN",
+    "exit_code": null,
+    "files_checked": null
+  },
+  "verify_copy": {
+    "status": "NOT_RUN",
+    "exit_code": null,
+    "files_checked": null
+  },
+  "protected_evidence": {
+    "status": "PASS",
+    "reason": "protected evidence unchanged and sealed manifest verified"
+  },
+  "action": "verify-and-reuse-existing-lot-4b-installation",
+  "scenario_status": "NOT_EXECUTED",
+  "final_status": "NOT_EXECUTED",
+  "final_reason": "plan mode only; no privileged command was executed and root-only file contents were not read",
+  "exit_code": 0,
+  "owner_review_required": true,
+  "c06_validation_declared": false,
+  "activation": "none",
+  "merge": "none",
+  "sudo_password_handled_by_script": false,
+  "root_desktop_launch": false,
+  "package_manager_invoked_directly": false,
+  "documented_installer_may_use_pip": false,
+  "installer_invoked": false,
+  "uninstall_invoked": false,
+  "rebuild_venv_invoked": false,
+  "residual_accounts_removed": false,
+  "automatic_repair_attempted": false,
+  "limitations": [
+    "This wrapper does not declare C06 validated, does not accept Lot 5 and does not activate anything.",
+    "The existing Lot 4B installation is verified and reused read-only; this script never installs, reinstalls, rebuilds the venv, uninstalls, or deletes residual c06-* accounts/HOMEs.",
+    "No package manager is invoked directly and no pip/PyPI access is performed by this script.",
+    "The two root-only files are read via sudo cat for verification only; their contents are captured in the 0700 evidence directory.",
+    "The launcher creates and removes an ephemeral system account and systemd scope per its documented fail-closed behavior; no OpenCode Desktop process is launched as root.",
+    "The launcher/verifier verdict is reported for owner review; a FAIL may be the expected case-C detection.",
+    "The repository was dirty at run time; the launcher records repo_dirty."
+  ],
+  "next_steps": [
+    "Review plan.txt, the static review report and existing-installation metadata.",
+    "Run the same script with --execute from the normal user account when ready; root-only file contents are verified read-only at that point."
+  ]
+}

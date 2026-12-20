@@ -1,0 +1,37 @@
+SXAG Lot 5 — C06 privileged validation plan
+Mode: plan
+Repo: /home/anonymous/sentinelx-integration-full-activation
+Evidence: /home/anonymous/sentinelx-integration-full-activation/sxag/evidence/lot-5/desktop-2.5.1/c06-privileged/20261220T201241Z
+Python: /home/anonymous/.venvs/yt-dlp/bin/python3 (PATH)
+Existing installation mode: verify and reuse only (no install/uninstall)
+
+Non-privileged commands:
+  /home/anonymous/.venvs/yt-dlp/bin/python3 -m sxag.harness.c06_linux.runner preflight
+  /home/anonymous/.venvs/yt-dlp/bin/python3 -m pytest -q tests/test_sxag_c06_linux.py tests/test_sxag_c06_linux_integration.py
+  /home/anonymous/.venvs/yt-dlp/bin/python3 /home/anonymous/sentinelx-integration-full-activation/sxag/evidence/lot-5/desktop-2.5.1/c06-privileged/20261220T201241Z/tools/verify_existing_install.py --phase metadata --user anonymous --repo-root /home/anonymous/sentinelx-integration-full-activation
+  /home/anonymous/.venvs/yt-dlp/bin/python3 /home/anonymous/sentinelx-integration-full-activation/sxag/evidence/lot-5/desktop-2.5.1/c06-privileged/20261220T201241Z/tools/verify_existing_install.py --phase full ... (after read-only root-only file capture)
+  /home/anonymous/.venvs/yt-dlp/bin/python3 -m sxag.harness.c06_linux.runner verify-bundle --evidence-dir <native-bundle>
+  cp -a --no-preserve=ownership <native-bundle> /home/anonymous/sentinelx-integration-full-activation/sxag/evidence/lot-5/desktop-2.5.1/c06-privileged/20261220T201241Z/bundle
+  /home/anonymous/.venvs/yt-dlp/bin/python3 -m sxag.harness.c06_linux.runner verify-bundle --evidence-dir /home/anonymous/sentinelx-integration-full-activation/sxag/evidence/lot-5/desktop-2.5.1/c06-privileged/20261220T201241Z/bundle
+  sha256sum <protected-evidence-paths> (before and after)
+
+Privileged commands (exact, read-only verification then documented run):
+  sudo -- /usr/bin/cat -- /etc/sudoers.d/sxag-c06
+  sudo -- /usr/bin/cat -- /etc/sxag/c06-install.json
+  sudo -- python3 -m sxag.harness.c06_linux.installer --check
+  sudo -- /usr/local/sbin/sxag-c06-run
+
+Notes:
+  - The existing Lot 4B installation is verified and reused; this script
+    never runs installer, --uninstall or --rebuild-venv, and never deletes
+    residual c06-* accounts or HOMEs.
+  - The two sudo cat commands only read the root-only sudoers fragment and
+    installation record so they can be validated read-only; nothing is modified.
+  - installer --check is read-only root preflight.
+  - The launcher creates and removes an ephemeral system account and scope
+    per its documented fail-closed behavior; no OpenCode Desktop root launch.
+  - --plan does not invoke sudo; root-only file verification happens only
+    after owner confirmation in --execute.
+  - The sudo password is entered in the terminal and is never captured.
+  - On any failed check the script stops BLOCKED with a precise reason; it
+    performs no automatic repair, reinstall, deletion or uninstall.

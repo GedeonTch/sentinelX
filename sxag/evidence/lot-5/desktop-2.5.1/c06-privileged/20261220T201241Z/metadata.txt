@@ -1,0 +1,12 @@
+schema: sxag-c06-privileged-wrapper-v2
+mode: plan
+repo_root: /home/anonymous/sentinelx-integration-full-activation
+current_user: anonymous
+script_path: /home/anonymous/sentinelx-integration-full-activation/scripts/sxag-c06-privileged-validation.sh
+script_sha256: 90bda660d3f6a29458849fb26321ed12844fc933c45b48fc3bd8c41375ca1ab1
+python: /home/anonymous/.venvs/yt-dlp/bin/python3 (PATH)
+python_module: /home/anonymous/sentinelx-integration-full-activation/sxag/harness/c06_linux/installer.py
+git_head: 993189cdbc4926c411c05ecdf1f6f8439b73b7ba
+git_branch: sxag/integration-full-activation
+git_dirty: dirty
+evidence_dir: /home/anonymous/sentinelx-integration-full-activation/sxag/evidence/lot-5/desktop-2.5.1/c06-privileged/20261220T201241Z

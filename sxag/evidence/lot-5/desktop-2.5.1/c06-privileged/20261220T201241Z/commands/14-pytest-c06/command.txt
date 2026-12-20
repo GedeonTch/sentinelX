@@ -1,0 +1,4 @@
+label: pytest-c06
+workdir: /home/anonymous/sentinelx-integration-full-activation
+sudo: 0
+argv: /home/anonymous/.venvs/yt-dlp/bin/python3 -m pytest -q tests/test_sxag_c06_linux.py tests/test_sxag_c06_linux_integration.py

@@ -1,0 +1,4 @@
+label: script-sha256
+workdir: /home/anonymous/sentinelx-integration-full-activation
+sudo: 0
+argv: sha256sum -- /home/anonymous/sentinelx-integration-full-activation/scripts/sxag-c06-privileged-validation.sh

@@ -1,0 +1,4 @@
+label: kernel
+workdir: /home/anonymous/sentinelx-integration-full-activation
+sudo: 0
+argv: uname -a

@@ -1,0 +1,1 @@
+/home/anonymous/sentinelx-integration-full-activation/sxag/harness/c06_linux/installer.py

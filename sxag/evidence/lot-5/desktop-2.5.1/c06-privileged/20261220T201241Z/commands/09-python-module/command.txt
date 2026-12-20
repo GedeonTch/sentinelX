@@ -1,0 +1,4 @@
+label: python-module
+workdir: /home/anonymous/sentinelx-integration-full-activation
+sudo: 0
+argv: /home/anonymous/.venvs/yt-dlp/bin/python3 -c import\ sxag.harness.c06_linux.installer\ as\ m\;\ print\(m.__file__\)

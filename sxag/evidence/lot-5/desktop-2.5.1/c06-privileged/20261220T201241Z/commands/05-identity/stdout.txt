@@ -1,0 +1,1 @@
+uid=1000(anonymous) gid=1000(anonymous) groupes=1000(anonymous),4(adm),24(cdrom),27(sudo),30(dip),46(plugdev),100(users),105(lpadmin),124(sambashare),127(wireshark),130(libvirt),982(ollama),983(docker),993(kvm)

@@ -1,0 +1,4 @@
+label: python-version
+workdir: /home/anonymous/sentinelx-integration-full-activation
+sudo: 0
+argv: /home/anonymous/.venvs/yt-dlp/bin/python3 --version
