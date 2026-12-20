@@ -1707,6 +1707,66 @@ def _sentinel_observation_id(row: dict) -> str:
     return "obs_" + uuid.uuid5(uuid.NAMESPACE_URL, payload).hex
 
 
+def _append_sentinel_cycle(
+    cursor: sqlite3.Cursor,
+    network_id: str,
+    record: dict,
+    identity: Tuple[str, str, str],
+    rows: List[dict],
+) -> Tuple[bool, int]:
+    """Insert one cycle's context and observations on an open transaction.
+
+    Shared by ``save_sentinel_cycle`` and by the baseline write paths so a
+    baseline mutation and its evidence are committed or rolled back together.
+    """
+    context_id = record["context_id"]
+    target_network, gateway_ip, gateway_mac = identity
+    cursor.execute(
+        """
+        INSERT OR IGNORE INTO sentinel_scan_contexts
+            (context_id, network_id, cycle_id, run_session_id,
+             target_network, gateway_ip, gateway_mac, module, started_at, context_json)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            context_id,
+            network_id,
+            record.get("cycle_id"),
+            record.get("run_session_id"),
+            target_network,
+            gateway_ip,
+            gateway_mac,
+            record["module"],
+            record["started_at"],
+            json.dumps(record, sort_keys=True),
+        ),
+    )
+    appended_context = cursor.rowcount == 1
+    appended_rows = 0
+    for row in rows:
+        cursor.execute(
+            """
+            INSERT OR IGNORE INTO sentinel_observations
+                (observation_id, context_id, asset_id, protocol, port,
+                 state, scope_signature, observed_at, observation_json)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                _sentinel_observation_id(row),
+                row["context_id"],
+                row["asset_id"],
+                row["protocol"],
+                row["port"],
+                row["state"],
+                row["scope_signature"],
+                row["observed_at"],
+                row.get("observation_json", "{}"),
+            ),
+        )
+        appended_rows += 1 if cursor.rowcount == 1 else 0
+    return appended_context, appended_rows
+
+
 def save_sentinel_cycle(
     network_id: str,
     record: dict,
@@ -1860,8 +1920,16 @@ def get_sentinel_contexts(
         )
         params: List[object] = [network_id]
         if identity is not None:
+            if hasattr(identity, "target_network"):
+                triple = (
+                    identity.target_network,
+                    identity.gateway_ip,
+                    identity.gateway_mac,
+                )
+            else:
+                triple = tuple(identity)
             query += " AND target_network = ? AND gateway_ip = ? AND gateway_mac = ?"
-            params.extend(identity)
+            params.extend(triple)
         query += " ORDER BY started_at, context_id"
         rows = conn.execute(query, params).fetchall()
         return [json.loads(row["context_json"]) for row in rows]
@@ -2039,6 +2107,8 @@ def sentinel_replace_baseline(
     network_id: str, target_network: str, gateway_ip: str, gateway_mac: str,
     entries: List[dict], last_scan: str, replace: bool,
     internal_events: Optional[List[dict]] = None,
+    context_record: Optional[dict] = None,
+    observation_rows: Optional[List[dict]] = None,
 ) -> int:
     """Store one identity's complete baseline in a single transaction.
 
@@ -2106,6 +2176,13 @@ def sentinel_replace_baseline(
                 (event["event_id"], event["timestamp"], event["type"], None,
                  json.dumps(event["details"]), int(event.get("resolved", True))),
             )
+        if context_record is not None:
+            _create_sentinel_context_tables(conn.cursor())
+            _append_sentinel_cycle(
+                conn.cursor(), network_id, context_record,
+                (target_network, gateway_ip, gateway_mac),
+                observation_rows or [],
+            )
         conn.commit()
         return removed
     except sqlite3.Error as exc:
@@ -2121,6 +2198,8 @@ def sentinel_replace_baseline(
 def sentinel_upsert_baseline_entries(
     network_id: str, target_network: str, gateway_ip: str, gateway_mac: str,
     entries: List[dict], last_scan: str,
+    context_record: Optional[dict] = None,
+    observation_rows: Optional[List[dict]] = None,
 ) -> None:
     """Insert or replace specific hosts' baseline rows in one transaction.
 
@@ -2158,6 +2237,13 @@ def sentinel_upsert_baseline_entries(
                    VALUES (?,?,?,?,?,?,?,?,?)""",
                 (str(uuid.uuid4()), asset_id, target_network, gateway_ip, gateway_mac,
                  json.dumps(entry["ports"]), "{}", mac, scan_time),
+            )
+        if context_record is not None:
+            _create_sentinel_context_tables(conn.cursor())
+            _append_sentinel_cycle(
+                conn.cursor(), network_id, context_record,
+                (target_network, gateway_ip, gateway_mac),
+                observation_rows or [],
             )
         conn.commit()
     except sqlite3.Error as exc:

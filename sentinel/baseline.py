@@ -49,6 +49,12 @@ from core.database import (
     sentinel_upsert_baseline_entries,
 )
 from core.logger import display
+from core.scan_adapters import context_to_record
+from core.scan_context import Completeness, normalize_ports
+from sentinel.baseline_evidence import (
+    build_baseline_context,
+    build_host_observations,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -507,14 +513,29 @@ def store_recovered_host_baseline(
     scan_time = last_scan or datetime.datetime.now(timezone.utc).isoformat()
 
     if initialization_event is None:
+        entries = [{"ip": ip, "mac": _get_arp_mac(ip),
+                    "ports": list(ports), "last_scan": scan_time}]
+        started = datetime.datetime.now(timezone.utc)
+        context = build_baseline_context(
+            network_id=network_id,
+            cycle_id=f"recover:{ip}:{scan_time}",
+            module="recover_host_baseline",
+            started_at=started,
+            finished_at=started,
+            completeness=Completeness.COMPLETE,
+            scope=normalize_ports(SENTINEL_TCP_PORTS),
+        )
         sentinel_upsert_baseline_entries(
             network_id,
             identity.target_network,
             identity.gateway_ip,
             identity.gateway_mac,
-            [{"ip": ip, "mac": _get_arp_mac(ip),
-              "ports": list(ports), "last_scan": scan_time}],
+            entries,
             scan_time,
+            context_record=context_to_record(context),
+            observation_rows=build_host_observations(
+                context=context, entries=entries, timestamp=started,
+            ),
         )
         return
 
@@ -553,6 +574,29 @@ def store_recovered_host_baseline(
             "(id,timestamp,type,asset_id,details,resolved) VALUES (?,?,?,?,?,?)",
             (ev["event_id"], ev["timestamp"], ev["type"],
              None, json.dumps(ev["details"]), int(ev.get("resolved", False))),
+        )
+        from core.database import _append_sentinel_cycle, _create_sentinel_context_tables
+
+        started = datetime.datetime.now(timezone.utc)
+        context = build_baseline_context(
+            network_id=network_id,
+            cycle_id=f"recover:{ip}:{scan_time}",
+            module="recover_host_baseline",
+            started_at=started,
+            finished_at=started,
+            completeness=Completeness.COMPLETE,
+            scope=normalize_ports(SENTINEL_TCP_PORTS),
+        )
+        recovered_entries = [{"ip": ip, "ports": list(ports)}]
+        _create_sentinel_context_tables(conn.cursor())
+        _append_sentinel_cycle(
+            conn.cursor(),
+            network_id,
+            context_to_record(context),
+            (identity.target_network, identity.gateway_ip, identity.gateway_mac),
+            build_host_observations(
+                context=context, entries=recovered_entries, timestamp=started,
+            ),
         )
         conn.commit()
     except Exception as exc:
@@ -685,6 +729,25 @@ def learn_baseline(
         )
         return False
 
+    learned_completeness = (
+        Completeness.COMPLETE
+        if not deferred_ips and not retained_entries
+        else Completeness.INCOMPLETE
+    )
+    learned_at = datetime.datetime.fromisoformat(now)
+    context = build_baseline_context(
+        network_id=network_id,
+        cycle_id=f"learn:{now}",
+        module="relearn_baseline" if force_relearn else "learn_baseline",
+        started_at=learned_at,
+        finished_at=learned_at,
+        completeness=learned_completeness,
+        scope=normalize_ports(SENTINEL_TCP_PORTS),
+        degradation_reasons=(
+            ("HOST_RETAINED",) if retained_entries else ()
+        )
+        + (("HOST_DEFERRED",) if deferred_ips else ()),
+    )
     try:
         replaced = sentinel_replace_baseline(
             network_id,
@@ -695,6 +758,10 @@ def learn_baseline(
             now,
             replace=force_relearn,
             internal_events=[internal_event],
+            context_record=context_to_record(context),
+            observation_rows=build_host_observations(
+                context=context, entries=entries, timestamp=learned_at,
+            ),
         )
     except SentinelStorageError as exc:
         display(f"[red]{exc}[/red]")
