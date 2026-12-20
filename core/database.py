@@ -287,7 +287,144 @@ def init_db(session_id: str) -> None:
         # scan_outcomes — one row per machine and scan module (additive, T20)
         _create_scan_outcomes_table(cursor)
 
+        # scan_contexts — append-only invocation context (TOOL-01 L4)
+        _create_scan_contexts_table(cursor)
+
         conn.commit()
+    finally:
+        conn.close()
+
+
+def _create_scan_contexts_table(cursor: sqlite3.Cursor) -> None:
+    """Create the append-only ``scan_contexts`` table and its lookup index.
+
+    Additive and idempotent: existing session databases gain an empty table and
+    keep every other row. ``scan_outcomes`` is deliberately untouched — its
+    four-column contract (T20) is unchanged and a context is never written
+    through that UPSERT.
+
+    Args:
+        cursor: Open cursor on a session database.
+    """
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS scan_contexts (
+            context_id   TEXT PRIMARY KEY,
+            session_id   TEXT NOT NULL,
+            target_ip    TEXT,
+            module       TEXT NOT NULL,
+            started_at   TEXT NOT NULL,
+            context_json TEXT NOT NULL
+        )
+    """)
+    cursor.execute("""
+        CREATE INDEX IF NOT EXISTS idx_scan_contexts_lookup
+        ON scan_contexts(session_id, target_ip, module, started_at)
+    """)
+
+
+# ---------------------------------------------------------------------------
+# Scan contexts — append-only (TOOL-01 L4)
+# ---------------------------------------------------------------------------
+
+def save_scan_context(
+    session_id: str,
+    record: dict,
+    target_ip: Optional[str] = None,
+) -> bool:
+    """Append one invocation context to a session database.
+
+    Append-only by construction: the write is ``INSERT OR IGNORE`` on
+    ``context_id``, so a retry of the same context is a no-op and a new attempt
+    is a new row. No row is ever updated or deleted, and the historic
+    ``scan_outcomes`` row of the module keeps its own value.
+
+    Args:
+        session_id: Session whose database receives the context.
+        record:     JSON-ready context record (see ``context_to_record``).
+        target_ip:  Machine the invocation targeted, when it is single.
+
+    Returns:
+        bool: True when a row was appended, False when it already existed.
+
+    Raises:
+        ValueError: If the record has no context_id or no module.
+    """
+    context_id = record.get("context_id") if isinstance(record, dict) else None
+    module = record.get("module") if isinstance(record, dict) else None
+    if not context_id or not module:
+        raise ValueError("A scan context needs a context_id and a module.")
+    started_at = record.get("started_at")
+    if not started_at:
+        raise ValueError("A scan context needs a started_at timestamp.")
+
+    conn = get_connection(session_id)
+    try:
+        cursor = conn.cursor()
+        _create_scan_contexts_table(cursor)
+        cursor.execute(
+            """
+            INSERT OR IGNORE INTO scan_contexts
+                (context_id, session_id, target_ip, module, started_at, context_json)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (
+                context_id,
+                session_id,
+                target_ip,
+                module,
+                started_at,
+                json.dumps(record, sort_keys=True),
+            ),
+        )
+        appended = cursor.rowcount == 1
+        conn.commit()
+    finally:
+        conn.close()
+    return appended
+
+
+def get_scan_contexts(
+    session_id: str,
+    target_ip: Optional[str] = None,
+    module: Optional[str] = None,
+) -> Optional[List[dict]]:
+    """Return the append-only contexts of a session, newest last.
+
+    Returns None when the session database has no ``scan_contexts`` table, which
+    is how a pre-L4 database is distinguished from an empty one; callers must not
+    treat "no table" as "no observation".
+
+    Args:
+        session_id: Session to read.
+        target_ip:  Optional exact machine filter.
+        module:     Optional exact module filter.
+    """
+    conn = get_connection(session_id)
+    try:
+        exists = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'scan_contexts'"
+        ).fetchone()
+        if exists is None:
+            return None
+        query = (
+            "SELECT target_ip, module, started_at, context_json FROM scan_contexts "
+            "WHERE session_id = ?"
+        )
+        params: List[object] = [session_id]
+        if target_ip is not None:
+            query += " AND target_ip = ?"
+            params.append(target_ip)
+        if module is not None:
+            query += " AND module = ?"
+            params.append(module)
+        query += " ORDER BY started_at, context_id"
+        rows = conn.execute(query, params).fetchall()
+        result = []
+        for row in rows:
+            record = json.loads(row["context_json"])
+            record["target_ip"] = row["target_ip"]
+            result.append(record)
+        return result
     finally:
         conn.close()
 
@@ -1395,7 +1532,339 @@ def init_sentinel_db(network_id: str) -> None:
                 updated_at TEXT
             )
         """)
+        _create_sentinel_context_tables(c)
         conn.commit()
+    finally:
+        conn.close()
+
+
+def _create_sentinel_context_tables(cursor: sqlite3.Cursor) -> None:
+    """Create the append-only Sentinel context and observation tables.
+
+    Both tables are additive and created with ``IF NOT EXISTS``: an older
+    Sentinel database gains empty tables and keeps every asset, baseline row and
+    event. The natural keys and UNIQUE constraint belong to these new tables
+    only; ``baseline`` receives no constraint and no row is deduplicated.
+
+    Args:
+        cursor: Open cursor on the Sentinel database.
+    """
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS sentinel_scan_contexts (
+            context_id     TEXT PRIMARY KEY,
+            network_id     TEXT NOT NULL,
+            cycle_id       TEXT,
+            run_session_id TEXT,
+            target_network TEXT NOT NULL,
+            gateway_ip     TEXT NOT NULL,
+            gateway_mac    TEXT NOT NULL,
+            module         TEXT NOT NULL,
+            started_at     TEXT NOT NULL,
+            context_json   TEXT NOT NULL
+        )
+    """)
+    cursor.execute("""
+        CREATE INDEX IF NOT EXISTS idx_sentinel_scan_contexts_lookup
+        ON sentinel_scan_contexts(network_id, target_network, gateway_ip, gateway_mac, started_at)
+    """)
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS sentinel_observations (
+            observation_id   TEXT PRIMARY KEY,
+            context_id       TEXT NOT NULL REFERENCES sentinel_scan_contexts(context_id),
+            asset_id         TEXT NOT NULL,
+            protocol         TEXT NOT NULL,
+            port             INTEGER,
+            state            TEXT NOT NULL,
+            scope_signature  TEXT NOT NULL,
+            observed_at      TEXT NOT NULL,
+            observation_json TEXT NOT NULL DEFAULT '{}',
+            UNIQUE(context_id, asset_id, protocol, port)
+        )
+    """)
+    cursor.execute("""
+        CREATE INDEX IF NOT EXISTS idx_sentinel_observations_lookup
+        ON sentinel_observations(asset_id, protocol, port, observed_at)
+    """)
+
+
+def save_sentinel_context(
+    network_id: str,
+    record: dict,
+    identity: Tuple[str, str, str],
+) -> bool:
+    """Append one Sentinel cycle context to the Sentinel database.
+
+    Args:
+        network_id: Sentinel database key.
+        record:     JSON-ready context record (see ``context_to_record``).
+        identity:   Exact ``(target_network, gateway_ip, gateway_mac)`` triple.
+
+    Returns:
+        bool: True when a row was appended, False when it already existed.
+    """
+    context_id = record.get("context_id") if isinstance(record, dict) else None
+    module = record.get("module") if isinstance(record, dict) else None
+    started_at = record.get("started_at") if isinstance(record, dict) else None
+    if not context_id or not module or not started_at:
+        raise ValueError("A Sentinel context needs a context_id, a module and a started_at.")
+    target_network, gateway_ip, gateway_mac = identity
+    conn = get_sentinel_connection(network_id)
+    try:
+        cursor = conn.cursor()
+        _create_sentinel_context_tables(cursor)
+        cursor.execute(
+            """
+            INSERT OR IGNORE INTO sentinel_scan_contexts
+                (context_id, network_id, cycle_id, run_session_id,
+                 target_network, gateway_ip, gateway_mac, module, started_at, context_json)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                context_id,
+                network_id,
+                record.get("cycle_id"),
+                record.get("run_session_id"),
+                target_network,
+                gateway_ip,
+                gateway_mac,
+                module,
+                started_at,
+                json.dumps(record, sort_keys=True),
+            ),
+        )
+        appended = cursor.rowcount == 1
+        conn.commit()
+    finally:
+        conn.close()
+    return appended
+
+
+def save_sentinel_observations(network_id: str, rows: List[dict]) -> int:
+    """Append observations, ignoring an exact duplicate of the same context.
+
+    The write is ``INSERT OR IGNORE`` on ``(context_id, asset_id, protocol, port)``:
+    a retry of one cycle appends nothing twice, and an observation of another
+    context is always appended, so a lower-coverage cycle never erases an earlier
+    and more reliable observation.
+
+    Args:
+        network_id: Sentinel database key.
+        rows:       Observation rows produced by ``observation_row``.
+
+    Returns:
+        int: Number of rows actually appended.
+    """
+    if not rows:
+        return 0
+    conn = get_sentinel_connection(network_id)
+    try:
+        cursor = conn.cursor()
+        _create_sentinel_context_tables(cursor)
+        appended = 0
+        for row in rows:
+            observation_id = _sentinel_observation_id(row)
+            cursor.execute(
+                """
+                INSERT OR IGNORE INTO sentinel_observations
+                    (observation_id, context_id, asset_id, protocol, port,
+                     state, scope_signature, observed_at, observation_json)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    observation_id,
+                    row["context_id"],
+                    row["asset_id"],
+                    row["protocol"],
+                    row["port"],
+                    row["state"],
+                    row["scope_signature"],
+                    row["observed_at"],
+                    row.get("observation_json", "{}"),
+                ),
+            )
+            appended += 1 if cursor.rowcount == 1 else 0
+        conn.commit()
+    finally:
+        conn.close()
+    return appended
+
+
+def _sentinel_observation_id(row: dict) -> str:
+    """Return the deterministic identity of one observation row.
+
+    Derived from the natural key so two writers of the same observation produce
+    the same id and the second write is ignored instead of duplicated.
+    """
+    port = row["port"]
+    payload = "\x1f".join(
+        (
+            str(row["context_id"]),
+            str(row["asset_id"]),
+            str(row["protocol"]),
+            "" if port is None else str(port),
+        )
+    )
+    return "obs_" + uuid.uuid5(uuid.NAMESPACE_URL, payload).hex
+
+
+def save_sentinel_cycle(
+    network_id: str,
+    record: dict,
+    identity: Tuple[str, str, str],
+    rows: List[dict],
+) -> Tuple[bool, int]:
+    """Write one cycle's context and observations in a single transaction.
+
+    Either the context and every observation are committed together, or nothing
+    is written: a failure mid-way leaves no half-recorded cycle.
+
+    Args:
+        network_id: Sentinel database key.
+        record:     JSON-ready context record.
+        identity:   Exact ``(target_network, gateway_ip, gateway_mac)`` triple.
+        rows:       Observation rows produced by ``observation_row``.
+
+    Returns:
+        Tuple[bool, int]: whether the context was appended, and how many
+        observations were appended.
+    """
+    context_id = record.get("context_id") if isinstance(record, dict) else None
+    module = record.get("module") if isinstance(record, dict) else None
+    started_at = record.get("started_at") if isinstance(record, dict) else None
+    if not context_id or not module or not started_at:
+        raise ValueError("A Sentinel context needs a context_id, a module and a started_at.")
+    target_network, gateway_ip, gateway_mac = identity
+    conn = get_sentinel_connection(network_id)
+    try:
+        cursor = conn.cursor()
+        _create_sentinel_context_tables(cursor)
+        conn.execute("BEGIN")
+        cursor.execute(
+            """
+            INSERT OR IGNORE INTO sentinel_scan_contexts
+                (context_id, network_id, cycle_id, run_session_id,
+                 target_network, gateway_ip, gateway_mac, module, started_at, context_json)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                context_id,
+                network_id,
+                record.get("cycle_id"),
+                record.get("run_session_id"),
+                target_network,
+                gateway_ip,
+                gateway_mac,
+                module,
+                started_at,
+                json.dumps(record, sort_keys=True),
+            ),
+        )
+        appended_context = cursor.rowcount == 1
+        appended_rows = 0
+        for row in rows:
+            cursor.execute(
+                """
+                INSERT OR IGNORE INTO sentinel_observations
+                    (observation_id, context_id, asset_id, protocol, port,
+                     state, scope_signature, observed_at, observation_json)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    _sentinel_observation_id(row),
+                    row["context_id"],
+                    row["asset_id"],
+                    row["protocol"],
+                    row["port"],
+                    row["state"],
+                    row["scope_signature"],
+                    row["observed_at"],
+                    row.get("observation_json", "{}"),
+                ),
+            )
+            appended_rows += 1 if cursor.rowcount == 1 else 0
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+    return appended_context, appended_rows
+
+
+def get_sentinel_observations(
+    network_id: str,
+    asset_id: Optional[str] = None,
+    protocol: Optional[str] = None,
+    port: Optional[int] = None,
+) -> Optional[List[dict]]:
+    """Return append-only observations, newest last.
+
+    Returns None when the Sentinel database has no ``sentinel_observations``
+    table, so a pre-L4 database is never mistaken for one with no observation.
+
+    Args:
+        network_id: Sentinel database key.
+        asset_id:   Optional exact machine filter.
+        protocol:   Optional ``tcp`` / ``udp`` / ``host`` filter.
+        port:       Optional exact port filter.
+    """
+    conn = get_sentinel_connection(network_id)
+    try:
+        exists = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'sentinel_observations'"
+        ).fetchone()
+        if exists is None:
+            return None
+        query = (
+            "SELECT context_id, asset_id, protocol, port, state, scope_signature, "
+            "observed_at, observation_json FROM sentinel_observations WHERE 1 = 1"
+        )
+        params: List[object] = []
+        if asset_id is not None:
+            query += " AND asset_id = ?"
+            params.append(asset_id)
+        if protocol is not None:
+            query += " AND protocol = ?"
+            params.append(protocol)
+        if port is not None:
+            query += " AND port = ?"
+            params.append(port)
+        query += " ORDER BY observed_at, observation_id"
+        rows = conn.execute(query, params).fetchall()
+        return [dict(row) for row in rows]
+    finally:
+        conn.close()
+
+
+def get_sentinel_contexts(
+    network_id: str,
+    identity: Optional[Tuple[str, str, str]] = None,
+) -> Optional[List[dict]]:
+    """Return append-only Sentinel contexts, newest last.
+
+    Args:
+        network_id: Sentinel database key.
+        identity:   Optional exact ``(target_network, gateway_ip, gateway_mac)``
+                    filter; observations of another identity are never mixed in.
+    """
+    conn = get_sentinel_connection(network_id)
+    try:
+        exists = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'sentinel_scan_contexts'"
+        ).fetchone()
+        if exists is None:
+            return None
+        query = (
+            "SELECT context_id, target_network, gateway_ip, gateway_mac, module, "
+            "started_at, context_json FROM sentinel_scan_contexts WHERE network_id = ?"
+        )
+        params: List[object] = [network_id]
+        if identity is not None:
+            query += " AND target_network = ? AND gateway_ip = ? AND gateway_mac = ?"
+            params.extend(identity)
+        query += " ORDER BY started_at, context_id"
+        rows = conn.execute(query, params).fetchall()
+        return [json.loads(row["context_json"]) for row in rows]
     finally:
         conn.close()
 
