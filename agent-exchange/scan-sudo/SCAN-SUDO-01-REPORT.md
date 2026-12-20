@@ -12,7 +12,39 @@
   (`deepseek-ai/DeepSeek-V4.1-Flash-1017`, provider `modelscope-ai`).
 - **Approbation propriétaire de référence :** mission SCAN-SUDO-01
   (« Autorisation d'implémenter sur une branche dédiée. Aucune intégration sans
-  validation du propriétaire »).
+  validation du propriétaire »), puis autorisation du 2026-12-20 d'itérer avec
+  Copilot jusqu'à achèvement de l'implémentation (« tu as le droit de le
+  démarrer pour la revue jusqu'à ce que vous finissiez l'implémentation »).
+
+## 1bis. Correctifs post-revue indépendante (2026-12-20)
+
+La revue indépendante (`SCAN-SUDO-01-INDEPENDENT-REVIEW.md`, verdict FAIL) a
+rendu trois constats ; tous sont corrigés dans le commit
+`632402b1717419d79d4af357cd7c0e9cbc1a08f9`, poussé puis revu une seconde fois :
+
+1. **HIGH — UDP :** nouveau gate `_check_udp_xml` dans `detect/udp_scan.py`.
+   Un scan UDP n'est un succès que si le XML prouve un run terminé
+   (`runstats/finished`), un hôte `up` non `timedout`, une table de ports, un
+   `scaninfo protocol="udp" numservices` valide, et un nombre d'états de ports
+   exactement égal au nombre planifié (ports explicites + groupes
+   `<extraports>`). `<nmaprun/>` seul, hôte DOWN, timeout, table partielle ou
+   compteur invalide → `UdpScanFailed` explicite. Un scan complet à zéro port
+   ouvert reste un succès.
+2. **MEDIUM — OS :** `fingerprint()` renvoie désormais `FingerprintFindings`
+   (sous-classe de `list`, contrat `List[Finding]` préservé) avec
+   `os_detection_failures`. `cli._run_pipeline` marque l'étape `discover`
+   `partial` quand l'OS est indisponible ; `discover_status` de session reste
+   `OK` (la liste des machines est complète) et le statut global de session
+   devient `partial`.
+3. **LOW — ANSI :** `tests/test_scan_sudo.py` dépouille les séquences Rich
+   avant d'asserter le texte de l'avertissement.
+
+**Changement de contrat assumé :** la limitation T13 (« hôte DOWN en UDP =
+completed ») est remplacée par un échec explicite, conformément au critère
+d'acceptation « jamais un résultat vide présenté comme un succès ». Le test
+`test_udp_down_host_stays_completed_t13_limitation` devient
+`test_udp_down_host_is_explicit_failure`. Ce changement est signalé au
+propriétaire pour acceptance.
 
 ## 2. Périmètre
 
@@ -55,7 +87,10 @@
 - **SHA final (commit d'implémentation) :**
   `0f3d42849db193083aa92f52f1c617df6333981b`.
   Le présent rapport et les checkpoints sont ajoutés par un second commit de
-  documentation sur la même branche (HEAD final consultable via `git log -1`).
+  documentation sur la même branche.
+- **SHA correctifs post-revue :** `632402b1717419d79d4af357cd7c0e9cbc1a08f9`.
+- **HEAD de la branche publiée :** `62cff1c78127ab4372e17f34aaa463a15c071fef`
+  (implémentation + rapport + checkpoint + correctifs + rapport de revue).
 - **État Git initial :** propre, HEAD détaché sur `8d08f58`.
 - **État Git final :** branche dédiée, commit unique d'implémentation, aucun push.
 - **Diff :** voir section 8.
@@ -149,10 +184,12 @@ Couverture exigée par le ticket :
   (demande de mot de passe, succès, échec d'authentification) et vérification que
   les fichiers `~/.netlab` restent la propriété de l'utilisateur.
 - **[NOT RUN]** Aucun scan réseau réel.
-- **Limite de contrat OS :** un échec de `nmap -O` (sudo absent/refusé) reste,
-  comme avant, un hôte conservé sans empreinte OS avec message explicite ; le
-  pipeline ne le reclasse pas en échec global. Ce comportement existant n'a pas
-  été changé (hors périmètre).
+- **Limite de contrat OS (MISE À JOUR post-revue) :** un échec de `nmap -O`
+  (sudo absent/refusé) laisse l'hôte conservé sans empreinte OS avec message
+  explicite ; depuis le commit `632402b`, l'étape `discover` est marquée
+  `partial` et le statut global de session devient `partial` (voir section 1bis).
+  La liste des machines reste complète, donc `discover_status` de session reste
+  `OK` — la dégradation ne touche que le statut d'exécution, pas la couverture.
 - **Demandes `sudo` répétées :** OS detection lance un processus par hôte, donc
   `sudo` peut redemander le mot de passe selon la politique `timestamp_timeout`.
   Aucun cache ni `sudo -v` n'a été ajouté (élargissement interdit).
@@ -177,14 +214,27 @@ Exécutés le 2026-12-20 (worktree `tidy-planet`, branche
 | `pytest tests/test_cli_coherence.py tests/test_cli_help.py tests/test_cli_doctor.py -q` | **121 passed, 1 failed** — échec `test_real_cli_subprocess_reports_discover_failure` par `subprocess.TimeoutExpired` (30 s) sous forte contention disque (suite de 11 min). **Retest isolé : 1 passed (22,68 s)**. Tests OS ciblés après fixture : **9 passed**. |
 | `pytest tests/test_cli_coherence.py -q -k "os_timeout or ping_timeout or os_unexpected or os_environment or real_cli_subprocess"` | **9 passed**, exit 0 (168 s) |
 
-Aucun échec lié au changement : l'unique échec est un dépassement du timeout
-de 30 s d'un sous-processus Python pendant la contention disque, reproduit en
-succès au retest isolé.
+Après les correctifs post-revue (`632402b`), mêmes suites du 2026-12-20 :
+
+| Commande | Résultat |
+|---|---|
+| `pytest tests/test_scan_sudo.py tests/test_udp_scan.py tests/test_device_fingerprint.py tests/test_tcp_scan.py -q` | **241 passed**, exit 0 |
+| `pytest tests/test_scan_outcomes.py tests/test_pipeline_integration.py -q` | **39 passed**, exit 0 (390 s) |
+| `pytest tests/test_cli_coherence.py -q` | **59 passed**, exit 0 (807 s) |
+| `pytest tests/test_scan_confirmations.py -q` | **14 passed**, exit 0 (51 s) |
+| `pytest tests/test_storage_paths.py tests/test_database_paths.py tests/test_user_paths.py tests/test_creds_security.py tests/test_creds_cli.py -q` | **97 passed**, exit 0 |
+| `pytest tests/test_scan_sudo.py -q` (sans couleur) | **32 passed** |
+| `FORCE_COLOR=1 pytest tests/test_scan_sudo.py -q` | **32 passed** (fix ANSI) |
+
+Aucun échec lié au changement : l'unique échec de la première passe est un
+dépassement du timeout de 30 s d'un sous-processus Python pendant la contention
+disque, reproduit en succès au retest isolé.
 
 ## 9. Diff des fichiers modifiés
 
 Commit d'implémentation : `0f3d42849db193083aa92f52f1c617df6333981b`
 (base `8d08f5886b23171e66f21421fb799dae9ff23242`).
+Commit correctifs post-revue : `632402b1717419d79d4af357cd7c0e9cbc1a08f9`.
 
 ```text
  cli.py                           |   6 +
@@ -205,6 +255,8 @@ Diff complet reproductible :
 git show 0f3d42849db193083aa92f52f1c617df6333981b
 # ou
 git diff 8d08f5886b23171e66f21421fb799dae9ff23242 0f3d42849db193083aa92f52f1c617df6333981b
+# puis les correctifs post-revue :
+git diff f4ec78ac71469db748ad3cf3098627a7be6e9831 632402b1717419d79d4af357cd7c0e9cbc1a08f9
 ```
 
 Points saillants :
