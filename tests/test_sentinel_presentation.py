@@ -336,9 +336,14 @@ def test_tty_notification_printed_once_above_frame_without_list_title(store):
     assert text.count('sentinel findings show') >= 1
 
 
-def test_start_with_absent_gateway_warns_and_runs_normally(store, monkeypatch):
+def test_start_with_absent_gateway_is_unknown_and_creates_nothing(store, monkeypatch, tmp_path):
+    """SENTINEL-NETID-01 (R2): an absent gateway is UNKNOWN. Starting stops
+    cleanly with a diagnostic before any lock, session, database or owner is
+    created; the historical empty-gateway behaviour is no longer allowed."""
+    from core import storage_paths
     from sentinel import sentinel_manager as manager
     from sentinel.baseline import NetworkIdentity, compute_network_id
+    monkeypatch.setattr(storage_paths, 'resolve_home', lambda: tmp_path)
     identity = NetworkIdentity('192.0.2.0/24', '', '')
     network = compute_network_id(identity)
     messages, loops = [], []
@@ -346,13 +351,24 @@ def test_start_with_absent_gateway_warns_and_runs_normally(store, monkeypatch):
     monkeypatch.setattr(manager, 'detect_network_identity', lambda target: identity)
     monkeypatch.setattr(manager, 'baseline_exists', lambda *args: True)
     monkeypatch.setattr(manager, '_run_loop', lambda **kwargs: loops.append(kwargs['identity']))
-    manager.start('192.0.2.0/24', 'gateway-absent')
-    assert loops == [identity]  # the monitor cycle still starts
-    assert any('could not determine gateway IP' in m for m in messages)
-    assert any('Network identity is partial' in m for m in messages)
-    assert not any('Échec' in m or 'failed' in m.lower() for m in messages)
-    assert db.get_session('gateway-absent')['status'] == 'completed'
-    assert db.sentinel_get_state(network)['sentinel_status'] == 'inactive'
+    existing_db = db.get_sentinel_db_path(NET)
+    existing_before = existing_db.read_bytes()
+    with pytest.raises(manager.LifecycleError, match='network identity UNKNOWN'):
+        manager.start('192.0.2.0/24', 'gateway-absent')
+    assert loops == []  # no monitor cycle starts for an UNKNOWN identity
+    assert any('Network identity UNKNOWN' in m for m in messages)
+    assert any('no network database, baseline, session or owner was created' in m for m in messages)
+    assert not db.get_db_path('gateway-absent').exists()
+    assert not (tmp_path / '.netlab' / 'sentinel' / control_dir_name()).exists() or not list(
+        (tmp_path / '.netlab' / 'sentinel' / control_dir_name()).iterdir()
+    )
+    assert not (tmp_path / '.netlab' / 'sentinel' / f'{network}.db').exists()
+    assert existing_db.read_bytes() == existing_before
+
+
+def control_dir_name():
+    from core import storage_paths
+    return storage_paths.CONTROL_DIR_NAME
 
 
 # ---------------------------------------------------------------------------
