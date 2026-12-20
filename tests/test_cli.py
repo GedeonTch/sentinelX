@@ -912,16 +912,12 @@ class TestFindingsList:
             db.init_db("session-001")
             db.save_session("session-001", target="192.168.1.1")
             db.save_finding(f)
-            result = runner.invoke(
-                app,
-                ["findings", "list", "--session", "session-001"],
-                env={"COLUMNS": "160"},
-            )
+            result = runner.invoke(app, ["findings", "list", "--session", "session-001"])
 
         assert result.exit_code == 0
         assert "tcp_scan" in result.output
-        # The ID column is fully visible at 160 columns; check the 7-char prefix.
-        assert format_finding_id(f.id)[:7] in result.output
+        # The full formatted ID stays visible at narrow widths (compact rendering).
+        assert format_finding_id(f.id) in result.output
         assert f.id not in result.output
 
     def test_findings_list_requires_session(self):
@@ -950,10 +946,7 @@ def _inventory(**kwargs) -> Finding:
 
 
 def _list_saved_findings(tmp_path: Path, findings: list):
-    """Persist findings in a temporary session DB, then run `netlab findings list`.
-
-    Uses COLUMNS=160 so Rich renders full-width IDs in result.output.
-    """
+    """Persist findings in a temporary session DB, then run `netlab findings list`."""
     import core.database as db
 
     def mock_db_path(session_id: str) -> Path:
@@ -966,24 +959,13 @@ def _list_saved_findings(tmp_path: Path, findings: list):
         db.save_session("session-001", target="10.0.0.0/24")
         for finding in findings:
             db.save_finding(finding)
-        return runner.invoke(
-            app,
-            ["findings", "list", "--session", "session-001"],
-            env={"COLUMNS": "160"},
-        )
+        return runner.invoke(app, ["findings", "list", "--session", "session-001"])
 
 
 def _list_findings_in_memory(findings: list):
-    """Run ``netlab findings list`` with get_findings() returning ``findings`` as given.
-
-    Uses COLUMNS=160 so Rich renders full-width IDs in result.output.
-    """
+    """Run ``netlab findings list`` with get_findings() returning ``findings`` as given."""
     with patch("core.database.get_findings", return_value=findings):
-        return runner.invoke(
-            app,
-            ["findings", "list", "--session", "session-001"],
-            env={"COLUMNS": "160"},
-        )
+        return runner.invoke(app, ["findings", "list", "--session", "session-001"])
 
 
 def _capture_rendering(renderer, findings: list, width: int = 80) -> str:
@@ -1125,7 +1107,7 @@ class TestFindingsListGroupedByMachine:
                          target_port=443, confidence=Confidence.POSSIBLE),
         ]
         buffer = StringIO()
-        console = Console(file=buffer, width=160, color_system=None)
+        console = Console(file=buffer, width=80, color_system=None)
         with patch.object(core.logger, "_console", console), \
              patch("core.database.get_findings", return_value=findings):
             result = runner.invoke(app, ["findings", "list", "--session", "session-001"])
@@ -1148,7 +1130,7 @@ class TestFindingsListGroupedByMachine:
             make_finding(id="cccccccc-cccc-4ccc-8ccc-cccccccccccc",
                          target_port=443, confidence=Confidence.POSSIBLE),
         ]
-        out = _capture_rendering(cli._render_findings_table, findings, width=160)
+        out = _capture_rendering(cli._render_findings_table, findings, width=80)
 
         assert "Confidence" in out
         assert "Confiden…" not in out
@@ -1170,18 +1152,63 @@ def _capture_rendering_at_width(renderer, findings: list, width: int) -> str:
     return buffer.getvalue()
 
 
+def _row_containing(output: str, needle: str) -> str:
+    """Return the single rendered line that contains ``needle``."""
+    matches = [line for line in output.splitlines() if needle in line]
+    assert len(matches) == 1, f"expected one line with {needle!r}, got {len(matches)}:\n{output}"
+    return matches[0]
+
+
+def _assert_enriched_fields_visible(output: str, finding: Finding) -> None:
+    """Assert the full ID and every essential field appear in the rendered output."""
+    assert format_finding_id(finding.id) in output
+    for expected in (
+        finding.severity.value,
+        finding.confidence.name,
+        finding.module,
+        finding.target_service or "—",
+        finding.service_version or "—",
+        finding.status.value,
+    ):
+        assert expected in output, f"missing {expected!r} in output:\n{output}"
+    for cve in finding.cve_refs or ["—"]:
+        assert cve in output
+    cvss = f"{finding.cvss_score:.1f}" if finding.cvss_score is not None else "—"
+    score = f"{finding.risk_score:.1f}" if finding.risk_score is not None else "—"
+    assert cvss in output
+    assert score in output
+
+
+def _render_enriched_finding(**overrides) -> Finding:
+    """Finding fixture with every enriched field populated, unless overridden."""
+    defaults = dict(
+        id="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        module="tcp_scan",
+        target_ip="10.0.0.5",
+        target_port=443,
+        target_service="https",
+        service_version="Apache 2.4.49",
+        cve_refs=["CVE-2021-41773", "CVE-2021-42013"],
+        cvss_score=9.8,
+        risk_score=81.5,
+    )
+    defaults.update(overrides)
+    return make_finding(**defaults)
+
+
 class TestFindingsListEnrichment:
-    """Verify Version, CVE(s), CVSS max columns in findings tables."""
+    """Verify Version, CVE(s), CVSS max and Score columns at all widths."""
 
     # --- _render_security_block -------------------------------------------
 
     def test_security_block_has_version_cve_cvss_columns(self):
         import cli
-        f = make_finding(service_version="Apache 2.4.49", cve_refs=["CVE-2021-41773"], cvss_score=9.8)
+        f = _render_enriched_finding()
         out = _capture_rendering_at_width(cli._render_security_block, [f], width=160)
         assert "Version" in out
         assert "CVE(s)" in out
-        assert "CVSS max" in out
+        assert "CVSS max (external)" in out
+        assert "Score (SentinelX)" in out
 
     def test_security_block_version_present(self):
         import cli
@@ -1191,10 +1218,13 @@ class TestFindingsListEnrichment:
 
     def test_security_block_version_empty(self):
         import cli
-        f = make_finding(service_version="")
-        out = _capture_rendering_at_width(cli._render_security_block, [f], width=160)
-        # Empty version must render as an em-dash, not silently disappear
-        assert "\u2014" in out or "—" in out
+        f = make_finding(service_version="", cve_refs=["CVE-2021-41773"], cvss_score=9.8,
+                         risk_score=81.5)
+        row = _capture_rendering_at_width(cli._render_security_block, [f], width=160)
+        # Only Version is absent: the em-dash must be the Version cell, not a header.
+        assert _row_containing(row, "tcp_scan").count("—") == 1
+        compact = _capture_rendering_at_width(cli._render_security_block, [f], width=80)
+        assert "Version: —" in compact
 
     def test_security_block_single_cve(self):
         import cli
@@ -1211,10 +1241,13 @@ class TestFindingsListEnrichment:
 
     def test_security_block_empty_cve_list(self):
         import cli
-        f = make_finding(cve_refs=[])
-        out = _capture_rendering_at_width(cli._render_security_block, [f], width=160)
-        # CVE column must exist; empty list must render as —
-        assert "CVE(s)" in out
+        f = make_finding(cve_refs=[], service_version="Apache 2.4.49", cvss_score=9.8,
+                         risk_score=81.5)
+        row = _capture_rendering_at_width(cli._render_security_block, [f], width=160)
+        # Only CVE(s) is absent: the em-dash must be the CVE cell.
+        assert _row_containing(row, "tcp_scan").count("—") == 1
+        compact = _capture_rendering_at_width(cli._render_security_block, [f], width=80)
+        assert "CVE(s): —" in compact
 
     def test_security_block_cvss_numeric(self):
         import cli
@@ -1224,9 +1257,13 @@ class TestFindingsListEnrichment:
 
     def test_security_block_cvss_none(self):
         import cli
-        f = make_finding(cvss_score=None)
-        out = _capture_rendering_at_width(cli._render_security_block, [f], width=160)
-        assert "CVSS max" in out  # column header always present
+        f = make_finding(service_version="Apache 2.4.49", cve_refs=["CVE-2021-41773"],
+                         cvss_score=None, risk_score=81.5)
+        row = _capture_rendering_at_width(cli._render_security_block, [f], width=160)
+        # Only CVSS max is absent: the em-dash must be the CVSS cell.
+        assert _row_containing(row, "tcp_scan").count("—") == 1
+        compact = _capture_rendering_at_width(cli._render_security_block, [f], width=80)
+        assert "CVSS max (external): —" in compact
 
     def test_security_block_cvss_zero(self):
         import cli
@@ -1242,9 +1279,13 @@ class TestFindingsListEnrichment:
 
     def test_security_block_risk_score_none(self):
         import cli
-        f = make_finding(risk_score=None)
-        out = _capture_rendering_at_width(cli._render_security_block, [f], width=160)
-        assert "Score" in out  # column header present
+        f = make_finding(service_version="Apache 2.4.49", cve_refs=["CVE-2021-41773"],
+                         cvss_score=9.8, risk_score=None)
+        row = _capture_rendering_at_width(cli._render_security_block, [f], width=160)
+        # Only Score is absent: the em-dash must be the Score cell.
+        assert _row_containing(row, "tcp_scan").count("—") == 1
+        compact = _capture_rendering_at_width(cli._render_security_block, [f], width=80)
+        assert "Score (SentinelX): —" in compact
 
     def test_security_block_risk_score_zero(self):
         import cli
@@ -1252,15 +1293,32 @@ class TestFindingsListEnrichment:
         out = _capture_rendering_at_width(cli._render_security_block, [f], width=160)
         assert "0.0" in out
 
+    def test_security_block_escapes_cve_markup(self):
+        import cli
+        f = make_finding(cve_refs=["[red]X[/red]"])
+        for width in (80, 120, 160):
+            out = _capture_rendering_at_width(cli._render_security_block, [f], width=width)
+            # Literal markup must be displayed, not interpreted by Rich.
+            assert "[red]X[/red]" in out
+
+    def test_flat_table_escapes_cve_markup(self):
+        import cli
+        f = make_finding(cve_refs=["[red]X[/red]"])
+        for width in (80, 120, 160):
+            out = _capture_rendering_at_width(cli._render_findings_table, [f], width=width)
+            assert "[red]X[/red]" in out
+
     # --- _render_findings_table -------------------------------------------
 
     def test_flat_table_has_version_cve_cvss_columns(self):
         import cli
-        f = make_finding(service_version="OpenSSH 7.4", cve_refs=["CVE-2018-15473"], cvss_score=5.3)
+        f = _render_enriched_finding(service_version="OpenSSH 7.4",
+                                     cve_refs=["CVE-2018-15473"], cvss_score=5.3)
         out = _capture_rendering_at_width(cli._render_findings_table, [f], width=160)
         assert "Version" in out
         assert "CVE(s)" in out
-        assert "CVSS max" in out
+        assert "CVSS max (external)" in out
+        assert "Score (SentinelX)" in out
 
     def test_flat_table_version_present(self):
         import cli
@@ -1270,9 +1328,12 @@ class TestFindingsListEnrichment:
 
     def test_flat_table_version_empty(self):
         import cli
-        f = make_finding(service_version="")
-        out = _capture_rendering_at_width(cli._render_findings_table, [f], width=160)
-        assert "\u2014" in out or "—" in out
+        f = make_finding(service_version="", cve_refs=["CVE-2021-41773"], cvss_score=9.8,
+                         risk_score=81.5)
+        row = _capture_rendering_at_width(cli._render_findings_table, [f], width=160)
+        assert _row_containing(row, "tcp_scan").count("—") == 1
+        compact = _capture_rendering_at_width(cli._render_findings_table, [f], width=80)
+        assert "Version: —" in compact
 
     def test_flat_table_multiple_cves(self):
         import cli
@@ -1289,9 +1350,12 @@ class TestFindingsListEnrichment:
 
     def test_flat_table_cvss_none(self):
         import cli
-        f = make_finding(cvss_score=None)
-        out = _capture_rendering_at_width(cli._render_findings_table, [f], width=160)
-        assert "CVSS max" in out
+        f = make_finding(service_version="OpenSSH 7.4", cve_refs=["CVE-2018-15473"],
+                         cvss_score=None, risk_score=81.5)
+        row = _capture_rendering_at_width(cli._render_findings_table, [f], width=160)
+        assert _row_containing(row, "tcp_scan").count("—") == 1
+        compact = _capture_rendering_at_width(cli._render_findings_table, [f], width=80)
+        assert "CVSS max (external): —" in compact
 
     def test_flat_table_cvss_zero(self):
         import cli
@@ -1299,32 +1363,65 @@ class TestFindingsListEnrichment:
         out = _capture_rendering_at_width(cli._render_findings_table, [f], width=160)
         assert "0.0" in out
 
-    # --- Width readability ------------------------------------------------
+    # --- Width readability: 80, 120 and 160 columns -----------------------
 
-    def test_security_block_at_80_columns_version_not_silent(self):
-        """Version and CVE content must not silently vanish at 80-column width."""
+    def test_security_block_readable_at_all_widths(self):
+        """Full ID and essential fields stay visible at 80, 120 and 160 columns."""
         import cli
-        f = make_finding(service_version="Apache 2.4.49", cve_refs=["CVE-2021-41773"])
-        out_80 = _capture_rendering_at_width(cli._render_security_block, [f], width=80)
-        out_160 = _capture_rendering_at_width(cli._render_security_block, [f], width=160)
-        # At 80 columns Rich may wrap but must not hide column headers
-        assert "Version" in out_80
-        assert "CVE(s)" in out_80
-        assert "Version" in out_160
-        assert "CVE(s)" in out_160
+        f = _render_enriched_finding()
+        for width in (80, 120, 160):
+            out = _capture_rendering_at_width(cli._render_security_block, [f], width=width)
+            _assert_enriched_fields_visible(out, f)
+            assert "Version" in out and "CVE(s)" in out
+            assert "CVSS max (external)" in out and "Score (SentinelX)" in out
 
-    def test_flat_table_at_120_columns_version_not_silent(self):
-        """Version and CVE content must not silently vanish at 120-column width."""
+    def test_flat_table_readable_at_all_widths(self):
+        """Full ID and essential fields stay visible at 80, 120 and 160 columns."""
         import cli
-        f = make_finding(service_version="OpenSSH 7.4", cve_refs=["CVE-2018-15473"])
-        out = _capture_rendering_at_width(cli._render_findings_table, [f], width=120)
-        assert "Version" in out
-        assert "CVE(s)" in out
+        f = _render_enriched_finding()
+        for width in (80, 120, 160):
+            out = _capture_rendering_at_width(cli._render_findings_table, [f], width=width)
+            _assert_enriched_fields_visible(out, f)
+            assert f.target_ip in out
+            assert "Version" in out and "CVE(s)" in out
+            assert "CVSS max (external)" in out and "Score (SentinelX)" in out
+
+    def test_findings_list_cli_readable_at_80_and_120_columns(self):
+        """findings list grouped output keeps IDs and enriched fields at 80/120."""
+        import core.logger
+        f = _render_enriched_finding()
+        for width in (80, 120):
+            buffer = StringIO()
+            console = Console(file=buffer, width=width, color_system=None)
+            with patch.object(core.logger, "_console", console), \
+                 patch("core.database.get_findings", return_value=[f]):
+                result = runner.invoke(app, ["findings", "list", "--session", "session-001"])
+            assert result.exit_code == 0
+            out = buffer.getvalue()
+            _assert_enriched_fields_visible(out, f)
+            assert f.target_ip in out
+            assert "CVSS max (external):" in out
+            assert "Score (SentinelX):" in out
+
+    def test_findings_list_cli_readable_at_160_columns(self):
+        """findings list wide table keeps full IDs and enriched columns at 160."""
+        import core.logger
+        f = _render_enriched_finding()
+        buffer = StringIO()
+        console = Console(file=buffer, width=160, color_system=None)
+        with patch.object(core.logger, "_console", console), \
+             patch("core.database.get_findings", return_value=[f]):
+            result = runner.invoke(app, ["findings", "list", "--session", "session-001"])
+        assert result.exit_code == 0
+        out = buffer.getvalue()
+        _assert_enriched_fields_visible(out, f)
+        assert "CVSS max (external)" in out
+        assert "Score (SentinelX)" in out
 
     # --- _render_finding_detail distinction CVSS vs Score -----------------
 
     def test_detail_has_distinct_cvss_and_score_lines(self, tmp_path):
-        """findings show must display CVSS max and Score as separate labeled fields."""
+        """findings show displays CVSS max (external) and Score (SentinelX) separately."""
         import core.database as db
 
         def mock_db_path(session_id: str) -> Path:
@@ -1344,18 +1441,15 @@ class TestFindingsListEnrichment:
 
         assert result.exit_code == 0
         out = result.output
-        assert "CVSS max" in out
-        assert "Score" in out
-        # Both values must appear
-        assert "9.8" in out
-        assert "72.3" in out
-        # They must be on separate lines (CVSS max must not be the Score line)
         lines = out.splitlines()
-        cvss_line = next((l for l in lines if "CVSS max" in l), None)
-        score_line = next((l for l in lines if "Score:" in l and "CVSS" not in l), None)
-        assert cvss_line is not None, "CVSS max line not found in detail output"
-        assert score_line is not None, "Score line not found in detail output"
+        cvss_line = next((l for l in lines if "CVSS max (external):" in l), None)
+        score_line = next((l for l in lines if "Score (SentinelX):" in l), None)
+        assert cvss_line is not None, "CVSS max (external) line not found in detail output"
+        assert score_line is not None, "Score (SentinelX) line not found in detail output"
         assert cvss_line != score_line
+        # Each value is attached to its own label.
+        assert "9.8" in cvss_line
+        assert "72.3" in score_line
 
     # --- Inventory Observations strictly unchanged ------------------------
 
@@ -1370,12 +1464,13 @@ class TestFindingsListEnrichment:
             cvss_score=9.9,
             risk_score=90.0,
         )
-        out = _capture_rendering_at_width(cli._render_inventory_block, [inv], width=160)
-        assert "CVE" not in out
-        assert "CVSS" not in out
-        # "Score" must not appear as a column header; the word may appear in other contexts
-        # so we check the column-header form specifically
-        assert "Score" not in out
+        for width in (80, 120, 160):
+            out = _capture_rendering_at_width(cli._render_inventory_block, [inv], width=width)
+            assert "CVE" not in out
+            assert "CVSS" not in out
+            assert "Score" not in out
+            assert format_finding_id(inv.id) in out
+            assert "Linux 5.15" in out
 
 
 # ---------------------------------------------------------------------------
