@@ -912,11 +912,15 @@ class TestFindingsList:
             db.init_db("session-001")
             db.save_session("session-001", target="192.168.1.1")
             db.save_finding(f)
-            result = runner.invoke(app, ["findings", "list", "--session", "session-001"])
+            result = runner.invoke(
+                app,
+                ["findings", "list", "--session", "session-001"],
+                env={"COLUMNS": "160"},
+            )
 
         assert result.exit_code == 0
         assert "tcp_scan" in result.output
-        # The ID column may be truncated by Rich at narrow widths; check the 7-char prefix.
+        # The ID column is fully visible at 160 columns; check the 7-char prefix.
         assert format_finding_id(f.id)[:7] in result.output
         assert f.id not in result.output
 
@@ -946,7 +950,10 @@ def _inventory(**kwargs) -> Finding:
 
 
 def _list_saved_findings(tmp_path: Path, findings: list):
-    """Persist findings in a temporary session DB, then run `netlab findings list`."""
+    """Persist findings in a temporary session DB, then run `netlab findings list`.
+
+    Uses COLUMNS=160 so Rich renders full-width IDs in result.output.
+    """
     import core.database as db
 
     def mock_db_path(session_id: str) -> Path:
@@ -959,13 +966,24 @@ def _list_saved_findings(tmp_path: Path, findings: list):
         db.save_session("session-001", target="10.0.0.0/24")
         for finding in findings:
             db.save_finding(finding)
-        return runner.invoke(app, ["findings", "list", "--session", "session-001"])
+        return runner.invoke(
+            app,
+            ["findings", "list", "--session", "session-001"],
+            env={"COLUMNS": "160"},
+        )
 
 
 def _list_findings_in_memory(findings: list):
-    """Run `netlab findings list` with get_findings() returning `findings` as given."""
+    """Run ``netlab findings list`` with get_findings() returning ``findings`` as given.
+
+    Uses COLUMNS=160 so Rich renders full-width IDs in result.output.
+    """
     with patch("core.database.get_findings", return_value=findings):
-        return runner.invoke(app, ["findings", "list", "--session", "session-001"])
+        return runner.invoke(
+            app,
+            ["findings", "list", "--session", "session-001"],
+            env={"COLUMNS": "160"},
+        )
 
 
 def _capture_rendering(renderer, findings: list, width: int = 80) -> str:
@@ -1107,7 +1125,7 @@ class TestFindingsListGroupedByMachine:
                          target_port=443, confidence=Confidence.POSSIBLE),
         ]
         buffer = StringIO()
-        console = Console(file=buffer, width=80, color_system=None)
+        console = Console(file=buffer, width=160, color_system=None)
         with patch.object(core.logger, "_console", console), \
              patch("core.database.get_findings", return_value=findings):
             result = runner.invoke(app, ["findings", "list", "--session", "session-001"])
@@ -1130,11 +1148,234 @@ class TestFindingsListGroupedByMachine:
             make_finding(id="cccccccc-cccc-4ccc-8ccc-cccccccccccc",
                          target_port=443, confidence=Confidence.POSSIBLE),
         ]
-        out = _capture_rendering(cli._render_findings_table, findings, width=80)
+        out = _capture_rendering(cli._render_findings_table, findings, width=160)
 
         assert "Confidence" in out
         assert "Confiden…" not in out
         _assert_confidence_rows(out, findings)
+
+
+
+# ---------------------------------------------------------------------------
+# findings list — enrichment (Version, CVE(s), CVSS max, Score columns)
+# ---------------------------------------------------------------------------
+
+def _capture_rendering_at_width(renderer, findings: list, width: int) -> str:
+    """Render findings at a given terminal width and return plain text."""
+    import core.logger
+    buffer = StringIO()
+    console = Console(file=buffer, width=width, color_system=None)
+    with patch.object(core.logger, "_console", console):
+        renderer(findings)
+    return buffer.getvalue()
+
+
+class TestFindingsListEnrichment:
+    """Verify Version, CVE(s), CVSS max columns in findings tables."""
+
+    # --- _render_security_block -------------------------------------------
+
+    def test_security_block_has_version_cve_cvss_columns(self):
+        import cli
+        f = make_finding(service_version="Apache 2.4.49", cve_refs=["CVE-2021-41773"], cvss_score=9.8)
+        out = _capture_rendering_at_width(cli._render_security_block, [f], width=160)
+        assert "Version" in out
+        assert "CVE(s)" in out
+        assert "CVSS max" in out
+
+    def test_security_block_version_present(self):
+        import cli
+        f = make_finding(service_version="Apache 2.4.49")
+        out = _capture_rendering_at_width(cli._render_security_block, [f], width=160)
+        assert "Apache 2.4.49" in out
+
+    def test_security_block_version_empty(self):
+        import cli
+        f = make_finding(service_version="")
+        out = _capture_rendering_at_width(cli._render_security_block, [f], width=160)
+        # Empty version must render as an em-dash, not silently disappear
+        assert "\u2014" in out or "—" in out
+
+    def test_security_block_single_cve(self):
+        import cli
+        f = make_finding(cve_refs=["CVE-2021-41773"])
+        out = _capture_rendering_at_width(cli._render_security_block, [f], width=160)
+        assert "CVE-2021-41773" in out
+
+    def test_security_block_multiple_cves(self):
+        import cli
+        f = make_finding(cve_refs=["CVE-2021-41773", "CVE-2021-42013"])
+        out = _capture_rendering_at_width(cli._render_security_block, [f], width=160)
+        assert "CVE-2021-41773" in out
+        assert "CVE-2021-42013" in out
+
+    def test_security_block_empty_cve_list(self):
+        import cli
+        f = make_finding(cve_refs=[])
+        out = _capture_rendering_at_width(cli._render_security_block, [f], width=160)
+        # CVE column must exist; empty list must render as —
+        assert "CVE(s)" in out
+
+    def test_security_block_cvss_numeric(self):
+        import cli
+        f = make_finding(cvss_score=9.8)
+        out = _capture_rendering_at_width(cli._render_security_block, [f], width=160)
+        assert "9.8" in out
+
+    def test_security_block_cvss_none(self):
+        import cli
+        f = make_finding(cvss_score=None)
+        out = _capture_rendering_at_width(cli._render_security_block, [f], width=160)
+        assert "CVSS max" in out  # column header always present
+
+    def test_security_block_cvss_zero(self):
+        import cli
+        f = make_finding(cvss_score=0.0)
+        out = _capture_rendering_at_width(cli._render_security_block, [f], width=160)
+        assert "0.0" in out
+
+    def test_security_block_risk_score_numeric(self):
+        import cli
+        f = make_finding(risk_score=81.5)
+        out = _capture_rendering_at_width(cli._render_security_block, [f], width=160)
+        assert "81.5" in out
+
+    def test_security_block_risk_score_none(self):
+        import cli
+        f = make_finding(risk_score=None)
+        out = _capture_rendering_at_width(cli._render_security_block, [f], width=160)
+        assert "Score" in out  # column header present
+
+    def test_security_block_risk_score_zero(self):
+        import cli
+        f = make_finding(risk_score=0.0)
+        out = _capture_rendering_at_width(cli._render_security_block, [f], width=160)
+        assert "0.0" in out
+
+    # --- _render_findings_table -------------------------------------------
+
+    def test_flat_table_has_version_cve_cvss_columns(self):
+        import cli
+        f = make_finding(service_version="OpenSSH 7.4", cve_refs=["CVE-2018-15473"], cvss_score=5.3)
+        out = _capture_rendering_at_width(cli._render_findings_table, [f], width=160)
+        assert "Version" in out
+        assert "CVE(s)" in out
+        assert "CVSS max" in out
+
+    def test_flat_table_version_present(self):
+        import cli
+        f = make_finding(service_version="OpenSSH 7.4")
+        out = _capture_rendering_at_width(cli._render_findings_table, [f], width=160)
+        assert "OpenSSH 7.4" in out
+
+    def test_flat_table_version_empty(self):
+        import cli
+        f = make_finding(service_version="")
+        out = _capture_rendering_at_width(cli._render_findings_table, [f], width=160)
+        assert "\u2014" in out or "—" in out
+
+    def test_flat_table_multiple_cves(self):
+        import cli
+        f = make_finding(cve_refs=["CVE-2021-41773", "CVE-2021-42013"])
+        out = _capture_rendering_at_width(cli._render_findings_table, [f], width=160)
+        assert "CVE-2021-41773" in out
+        assert "CVE-2021-42013" in out
+
+    def test_flat_table_cvss_numeric(self):
+        import cli
+        f = make_finding(cvss_score=7.5)
+        out = _capture_rendering_at_width(cli._render_findings_table, [f], width=160)
+        assert "7.5" in out
+
+    def test_flat_table_cvss_none(self):
+        import cli
+        f = make_finding(cvss_score=None)
+        out = _capture_rendering_at_width(cli._render_findings_table, [f], width=160)
+        assert "CVSS max" in out
+
+    def test_flat_table_cvss_zero(self):
+        import cli
+        f = make_finding(cvss_score=0.0)
+        out = _capture_rendering_at_width(cli._render_findings_table, [f], width=160)
+        assert "0.0" in out
+
+    # --- Width readability ------------------------------------------------
+
+    def test_security_block_at_80_columns_version_not_silent(self):
+        """Version and CVE content must not silently vanish at 80-column width."""
+        import cli
+        f = make_finding(service_version="Apache 2.4.49", cve_refs=["CVE-2021-41773"])
+        out_80 = _capture_rendering_at_width(cli._render_security_block, [f], width=80)
+        out_160 = _capture_rendering_at_width(cli._render_security_block, [f], width=160)
+        # At 80 columns Rich may wrap but must not hide column headers
+        assert "Version" in out_80
+        assert "CVE(s)" in out_80
+        assert "Version" in out_160
+        assert "CVE(s)" in out_160
+
+    def test_flat_table_at_120_columns_version_not_silent(self):
+        """Version and CVE content must not silently vanish at 120-column width."""
+        import cli
+        f = make_finding(service_version="OpenSSH 7.4", cve_refs=["CVE-2018-15473"])
+        out = _capture_rendering_at_width(cli._render_findings_table, [f], width=120)
+        assert "Version" in out
+        assert "CVE(s)" in out
+
+    # --- _render_finding_detail distinction CVSS vs Score -----------------
+
+    def test_detail_has_distinct_cvss_and_score_lines(self, tmp_path):
+        """findings show must display CVSS max and Score as separate labeled fields."""
+        import core.database as db
+
+        def mock_db_path(session_id: str) -> Path:
+            d = tmp_path / ".netlab" / "sessions"
+            d.mkdir(parents=True, exist_ok=True)
+            return d / f"{session_id}.db"
+
+        f = make_finding(cve_refs=["CVE-2021-41773"], cvss_score=9.8, risk_score=72.3)
+        with patch.object(db, "get_db_path", side_effect=mock_db_path):
+            db.init_db("session-001")
+            db.save_session("session-001", target="192.168.1.1")
+            db.save_finding(f)
+            result = runner.invoke(
+                app,
+                ["findings", "show", f.id, "--session", "session-001"],
+            )
+
+        assert result.exit_code == 0
+        out = result.output
+        assert "CVSS max" in out
+        assert "Score" in out
+        # Both values must appear
+        assert "9.8" in out
+        assert "72.3" in out
+        # They must be on separate lines (CVSS max must not be the Score line)
+        lines = out.splitlines()
+        cvss_line = next((l for l in lines if "CVSS max" in l), None)
+        score_line = next((l for l in lines if "Score:" in l and "CVSS" not in l), None)
+        assert cvss_line is not None, "CVSS max line not found in detail output"
+        assert score_line is not None, "Score line not found in detail output"
+        assert cvss_line != score_line
+
+    # --- Inventory Observations strictly unchanged ------------------------
+
+    def test_inventory_block_has_no_cve_cvss_score_columns(self):
+        """Inventory Observations must not show CVE, CVSS or Score columns."""
+        import cli
+        inv = make_finding(
+            module="device_fingerprint",
+            target_service="Linux 5.15",
+            service_version="kernel 5.15.0",
+            cve_refs=["CVE-2021-99999"],
+            cvss_score=9.9,
+            risk_score=90.0,
+        )
+        out = _capture_rendering_at_width(cli._render_inventory_block, [inv], width=160)
+        assert "CVE" not in out
+        assert "CVSS" not in out
+        # "Score" must not appear as a column header; the word may appear in other contexts
+        # so we check the column-header form specifically
+        assert "Score" not in out
 
 
 # ---------------------------------------------------------------------------

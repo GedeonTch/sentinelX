@@ -2629,6 +2629,9 @@ def _render_findings_table(findings: list) -> None:
     table.add_column("Module", no_wrap=True)
     table.add_column("Target")
     table.add_column("Service")
+    table.add_column("Version", no_wrap=True)
+    table.add_column("CVE(s)", no_wrap=True)
+    table.add_column("CVSS max")
     table.add_column("Status")
     table.add_column("Score")
     for f in findings:
@@ -2640,6 +2643,9 @@ def _render_findings_table(findings: list) -> None:
             f.module,
             f"{f.target_ip}:{f.target_port}" if f.target_port else f.target_ip,
             f.target_service or "—",
+            f.service_version or "—",
+            ", ".join(f.cve_refs) if f.cve_refs else "—",
+            f"{f.cvss_score:.1f}" if f.cvss_score is not None else "—",
             f.status.value,
             f"{f.risk_score:.1f}" if f.risk_score is not None else "—",
         )
@@ -2730,6 +2736,9 @@ def _render_security_block(findings: List[Finding]) -> None:
     table.add_column("Module", no_wrap=True)
     table.add_column("Port")
     table.add_column("Service")
+    table.add_column("Version", no_wrap=True)
+    table.add_column("CVE(s)", no_wrap=True)
+    table.add_column("CVSS max")
     table.add_column("Status")
     table.add_column("Score")
     for f in findings:
@@ -2741,6 +2750,9 @@ def _render_security_block(findings: List[Finding]) -> None:
             escape(f.module),
             str(f.target_port) if f.target_port is not None else "—",
             escape(f.target_service or "—"),
+            escape(f.service_version or "—"),
+            ", ".join(f.cve_refs) if f.cve_refs else "—",
+            f"{f.cvss_score:.1f}" if f.cvss_score is not None else "—",
             f.status.value,
             f"{f.risk_score:.1f}" if f.risk_score is not None else "—",
         )
@@ -2804,12 +2816,13 @@ def _render_finding_detail(finding: object) -> None:
         f"[bold]Score:[/bold]      {f'{f.risk_score:.1f}' if f.risk_score is not None else 'not scored yet'}",
         f"[bold]Status:[/bold]     {f.status.value}",
         f"[bold]CVEs:[/bold]       {', '.join(f.cve_refs) if f.cve_refs else '—'}",
+        f"[bold]CVSS max:[/bold]   {f'{f.cvss_score:.1f}' if f.cvss_score is not None else '—'}",
         "",
         f"[bold]Evidence:[/bold]",
         f"  command : {f.evidence.command or '—'}",
         "  raw     : " + _format_evidence_raw(f.evidence.raw),
         "",
-        f"[dim]Severity: problem confirmed at this level | Confidence: how direct the proof is | Score: calculated by risk_scorer[/dim]",
+        f"[dim]Severity: problem confirmed at this level | Confidence: how direct the proof is | CVSS max: external reference score | Score: SentinelX risk score (calculated by risk_scorer)[/dim]",
     ]
     display(Panel("\n".join(lines), title="Finding Detail", border_style="cyan"))
 
