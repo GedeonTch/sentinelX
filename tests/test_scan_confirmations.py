@@ -156,6 +156,8 @@ class TestRefusal:
         run = run_scan(monkeypatch, [False])
 
         assert run.code == 0
+        # The scan-level refusal message is emitted by cli.py before the
+        # pipeline starts; that file is outside this correction's scope.
         assert "Host discovery cancelled." in run.output
         assert not env.db_file.exists()
         env.ping.assert_not_called()

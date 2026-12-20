@@ -96,7 +96,7 @@ def fingerprint(target: str, session_id: str, auto_confirm: bool = False) -> Lis
     """
     if not auto_confirm:
         if not confirm_discovery(target):
-            display("[yellow]Host discovery cancelled.[/yellow]")
+            display("[yellow]Découverte des hôtes annulée.[/yellow]")
             raise DiscoveryCancelled("User cancelled host discovery")
 
     display(f"[cyan]Découverte des hôtes en cours sur {target}...[/cyan]")
@@ -104,19 +104,19 @@ def fingerprint(target: str, session_id: str, auto_confirm: bool = False) -> Lis
     # Pass 1 — ping scan avec spinner
     with Progress(
         SpinnerColumn(),
-        TextColumn("[cyan]Pass 1/2 — Ping scan sur {task.description}...[/cyan]"),
+        TextColumn("[cyan]Pass 1/2 — Découverte des hôtes sur {task.description}...[/cyan]"),
         transient=True,
     ) as progress:
         progress.add_task(target, total=None)
         ping_xml = _run_nmap_ping(target)
 
     if ping_xml is None:
-        display("[yellow]No response from nmap ping scan.[/yellow]")
+        display("[yellow]La découverte des hôtes n'a fourni aucun résultat exploitable.[/yellow]")
         raise DiscoveryFailed("Nmap ping scan returned no result")
 
     active_ips = _parse_active_hosts(ping_xml)
     if not active_ips:
-        display(f"[yellow]No active hosts found on {target}.[/yellow]")
+        display(f"[yellow]Aucun hôte actif détecté sur {target}.[/yellow]")
         return []
 
     display(f"[green]✓ Découverte terminée — {len(active_ips)} hôte(s) actif(s) trouvé(s).[/green]")
@@ -131,11 +131,11 @@ def fingerprint(target: str, session_id: str, auto_confirm: bool = False) -> Lis
         transient=False,
     ) as progress:
         task = progress.add_task(
-            f"Pass 2/2 — Identification OS ({len(active_ips)} hôtes)",
+            f"Pass 2/2 — Identification du système ({len(active_ips)} hôtes)",
             total=len(active_ips),
         )
         for ip in active_ips:
-            progress.update(task, description=f"Pass 2/2 — Identification OS → {ip}")
+            progress.update(task, description=f"Pass 2/2 — Identification du système → {ip}")
             try:
                 os_xml = _run_nmap_os(ip)
             except DiscoveryFailed:
@@ -143,13 +143,13 @@ def fingerprint(target: str, session_id: str, auto_confirm: bool = False) -> Lis
                 os_xml = None
             if os_xml is None:
                 display(
-                    f"[yellow]OS detection unavailable for {ip}; "
-                    "host retained without an OS fingerprint (no OS inferred).[/yellow]"
+                    f"[yellow]Identification du système indisponible pour {ip} ; "
+                    "hôte conservé sans empreinte du système (aucun système déduit).[/yellow]"
                 )
             elif not _has_os_match(os_xml):
                 display(
-                    f"[yellow]OS detection returned no usable fingerprint for {ip}; "
-                    "no OS inferred.[/yellow]"
+                    f"[yellow]Aucune empreinte du système exploitable obtenue pour {ip} ; "
+                    "aucun système déduit.[/yellow]"
                 )
             host_findings = _parse_host(
                 ip=ip,
