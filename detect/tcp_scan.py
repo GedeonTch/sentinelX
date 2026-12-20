@@ -388,6 +388,173 @@ def tcp_scan_port_state(
     return TcpPortScanResult(findings=list(findings), states=states)
 
 
+def build_tcp_command(
+    target: str,
+    profile: str = "normal",
+    ports: str = DEFAULT_PORTS,
+    *,
+    skip_host_discovery: bool = False,
+    force_connect: bool = True,
+) -> List[str]:
+    """Build the exact nmap argv of one TCP scan.
+
+    ``force_connect`` adds ``-sT`` when the profile states no technique, so the
+    executed command line itself proves the technique. Without it nmap would
+    silently choose SYN when it has the privilege, and the run could not be
+    certified by :func:`core.scan_context.certify_tcp_run`. The historical
+    public entry points keep their own command line: this builder is used by the
+    context path only.
+
+    Args:
+        target: IP or hostname.
+        profile: Scan profile key.
+        ports: Port range string (nmap format).
+        skip_host_discovery: True adds ``-Pn``.
+        force_connect: True appends ``-sT`` when no technique flag is present.
+
+    Returns:
+        List[str]: Full nmap command line.
+    """
+    flags = list(PROFILE_FLAGS.get(profile, PROFILE_FLAGS["normal"]))
+    has_technique = any(
+        token in ("-sS", "-sT", "-sU", "-sn", "-sP") for token in flags
+    )
+    if force_connect and not has_technique:
+        flags.append("-sT")
+    host_discovery = ["-Pn"] if skip_host_discovery else []
+    return ["nmap"] + flags + host_discovery + ["-oX", "-", "-p", ports, target]
+
+
+def tcp_scan_with_context(
+    target: str,
+    session_id: str,
+    profile: str = "normal",
+    ports: str = DEFAULT_PORTS,
+    *,
+    context_id: str,
+    should_stop=None,
+    timeout: int = 300,
+    auto_confirm: bool = False,
+    module: str = "tcp_scan",
+) -> "TcpScanEvidence":
+    """Run one TCP scan and return findings, argv evidence, context and states.
+
+    Exactly one nmap process is started. The same ``RawNmapResult`` feeds the
+    existing findings parser and the new certification/context layer, so a
+    second invocation can never be used to rebuild a proof.
+
+    Unlike :func:`tcp_scan`, this function does not raise on a failed or
+    incomplete run: it returns the evidence with the completeness the
+    certificate establishes, so the caller can persist an honest context. The
+    ``ScanInterrupted`` BaseException always propagates and no result is
+    fabricated.
+
+    Args:
+        target: IP or hostname.
+        session_id: Current audit session ID (stamped on Findings).
+        profile: Scan profile key.
+        ports: Port range string (nmap format).
+        context_id: Identifier owned by the caller, never invented here.
+        should_stop: Optional stop predicate from the Sentinel monitor.
+        timeout: Process timeout in seconds.
+        auto_confirm: If False, ask for confirmation first.
+        module: Context module label.
+
+    Returns:
+        TcpScanEvidence: Findings, Nmap states, the argv evidence, the single
+        raw result, the immutable context and the per-port observations.
+    """
+    from datetime import datetime, timezone
+
+    from core.scan_adapters import (
+        ContextIdentity,
+        ScanRun,
+        build_audit_context,
+        completeness_from_certificate,
+        invocation_from_argv,
+        project_port_observations,
+    )
+    from core.process_control import run_process_raw
+    from core.scan_context import certify_tcp_run, normalize_ports
+
+    if profile not in PROFILE_FLAGS:
+        display(f"[red]Unknown profile '{profile}'. Using 'normal'.[/red]")
+        profile = "normal"
+
+    if not auto_confirm:
+        confirmed = typer.confirm(
+            f"[tcp_scan] Scan TCP ports {ports} on {target} (profile: {profile})?"
+        )
+        if not confirmed:
+            display("[yellow]TCP scan cancelled.[/yellow]")
+            raise TcpScanCancelled(f"User cancelled TCP scan for {target}")
+
+    requested_scope = normalize_ports(ports)
+    if requested_scope is None:
+        raise TcpScanFailed(f"invalid port specification: {ports!r}")
+
+    argv = build_tcp_command(target, profile, ports)
+    invocation = invocation_from_argv(
+        argv, targets=(target,), requested_scope=requested_scope
+    )
+    started_at = datetime.now(timezone.utc)
+    raw = run_process_raw(argv, timeout, should_stop=should_stop)
+    finished_at = datetime.now(timezone.utc)
+    run = ScanRun(invocation=invocation, raw=raw)
+
+    certificate = certify_tcp_run(raw, invocation)
+    completeness = completeness_from_certificate(certificate)
+    degradation = tuple(
+        sorted({defect.code for defect in certificate.degradation})
+    )
+    identity = ContextIdentity(
+        context_id=context_id,
+        module=module,
+        started_at=started_at,
+        finished_at=finished_at,
+        session_id=session_id,
+    )
+    context = build_audit_context(
+        run,
+        identity,
+        completeness=completeness,
+        degradation_reasons=degradation,
+    )
+
+    findings, states = _parse_tcp_xml_with_states(raw.stdout or "", target, session_id)
+    observations = project_port_observations(run, context, timestamp=finished_at)
+    return TcpScanEvidence(
+        findings=findings,
+        states=states,
+        run=run,
+        context=context,
+        certificate=certificate,
+        observations=observations,
+    )
+
+
+@dataclass(frozen=True)
+class TcpScanEvidence:
+    """One TCP invocation: findings plus the immutable evidence of that call."""
+
+    findings: List[Finding]
+    states: Dict[int, str]
+    run: "object"          # core.scan_adapters.ScanRun
+    context: "object"      # core.scan_context.ScanContextBase
+    certificate: "object"  # core.scan_context.RunCertificate
+    observations: tuple
+
+    @property
+    def coverage_certified(self) -> bool:
+        return bool(getattr(self.certificate, "coverage_certified", False))
+
+    def port_state(self, port: Optional[int]) -> Optional[str]:
+        """Nmap's recorded state for one port, or None when it was not listed."""
+        if port is None:
+            return None
+        return self.states.get(port)
+
+
 # ---------------------------------------------------------------------------
 # nmap subprocess
 # ---------------------------------------------------------------------------
