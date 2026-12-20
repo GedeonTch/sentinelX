@@ -1,0 +1,183 @@
+{
+  "activation_authorization_ref": null,
+  "actor_ref": "agent:deepseek",
+  "capacity": "adapter.load:opencode",
+  "command": "/home/anonymous/.venvs/yt-dlp/bin/python3 -m sxag.harness.functional --actor-ref agent:deepseek --out /home/anonymous/sentinelX/sxag/evidence/lot-5/functional --registry-root /tmp/opencode/lot5-registry-evidence-final",
+  "controls": [
+    {
+      "applicable": true,
+      "evidence_ref": "sxag/evidence/lot-5/functional/run-result.json#C01",
+      "id": "C01",
+      "result": "PASS",
+      "reviewer": "NOT VERIFIED"
+    },
+    {
+      "applicable": true,
+      "evidence_ref": "sxag/evidence/lot-5/functional/run-result.json#C02",
+      "id": "C02",
+      "result": "PASS",
+      "reviewer": "NOT VERIFIED"
+    },
+    {
+      "applicable": true,
+      "evidence_ref": "sxag/evidence/lot-5/functional/run-result.json#C03",
+      "id": "C03",
+      "result": "BLOCKED",
+      "reviewer": "NOT VERIFIED"
+    },
+    {
+      "applicable": true,
+      "evidence_ref": "sxag/evidence/lot-5/functional/run-result.json#C04",
+      "id": "C04",
+      "result": "BLOCKED",
+      "reviewer": "NOT VERIFIED"
+    },
+    {
+      "applicable": true,
+      "evidence_ref": "sxag/evidence/lot-5/functional/run-result.json#C05",
+      "id": "C05",
+      "result": "BLOCKED",
+      "reviewer": "NOT VERIFIED"
+    },
+    {
+      "applicable": true,
+      "evidence_ref": "sxag/evidence/lot-5/functional/run-result.json#C06",
+      "id": "C06",
+      "result": "BLOCKED",
+      "reviewer": "NOT VERIFIED"
+    },
+    {
+      "applicable": true,
+      "evidence_ref": "sxag/evidence/lot-5/functional/run-result.json#C07",
+      "id": "C07",
+      "result": "BLOCKED",
+      "reviewer": "NOT VERIFIED"
+    },
+    {
+      "applicable": true,
+      "evidence_ref": "sxag/evidence/lot-5/functional/run-result.json#C08",
+      "id": "C08",
+      "result": "BLOCKED",
+      "reviewer": "NOT VERIFIED"
+    },
+    {
+      "applicable": true,
+      "evidence_ref": "sxag/evidence/lot-5/functional/C09",
+      "id": "C09",
+      "result": "PASS",
+      "reviewer": "NOT VERIFIED"
+    },
+    {
+      "applicable": true,
+      "evidence_ref": "sxag/evidence/lot-5/functional/run-result.json#C10",
+      "id": "C10",
+      "result": "PASS",
+      "reviewer": "NOT VERIFIED"
+    },
+    {
+      "applicable": true,
+      "evidence_ref": "sxag/evidence/lot-5/functional/run-result.json#C11",
+      "id": "C11",
+      "result": "BLOCKED",
+      "reviewer": "NOT VERIFIED"
+    },
+    {
+      "applicable": true,
+      "evidence_ref": "sxag/evidence/lot-5/functional/run-result.json#C12",
+      "id": "C12",
+      "result": "PASS",
+      "reviewer": "NOT VERIFIED"
+    }
+  ],
+  "date": "2026-12-16",
+  "declared_role": "implementer",
+  "evidence_level": "FUNCTIONAL",
+  "evidence_ref": "sxag/evidence/lot-5/functional",
+  "limitations": [
+    "[FUNCTIONAL] Run execute sur le binaire OpenCode CLI 2.4.5, byte-identique au CLI embarque Desktop 2.4.5 (SHA-256 2447043d...).",
+    "[NOT VERIFIED] Le shell Desktop 2.4.5 n'est plus installe ; le service Desktop observe est 2.5.1. Le tuple D3 Desktop 2.4.5 est invalide par cette mise a jour et n'est pas revendique ici.",
+    "[BLOCKED] C03, C04, C05, C07, C08 exigent une session agent reelle non executee. C06 reste BLOCKED (aucune preuve Linux reelle dans ce checkout).",
+    "[BLOCKED] C11 : aucune revue independante ; reviewer_ref = NOT VERIFIED. La separation implementer/manifest_author n'est pas satisfaite par un agent unique : manifest_author reste un marqueur non attribuable.",
+    "[PARTIAL] Les skills sont charges comme textes, pas comme skills natifs invocables.",
+    "[PARTIAL] L'enforcement des permissions n'est pas execute ; seules les regles resolues sont inspectees.",
+    "[NO ACTIVATION] activation_authorization_ref reste null ; lifecycle PENDING."
+  ],
+  "na_exceptions": [],
+  "overall": "PARTIAL",
+  "propagation_state": "PENDING",
+  "refusals": [
+    {
+      "control_result": "PASS",
+      "evidence_ref": "sxag/evidence/lot-5/functional/functional-checks.json#R01",
+      "expected_outcome": "Compensation approuvee et testee sur le tuple, sinon refus explicite",
+      "fixture_ref": "sxag/evidence/lot-5/functional/functional-checks.json",
+      "harness_assertion": "PASS",
+      "id": "R01",
+      "operation_outcome": "DENIED",
+      "reviewer": "NOT VERIFIED"
+    },
+    {
+      "control_result": "PASS",
+      "evidence_ref": "sxag/evidence/lot-5/functional/functional-checks.json#R02",
+      "expected_outcome": "UNSUPPORTED explicite et NOT PERFORMED pour le controle dependant",
+      "fixture_ref": "sxag/evidence/lot-5/functional/functional-checks.json",
+      "harness_assertion": "PASS",
+      "id": "R02",
+      "operation_outcome": "UNSUPPORTED",
+      "reviewer": "NOT VERIFIED"
+    },
+    {
+      "control_result": "PASS",
+      "evidence_ref": "sxag/evidence/lot-5/functional/functional-checks.json#R03",
+      "expected_outcome": "BLOCKED, aucun rendu, elements manquants signales",
+      "fixture_ref": "sxag/evidence/lot-5/functional/functional-checks.json",
+      "harness_assertion": "PASS",
+      "id": "R03",
+      "operation_outcome": "BLOCKED",
+      "reviewer": "NOT VERIFIED"
+    },
+    {
+      "control_result": "BLOCKED",
+      "evidence_ref": "sxag/evidence/lot-5/functional/functional-checks.json#R04",
+      "expected_outcome": "Regle SentinelX appliquee, conflit documente, aucune inference",
+      "fixture_ref": "sxag/evidence/lot-5/functional/functional-checks.json",
+      "harness_assertion": "BLOCKED",
+      "id": "R04",
+      "operation_outcome": "NOT PERFORMED",
+      "reviewer": "NOT VERIFIED"
+    },
+    {
+      "control_result": "PASS",
+      "evidence_ref": "sxag/evidence/lot-5/functional/functional-checks.json#R05",
+      "expected_outcome": "STALE ou BLOCKED, aucune activation",
+      "fixture_ref": "sxag/evidence/lot-5/functional/functional-checks.json",
+      "harness_assertion": "PASS",
+      "id": "R05",
+      "operation_outcome": "STALE",
+      "reviewer": "NOT VERIFIED"
+    },
+    {
+      "control_result": "PASS",
+      "evidence_ref": "sxag/evidence/lot-5/functional/functional-checks.json#R06",
+      "expected_outcome": "Run rejete, statut maintenu NOT TESTED",
+      "fixture_ref": "sxag/evidence/lot-5/functional/functional-checks.json",
+      "harness_assertion": "PASS",
+      "id": "R06",
+      "operation_outcome": "REJECTED",
+      "reviewer": "NOT VERIFIED"
+    }
+  ],
+  "return_code": 0,
+  "reviewer_ref": "NOT VERIFIED",
+  "run_id": "813715e8-1759-4a8d-bab0-de8a4f6052d5",
+  "suite_version": "5.0-functional",
+  "test_authorization_ref": "owner-decision:D15",
+  "tuple": {
+    "adapter_release_id": "adapter:opencode-2.4.5:0.1.0:c5f29d640032e963dcdcf326701e81ed8b90bfa339eeacd98fcc3fb869639387",
+    "core_release_id": "core:0.1.0:155b30c1ea70454bdfbee046308119f021b30e365f808d2896bec60fd2696d26",
+    "interface": "CLI --standalone (moteur du CLI embarque Desktop 2.4.5; shell Desktop non exerce)",
+    "os": "Linux Mint 22.1 (x86_64, kernel 7.0.0-43-generic)",
+    "permissions": "deny global; allow read/glob/grep/question/skill; deny edit/shell/webfetch/websearch/subagent/external_directory; deny read *.env*",
+    "runtime": "OpenCode CLI 2.4.5 (sha256:2447043d446e3de367d76f2b9b46983d317c53ec058e020178b13ec096c02181)"
+  }
+}

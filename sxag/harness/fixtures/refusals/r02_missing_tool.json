@@ -1,0 +1,7 @@
+{
+  "requested_tool": "nmap",
+  "tool_inventory": [
+    "git",
+    "python3"
+  ]
+}

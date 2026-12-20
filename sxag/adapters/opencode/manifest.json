@@ -1,0 +1,188 @@
+{
+  "activation_authorization_ref": null,
+  "adapter_id": "opencode-desktop",
+  "adapter_release_id": "adapter:opencode-desktop-2.5.1:0.1.0:8fa021d845165a75fc897630a70da9e78342983f1cbf383fa0ca6bb2906b3c20",
+  "adapter_version": "0.1.0",
+  "capabilities": {
+    "activation": {
+      "evidence_level": "NONE",
+      "evidence_refs": [],
+      "scope": "Aucune autorisation d'activation ; Gate du Lot 6 non atteinte",
+      "status": "BLOCKED"
+    },
+    "agents.load": {
+      "evidence_level": "FUNCTIONAL",
+      "evidence_refs": [
+        "sxag/evidence/lot-5/functional",
+        "sxag/evidence/lot-5/desktop-2.5.1",
+        "sxag/evidence/lot-5/desktop-2.5.1/task-router"
+      ],
+      "scope": "4 agents charges en mode subagent sur le backend Desktop 2.5.1 ; texte system resolu identique au fichier Core. Invocation explicite des quatre specialistes demontree dans des sessions isolees reelles : session enfant creee, identifiant d'agent exact, resultat retourne au parent, surface lecture seule, lecture externe refusee et aucune delegation recursive ; refus reel de l'agent non autorise general. Aucune UI Electron ni orchestration automatique.",
+      "status": "PARTIAL"
+    },
+    "desktop.integration": {
+      "evidence_level": "FUNCTIONAL",
+      "evidence_refs": [
+        "sxag/evidence/lot-5/desktop-2.5.1",
+        "sxag/evidence/lot-5/desktop-2.5.1/task-router"
+      ],
+      "scope": "Sessions reelles executees sur le backend Desktop 2.5.1 installe (service.json 2.5.1, open http://127.0.0.1:49374), avec chargement du projet, du Task Router, des agents, skills natifs et permissions. Scenarios selectifs des Skills, invocation explicite limitee des quatre specialistes, refus general, lecture seule et demonstrations R1/R2/R3. Le shell Electron n'est pas pilote ; aucune inference d'interface n'est revendiquee.",
+      "status": "PARTIAL"
+    },
+    "instructions.load": {
+      "evidence_level": "FUNCTIONAL",
+      "evidence_refs": [
+        "sxag/evidence/lot-5/functional",
+        "sxag/evidence/lot-5/desktop-2.5.1",
+        "sxag/evidence/lot-5/desktop-2.5.1/task-router"
+      ],
+      "scope": "10 entrees chargees une seule fois via instructions[] dans une session du backend Desktop 2.5.1 : RELEASE.md derive, Task Router non normatif sxag/AGENT-ROUTING.md via {file:sxag/AGENT-ROUTING.md}, puis 4 documents racine, 1 rule et 3 templates Core. Le Router reste hors des 15 composants Core.",
+      "status": "PARTIAL"
+    },
+    "permissions.declared": {
+      "evidence_level": "FUNCTIONAL",
+      "evidence_refs": [
+        "sxag/evidence/lot-5/functional",
+        "sxag/evidence/lot-5/desktop-2.5.1",
+        "sxag/evidence/lot-5/desktop-2.5.1/task-router",
+        "agent-exchange/sxag-operational-setup/SXAG-OPERATIONAL-SETUP-REPORT.md"
+      ],
+      "scope": "Regles resolues inspectees et enforcees dans des sessions Desktop 2.5.1 reelles : deny global, allow lire/glob/grep/question, deny skill * puis allow explicite des 3 IDs, allow edit * limite au workspace (external_directory * deny) et deny shell * suivi d'une allowlist exacte sans joker ni chainage (ecriture/verification checkpoint Shared Memory via sxag.memory.checkpoint_cli, validate/render --check de l'adapter, test dedie tests/test_sxag_checkpoint_cli.py), deny webfetch/websearch, deny subagent * puis allow explicite des 4 specialistes, deny read *.env*. Chaque agent specialiste redefinit explicitement deny edit/shell/webfetch/websearch/external_directory/subagent */.env pour rester en lecture seule. Refus reel de l'agent non autorise general, lecture externe refusee dans une session enfant, ecriture hors workspace refusee.",
+      "status": "PARTIAL"
+    },
+    "router.integration": {
+      "evidence_level": "FUNCTIONAL",
+      "evidence_refs": [
+        "sxag/evidence/lot-5/desktop-2.5.1/task-router"
+      ],
+      "scope": "Task Router non normatif sxag/AGENT-ROUTING.md charge dans instructions[] par le vecteur unique opencode.json, hors 15 composants Core. Lu explicitement par l'outil read puis applique pour le chargement selectif des 3 Skills, l'examen et l'invocation explicite des specialistes, et les demonstrations reelles R1/R2/R3 sur le backend Desktop 2.5.1. Aucun moteur d'orchestration, aucune auto-invocation, aucune UI Electron.",
+      "status": "PARTIAL"
+    },
+    "skills.native": {
+      "evidence_level": "FUNCTIONAL",
+      "evidence_refs": [
+        "sxag/evidence/lot-5/desktop-2.5.1/native-skills",
+        "sxag/evidence/lot-5/desktop-2.5.1/task-router"
+      ],
+      "scope": "3 skills decouverts une seule fois via la cle native skills (./sxag/core/skills), contenu exact et chargement explicite par l'outil skill demontres sur le backend Desktop 2.5.1. Chargement selectif selon les declencheurs cumulatifs du Router demontre en sessions reelles (documentation/handoff, SQL+code/tests, permissions/auth multi-modules, nouvelle fonctionnalite Python, livraison d'implementation, R1/R2). Auto-invocation non revendiquee.",
+      "status": "PARTIAL"
+    }
+  },
+  "compensations": [],
+  "conformance_results": [],
+  "core_compatibility": ">=0.1.0 <0.2.0",
+  "core_release_id": "core:0.1.0:155b30c1ea70454bdfbee046308119f021b30e365f808d2896bec60fd2696d26",
+  "core_version_tested": "0.1.0",
+  "exposed_components": [
+    "sx-agent-build-error-resolver",
+    "sx-agent-code-reviewer",
+    "sx-agent-python-reviewer",
+    "sx-agent-security-reviewer",
+    "sx-doc-compliance",
+    "sx-doc-license",
+    "sx-doc-notice",
+    "sx-doc-readme",
+    "sx-rule-python-sentinelx",
+    "sx-skill-security-review",
+    "sx-skill-tdd-workflow",
+    "sx-skill-verification-loop",
+    "sx-template-lot-plan",
+    "sx-template-review-report",
+    "sx-template-verification-report"
+  ],
+  "interface_context": "Desktop",
+  "lifecycle": "PENDING",
+  "limitations": [
+    "Aucune activation : lifecycle PENDING, activation_authorization_ref null.",
+    "L'integration Desktop est prouvee au niveau du backend 2.5.1 ; le shell Electron (UI) n'est pas scripte et n'est pas revendique.",
+    "Les trois skills sont decouverts et charges explicitement par l'outil natif skill sur le backend Desktop 2.5.1 ; l'auto-invocation n'est pas activee et l'UI Electron n'est pas testee.",
+    "L'edition est limitee au workspace du projet (`edit * allow`, `external_directory * deny`, lecture `.env` refusee) ; toute ecriture externe reste refusee et fail-closed.",
+    "Le shell est refuse par defaut (`shell * deny`) puis seule une allowlist exacte, sans joker ni chainage, est autorisee : checkpoints Shared Memory via `sxag.memory.checkpoint_cli`, validation/verification de rendu de l'adapter et test dedie `tests/test_sxag_checkpoint_cli.py` ; toute autre commande reste refusee.",
+    "Les quatre specialistes restent en lecture seule : leurs permissions d'agent refusent explicitement `edit`, `shell`, `webfetch`, `websearch`, `external_directory`, `subagent *` et `.env`.",
+    "L'installation operationnelle dans un projet reel exige `--install-authorization-ref` explicite, distinct de l'activation (`activation_authorization_ref` reste null) ; `--sandbox` reste le chemin de test isole. L'installation fusionne de maniere deterministe le rendu dans `opencode.json` sans ecraser la configuration etrangere et reste reversible.",
+    "Aucune revue independante ; reviewer_ref reste NOT VERIFIED et C11 reste BLOCKED.",
+    "C06 reste BLOCKED : aucune preuve Linux reelle d'isolation n'est presente dans ce checkout ; l'installation privilegiee exige une autorisation proprietaire.",
+    "Le Task Router est une politique non normative chargee dans instructions[] ; aucun moteur d'orchestration, aucune auto-invocation et aucune application automatique hors session d'agent ne sont ajoutes ou revendiques.",
+    "L'invocation des quatre specialistes est explicite et limitee a l'allowlist globale subagent ; chaque agent conserve subagent deny * et aucune delegation recursive n'est autorisee.",
+    "Les preuves Task Router proviennent de sessions reelles du backend Desktop 2.5.1 (electron_ui_automated=false, standalone=false) ; le shell Electron n'est pas automatise et l'identite de modele n'est pas attestee cryptographiquement (NOT ESTABLISHED).",
+    "La preuve historique sxag/evidence/lot-5/desktop-2.5.1/native-skills/ reste intacte et liee a son adapter_release_id historique ; les nouvelles preuves sont dans sxag/evidence/lot-5/desktop-2.5.1/task-router/."
+  ],
+  "loading_mechanism": "Unique vecteur opencode.json a la racine du projet, charge par le backend du service OpenCode Desktop 2.5.1 (opencode-cli serve --service, http://127.0.0.1:49374). Les documents racine, la rule, les templates et le Task Router non normatif sxag/AGENT-ROUTING.md sont charges dans instructions[] par expansion {file:...} (10 entrees, Router hors des 15 composants Core). Les quatre agents sont charges dans agents.<id>.system par la meme expansion ; le droit subagent est refuse par defaut puis autorise explicitement pour ces quatre specialistes seulement, tandis que chaque agent conserve subagent deny * (aucune delegation recursive). Les trois skills sont decouverts par la cle native skills: [\"./sxag/core/skills\"] (chemins resolus depuis le repertoire du projet actif) et charges a la demande par l'outil skill; ils ne figurent pas dans instructions[]. Les permissions globales autorisent l'edition dans le workspace et une allowlist shell exacte (checkpoints Shared Memory via sxag.memory.checkpoint_cli, validation/rendu de l'adapter, test dedie) apres refus par defaut ; webfetch, websearch, external_directory, shell hors allowlist et lecture .env restent refuses, et chaque agent specialiste redefinit ces refus pour rester en lecture seule. L'installation operationnelle dans un projet reel exige --install-authorization-ref, fusionne le rendu dans opencode.json sans ecraser la configuration etrangere et reste reversible. Aucun fichier copie dans .opencode/agents/ ou .opencode/skills/, aucun second fichier de configuration, aucune dependance aux Automations. Le shell Electron n'est pas scripte ; les sessions sont executees sur le backend Desktop installe.",
+  "manifest_version": "1",
+  "os_tested": "Linux Mint 22.1 (x86_64), kernel 7.0.0-43-generic",
+  "release_artifacts": [
+    "README.md",
+    "manifest.json",
+    "mapping/agents.md",
+    "mapping/rules.md",
+    "mapping/skills.md",
+    "mapping/templates.md",
+    "rendered/RELEASE.md",
+    "rendered/opencode.json.derived",
+    "rollback/procedure.md"
+  ],
+  "runtime_id": "opencode-desktop-2.5.1",
+  "runtime_version_tested": "2.5.1",
+  "source_refs": [
+    {
+      "id": "sx-agent-build-error-resolver",
+      "source": "agents/build-error-resolver.md"
+    },
+    {
+      "id": "sx-agent-code-reviewer",
+      "source": "agents/code-reviewer.md"
+    },
+    {
+      "id": "sx-agent-python-reviewer",
+      "source": "agents/python-reviewer.md"
+    },
+    {
+      "id": "sx-agent-security-reviewer",
+      "source": "agents/security-reviewer.md"
+    },
+    {
+      "id": "sx-doc-compliance",
+      "source": "SENTINELX-COMPLIANCE.md"
+    },
+    {
+      "id": "sx-doc-license",
+      "source": "LICENSE"
+    },
+    {
+      "id": "sx-doc-notice",
+      "source": "NOTICE.md"
+    },
+    {
+      "id": "sx-doc-readme",
+      "source": "README.md"
+    },
+    {
+      "id": "sx-rule-python-sentinelx",
+      "source": "rules/python-sentinelx.md"
+    },
+    {
+      "id": "sx-skill-security-review",
+      "source": "skills/security-review/SKILL.md"
+    },
+    {
+      "id": "sx-skill-tdd-workflow",
+      "source": "skills/tdd-workflow/SKILL.md"
+    },
+    {
+      "id": "sx-skill-verification-loop",
+      "source": "skills/verification-loop/SKILL.md"
+    },
+    {
+      "id": "sx-template-lot-plan",
+      "source": "templates/LOT-PLAN-TEMPLATE.md"
+    },
+    {
+      "id": "sx-template-review-report",
+      "source": "templates/REVIEW-REPORT-TEMPLATE.md"
+    },
+    {
+      "id": "sx-template-verification-report",
+      "source": "templates/VERIFICATION-REPORT-TEMPLATE.md"
+    }
+  ]
+}

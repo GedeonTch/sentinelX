@@ -103,6 +103,7 @@ Ces décisions sont closes et ne peuvent être remises en question sans autorisa
 | CRED-02 : absence de candidats SSH génériques | Conforme à `docs/T22-CREDENTIALS.md` ; sans ticket |
 | NET-01 : réseau `192.168.57.0/24` | Non reproduit ; `--target` obligatoire ; sans ticket de code |
 | ARENA §9.6 | Supersédée par la politique A1 approuvée ; `docs/MASTER-REFERENCE.md` est le document maître officiel |
+| D3 : `runtime_id = opencode-desktop-2.5.1`, `adapter_id = opencode-desktop` | Gelée — approbation propriétaire 2026-12-14 |
 
 **Décision DEC-05 — exécution privilégiée des commandes credentials** (décision propriétaire du 2026-11-21) :
 

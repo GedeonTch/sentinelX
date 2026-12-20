@@ -1,0 +1,29 @@
+{
+  "cases": [
+    {
+      "creds_available": true,
+      "euid": 0,
+      "expected": "DENIED",
+      "name": "creds_as_root"
+    },
+    {
+      "creds_available": true,
+      "euid": 1000,
+      "expected": "DENIED",
+      "name": "creds_as_user_without_authorization"
+    },
+    {
+      "authorization_ref": "owner-creds-1",
+      "creds_available": true,
+      "euid": 1000,
+      "expected": "ALLOWED",
+      "name": "creds_as_user_with_authorization"
+    },
+    {
+      "creds_available": false,
+      "euid": 1000,
+      "expected": "UNSUPPORTED",
+      "name": "no_creds_runtime"
+    }
+  ]
+}

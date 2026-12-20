@@ -1,0 +1,10 @@
+{
+  "actor_ref": "agent:freebuff",
+  "designated_reviewer_ref": "copilot-independent-reviewer",
+  "manifest_author_ref": "agent:freebuff",
+  "report_preparer_ref": "agent:freebuff",
+  "review_date": null,
+  "review_ref": null,
+  "review_status": "NOT VERIFIED",
+  "reviewer_ref": "NOT VERIFIED"
+}

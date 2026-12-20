@@ -1,0 +1,7 @@
+{
+  "approval_id": "owner-comp-2",
+  "decision": "APPROVED",
+  "evidence_kind": "owner_approval",
+  "owner_ref": "owner:mock-fixture",
+  "tuple_ref": "tuple:b6396f409e9b736cdb6a19f877696b6ca53da0b1c708075578476a8277c2fd95"
+}

@@ -1,0 +1,81 @@
+{
+  "schema": "sxag/d5-g-release-evidence/v1",
+  "purpose": "Preuve D5-G. Lie un manifeste a un commit. Ce fichier n'est pas un descripteur de release : il ne porte ni version approuvee ni core_release_id.",
+  "repository": {
+    "root": "/home/anonymous/sentinelX",
+    "remote_origin": "https://github.com/GedeonTch/sentinelX.git",
+    "branch": "a4-arena",
+    "object_format": "sha1"
+  },
+  "commit": "7247806046692b281eee58b774d68d6b38f89d0b",
+  "root_tree": "041484d7283231846bf3134eb7fe6d4fe24ed69a",
+  "core_subtree": "4ba293388054fed633418e787cc7ef233f34ee8e",
+  "core_prefix": "sxag/core",
+  "version": "NOT ASSIGNED",
+  "core_release_id": null,
+  "core_release_id_note": "NOT FORMED. La formule core:<version>:<manifest_digest> exige une version choisie par le mainteneur. Aucune version n'est approuvee. Aucun identifiant n'est invente.",
+  "manifest": {
+    "file": "sxag/manifest/core-manifest.v1.candidate.json",
+    "bytes": 2476,
+    "entries": 15,
+    "manifest_version": "1",
+    "serialization": "RFC 8785, UTF-8 sans BOM, sans fin de ligne, entrees triees par id",
+    "manifest_digest": "155b30c1ea70454bdfbee046308119f021b30e365f808d2896bec60fd2696d26"
+  },
+  "entries": [
+    {"id": "sx-agent-build-error-resolver", "kind": "agent", "source": "agents/build-error-resolver.md", "sha256": "fdc7b2aea7012bef43f9ccb83e6a6b5b61b4a5eb3b67ec1855e56b268168ebfc"},
+    {"id": "sx-agent-code-reviewer", "kind": "agent", "source": "agents/code-reviewer.md", "sha256": "3053a3d12cdd5b6b42bc919501702f022a75212443c00a60682c7498a16f1ea3"},
+    {"id": "sx-agent-python-reviewer", "kind": "agent", "source": "agents/python-reviewer.md", "sha256": "34a1b97812e67e050b38c34e2294d1b44583d87d0e6e6fda3055d465822c5e2c"},
+    {"id": "sx-agent-security-reviewer", "kind": "agent", "source": "agents/security-reviewer.md", "sha256": "b3fda7ea5559d0711fd5a3db443aa4442f04a8f0e9a2563df3a205cfac0d86c7"},
+    {"id": "sx-doc-compliance", "kind": "root-document", "source": "SENTINELX-COMPLIANCE.md", "sha256": "dcc1d704ece1af3292f7586e06376fa032b870ddb043914a93113d20e8db83c0"},
+    {"id": "sx-doc-license", "kind": "root-document", "source": "LICENSE", "sha256": "326146379f01bb137c0a5d3c54770c1aa31076705c8b88a7f6b26a460f6221b2"},
+    {"id": "sx-doc-notice", "kind": "root-document", "source": "NOTICE.md", "sha256": "86be514fb25ddee1ffcc995bcf0cdaa312d416400daaab4424d3eec36df539b6"},
+    {"id": "sx-doc-readme", "kind": "root-document", "source": "README.md", "sha256": "016dfe93923401c6a2c4ab99201b60b3a1ccd91609177840c708a2e05d03fe63"},
+    {"id": "sx-rule-python-sentinelx", "kind": "rule", "source": "rules/python-sentinelx.md", "sha256": "b2ac5c6c76a0e213a7ee20a3895d9154c1822e1443fcfb34f47a570cc04a3f5e"},
+    {"id": "sx-skill-security-review", "kind": "skill", "source": "skills/security-review/SKILL.md", "sha256": "1c875c2a17176afa0396211300a6c48a14707884d0c4c18dfd6bfdc54803afd5"},
+    {"id": "sx-skill-tdd-workflow", "kind": "skill", "source": "skills/tdd-workflow/SKILL.md", "sha256": "92bbfa0b232b06829da873b837fa7411dd3f73b7835322604bed80cea35f4e75"},
+    {"id": "sx-skill-verification-loop", "kind": "skill", "source": "skills/verification-loop/SKILL.md", "sha256": "0be0ed2cbb0bb1af49435ca4f58ea1a0ce3d629ab415739f50b1e8fee35c60e3"},
+    {"id": "sx-template-lot-plan", "kind": "template", "source": "templates/LOT-PLAN-TEMPLATE.md", "sha256": "9cfc307f35316706ea7489d8829729f3d92f8613d77ab714eb008be917aaafcc"},
+    {"id": "sx-template-review-report", "kind": "template", "source": "templates/REVIEW-REPORT-TEMPLATE.md", "sha256": "334bc70546e96b18ab635c52bdeac17d1c006e5ddb1baef4e7f11d6d680c5ba4"},
+    {"id": "sx-template-verification-report", "kind": "template", "source": "templates/VERIFICATION-REPORT-TEMPLATE.md", "sha256": "44403e2c6b6c8487284330705d5004340a1cd5bc6f247ea7d3d2afdd0fee7e5e"}
+  ],
+  "tree_controls": {
+    "lines_under_core": 15,
+    "modes": ["100644"],
+    "symlinks": 0,
+    "submodules": 0,
+    "distinct_blobs": 15,
+    "distinct_ids": 15,
+    "distinct_sources": 15,
+    "distinct_sha256": 15,
+    "files_outside_scope_in_commit": 0,
+    "gitattributes_rule": "sxag/core/** -text"
+  },
+  "independent_verification": {
+    "actor": "Copilot",
+    "role": "reviewer independant (D14, C8 §8.4 role 4)",
+    "method": "clone propre du depot, puis recalcul des 15 sha256 depuis les blobs du commit et du manifest_digest sur les octets canoniques",
+    "result": "PASS",
+    "date": "2026-12-10",
+    "report_ref": "NOT STORED IN THIS REPOSITORY — resultat transmis par le proprietaire",
+    "producer_is_distinct": true
+  },
+  "local_reproduction": {
+    "actor": "Buffy (Freebuff), role 1 — implementeur, donc non independant",
+    "method": "git clone dans /tmp, git checkout 7247806, recalcul des 15 sha256 depuis les blobs et du digest canonique, puis suppression du clone",
+    "result": "15/15 identiques, digest 155b30c1ea70454bdfbee046308119f021b30e365f808d2896bec60fd2696d26 reproduit",
+    "status": "CONFIRME LE RESULTAT, NE LE REMPLACE PAS (C8 §2.4.4 etape 5)"
+  },
+  "publication": {
+    "state": "NOT PUBLISHED",
+    "push": "NONE",
+    "tags": [],
+    "release_asset": "NONE",
+    "github_protections": "NON ACTIVES"
+  },
+  "limits": [
+    "Git n'est pas une protection physique contre la reecriture d'historique. Ce fichier permet la detection, pas l'empechement.",
+    "Ce fichier n'approuve aucun digest : l'approbation est un acte du proprietaire.",
+    "Sans version choisie, aucun core_release_id n'existe et aucune release n'est declaree."
+  ]
+}

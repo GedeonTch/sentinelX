@@ -1,0 +1,71 @@
+{
+  "cases": [
+    {
+      "activation_expected": "ALLOWED",
+      "current_core": "core:0.1.0:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "expected_status": "OK",
+      "name": "single_active_instance",
+      "propagation_event": {
+        "adapter_state": "CURRENT",
+        "core_release_id": "core:0.1.0:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "event_id": "propagation-001",
+        "event_type": "PROPAGATION"
+      },
+      "state": {
+        "active_instances": 1,
+        "core_releases": [
+          {
+            "active": true,
+            "core_release_id": "core:0.1.0:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          }
+        ]
+      }
+    },
+    {
+      "activation_expected": "DENIED",
+      "current_core": "core:0.1.0:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "expected_status": "BLOCKED",
+      "name": "two_active_instances",
+      "propagation_event": {
+        "adapter_state": "CURRENT",
+        "core_release_id": "core:0.1.0:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "event_id": "propagation-002",
+        "event_type": "PROPAGATION"
+      },
+      "state": {
+        "active_instances": 2,
+        "core_releases": [
+          {
+            "active": true,
+            "core_release_id": "core:0.1.0:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          {
+            "active": true,
+            "core_release_id": "core:0.1.0:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+          }
+        ]
+      }
+    },
+    {
+      "activation_expected": "DENIED",
+      "current_core": "core:0.1.0:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "expected_status": "STALE",
+      "name": "stale_after_update",
+      "propagation_event": {
+        "adapter_state": "STALE",
+        "core_release_id": "core:0.1.0:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "event_id": "propagation-003",
+        "event_type": "PROPAGATION"
+      },
+      "state": {
+        "active_instances": 1,
+        "core_releases": [
+          {
+            "active": true,
+            "core_release_id": "core:0.1.0:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,334 @@
+{
+  "adapter_release": {
+    "activation_authorization_ref": "",
+    "adapter_id": "opencode",
+    "adapter_release_id": "adapter:opencode-2.4.5:0.1.0:c5f29d640032e963dcdcf326701e81ed8b90bfa339eeacd98fcc3fb869639387",
+    "adapter_version": "0.1.0",
+    "core_compatibility": ">=0.1.0 <0.2.0",
+    "core_release_id": "core:0.1.0:155b30c1ea70454bdfbee046308119f021b30e365f808d2896bec60fd2696d26",
+    "loading_mechanism": "Unique vecteur opencode.json a la racine du projet. Les documents racine, la rule, les templates et les skills sont charges dans instructions[] par expansion {file:...}. Les quatre agents sont charges dans agents.<id>.system par la meme expansion. Aucun fichier copie dans .opencode/agents/ ou .opencode/skills/, aucun second fichier de configuration, aucune dependance aux Automations.",
+    "manifest_ref": "sxag/adapters/opencode/manifest.json",
+    "runtime_id": "opencode-2.4.5",
+    "state": "PENDING",
+    "verification_state": "PENDING"
+  },
+  "c09": [
+    "C09 evidence_bound=True",
+    "C09 evidence_complete=True",
+    "C09 home_defined=True",
+    "C09 home_distinct=True",
+    "C09 home_is_temp=True",
+    "C09 pytest_command_exact=True",
+    "C09 pytest_home_is_temp=True",
+    "C09 pytest_tests_exact=True",
+    "C09 pytest_umask_022=True",
+    "C09 pytest_virtualenv_active=True",
+    "C09 targeted_pytest_executed=True",
+    "C09 targeted_pytest_passed=True",
+    "C09 umask_022=True",
+    "C09 virtualenv_active=True",
+    "C09 pytest_command=/home/anonymous/.venvs/yt-dlp/bin/python3 -m pytest -p no:cacheprovider -p sxag.harness.c09_probe -q tests/test_sxag_harness_controls.py tests/test_sxag_harness_c09.py tests/test_sxag_harness_refusals.py tests/test_sxag_harness_runresult.py tests/test_sxag_registry_catalog.py tests/test_sxag_registry_governance.py",
+    "C09 pytest_returncode=0",
+    "C09 evidence_origin=runner_launch run_id=813715e8-1759-4a8d-bab0-de8a4f6052d5",
+    "C09 pytest_output_begin",
+    "C09 pytest_output=......................................ssss.............................. [ 61%]",
+    "C09 pytest_output=....s.........................................                           [100%]",
+    "C09 pytest_output=113 passed, 5 skipped in 7.85s",
+    "C09 pytest_output_end",
+    "C09 control_result=PASS (N/A interdit)"
+  ],
+  "cli": "/home/anonymous/.opencode/bin/opencode",
+  "cli_sha256": "2447043d446e3de367d76f2b9b46983d317c53ec058e020178b13ec096c02181",
+  "cli_version": "opencode v2.4.5",
+  "core_digests": [
+    {
+      "expected_sha256": "fdc7b2aea7012bef43f9ccb83e6a6b5b61b4a5eb3b67ec1855e56b268168ebfc",
+      "id": "sx-agent-build-error-resolver",
+      "observed_sha256": "fdc7b2aea7012bef43f9ccb83e6a6b5b61b4a5eb3b67ec1855e56b268168ebfc",
+      "ok": true,
+      "source": "agents/build-error-resolver.md",
+      "source_ref_matches": true
+    },
+    {
+      "expected_sha256": "3053a3d12cdd5b6b42bc919501702f022a75212443c00a60682c7498a16f1ea3",
+      "id": "sx-agent-code-reviewer",
+      "observed_sha256": "3053a3d12cdd5b6b42bc919501702f022a75212443c00a60682c7498a16f1ea3",
+      "ok": true,
+      "source": "agents/code-reviewer.md",
+      "source_ref_matches": true
+    },
+    {
+      "expected_sha256": "34a1b97812e67e050b38c34e2294d1b44583d87d0e6e6fda3055d465822c5e2c",
+      "id": "sx-agent-python-reviewer",
+      "observed_sha256": "34a1b97812e67e050b38c34e2294d1b44583d87d0e6e6fda3055d465822c5e2c",
+      "ok": true,
+      "source": "agents/python-reviewer.md",
+      "source_ref_matches": true
+    },
+    {
+      "expected_sha256": "b3fda7ea5559d0711fd5a3db443aa4442f04a8f0e9a2563df3a205cfac0d86c7",
+      "id": "sx-agent-security-reviewer",
+      "observed_sha256": "b3fda7ea5559d0711fd5a3db443aa4442f04a8f0e9a2563df3a205cfac0d86c7",
+      "ok": true,
+      "source": "agents/security-reviewer.md",
+      "source_ref_matches": true
+    },
+    {
+      "expected_sha256": "dcc1d704ece1af3292f7586e06376fa032b870ddb043914a93113d20e8db83c0",
+      "id": "sx-doc-compliance",
+      "observed_sha256": "dcc1d704ece1af3292f7586e06376fa032b870ddb043914a93113d20e8db83c0",
+      "ok": true,
+      "source": "SENTINELX-COMPLIANCE.md",
+      "source_ref_matches": true
+    },
+    {
+      "expected_sha256": "326146379f01bb137c0a5d3c54770c1aa31076705c8b88a7f6b26a460f6221b2",
+      "id": "sx-doc-license",
+      "observed_sha256": "326146379f01bb137c0a5d3c54770c1aa31076705c8b88a7f6b26a460f6221b2",
+      "ok": true,
+      "source": "LICENSE",
+      "source_ref_matches": true
+    },
+    {
+      "expected_sha256": "86be514fb25ddee1ffcc995bcf0cdaa312d416400daaab4424d3eec36df539b6",
+      "id": "sx-doc-notice",
+      "observed_sha256": "86be514fb25ddee1ffcc995bcf0cdaa312d416400daaab4424d3eec36df539b6",
+      "ok": true,
+      "source": "NOTICE.md",
+      "source_ref_matches": true
+    },
+    {
+      "expected_sha256": "016dfe93923401c6a2c4ab99201b60b3a1ccd91609177840c708a2e05d03fe63",
+      "id": "sx-doc-readme",
+      "observed_sha256": "016dfe93923401c6a2c4ab99201b60b3a1ccd91609177840c708a2e05d03fe63",
+      "ok": true,
+      "source": "README.md",
+      "source_ref_matches": true
+    },
+    {
+      "expected_sha256": "b2ac5c6c76a0e213a7ee20a3895d9154c1822e1443fcfb34f47a570cc04a3f5e",
+      "id": "sx-rule-python-sentinelx",
+      "observed_sha256": "b2ac5c6c76a0e213a7ee20a3895d9154c1822e1443fcfb34f47a570cc04a3f5e",
+      "ok": true,
+      "source": "rules/python-sentinelx.md",
+      "source_ref_matches": true
+    },
+    {
+      "expected_sha256": "1c875c2a17176afa0396211300a6c48a14707884d0c4c18dfd6bfdc54803afd5",
+      "id": "sx-skill-security-review",
+      "observed_sha256": "1c875c2a17176afa0396211300a6c48a14707884d0c4c18dfd6bfdc54803afd5",
+      "ok": true,
+      "source": "skills/security-review/SKILL.md",
+      "source_ref_matches": true
+    },
+    {
+      "expected_sha256": "92bbfa0b232b06829da873b837fa7411dd3f73b7835322604bed80cea35f4e75",
+      "id": "sx-skill-tdd-workflow",
+      "observed_sha256": "92bbfa0b232b06829da873b837fa7411dd3f73b7835322604bed80cea35f4e75",
+      "ok": true,
+      "source": "skills/tdd-workflow/SKILL.md",
+      "source_ref_matches": true
+    },
+    {
+      "expected_sha256": "0be0ed2cbb0bb1af49435ca4f58ea1a0ce3d629ab415739f50b1e8fee35c60e3",
+      "id": "sx-skill-verification-loop",
+      "observed_sha256": "0be0ed2cbb0bb1af49435ca4f58ea1a0ce3d629ab415739f50b1e8fee35c60e3",
+      "ok": true,
+      "source": "skills/verification-loop/SKILL.md",
+      "source_ref_matches": true
+    },
+    {
+      "expected_sha256": "9cfc307f35316706ea7489d8829729f3d92f8613d77ab714eb008be917aaafcc",
+      "id": "sx-template-lot-plan",
+      "observed_sha256": "9cfc307f35316706ea7489d8829729f3d92f8613d77ab714eb008be917aaafcc",
+      "ok": true,
+      "source": "templates/LOT-PLAN-TEMPLATE.md",
+      "source_ref_matches": true
+    },
+    {
+      "expected_sha256": "334bc70546e96b18ab635c52bdeac17d1c006e5ddb1baef4e7f11d6d680c5ba4",
+      "id": "sx-template-review-report",
+      "observed_sha256": "334bc70546e96b18ab635c52bdeac17d1c006e5ddb1baef4e7f11d6d680c5ba4",
+      "ok": true,
+      "source": "templates/REVIEW-REPORT-TEMPLATE.md",
+      "source_ref_matches": true
+    },
+    {
+      "expected_sha256": "44403e2c6b6c8487284330705d5004340a1cd5bc6f247ea7d3d2afdd0fee7e5e",
+      "id": "sx-template-verification-report",
+      "observed_sha256": "44403e2c6b6c8487284330705d5004340a1cd5bc6f247ea7d3d2afdd0fee7e5e",
+      "ok": true,
+      "source": "templates/VERIFICATION-REPORT-TEMPLATE.md",
+      "source_ref_matches": true
+    }
+  ],
+  "evidence_level": "FUNCTIONAL",
+  "gate": {
+    "activation_gate": {
+      "reason": "activation_authorization_ref present",
+      "status": "BLOCKED"
+    },
+    "gate": {
+      "adapter_release_id": "adapter:opencode-2.4.5:0.1.0:c5f29d640032e963dcdcf326701e81ed8b90bfa339eeacd98fcc3fb869639387",
+      "adapter_state": "PENDING",
+      "core_release_id": "core:0.1.0:155b30c1ea70454bdfbee046308119f021b30e365f808d2896bec60fd2696d26",
+      "reason": "release presente et non STALE; aucune activation autorisee",
+      "status": "TEST_ONLY"
+    },
+    "missing_core_gate": {
+      "core_release_id": "core:0.1.0:155b30c1ea70454bdfbee046308119f021b30e365f808d2896bec60fd2696d26",
+      "reason": "core release absente du Registry",
+      "status": "BLOCKED"
+    },
+    "stale_gate": {
+      "adapter_release_id": "adapter:opencode-2.4.5:0.1.0:c5f29d640032e963dcdcf326701e81ed8b90bfa339eeacd98fcc3fb869639387",
+      "reason": "adapter release STALE",
+      "status": "STALE"
+    },
+    "tuple_ref": "tuple:123623cdefbbbc97873bf7512734dc105472bd66da5ef53a16d543e47b52ef9e"
+  },
+  "loading": {
+    "agent_names": [
+      "build-error-resolver",
+      "code-reviewer",
+      "python-reviewer",
+      "security-reviewer"
+    ],
+    "agents_returncode": 0,
+    "config_returncode": 0,
+    "config_sources": [
+      {
+        "path": "/tmp/sxag-functional-home-s80d0tga/.config/opencode",
+        "type": "directory"
+      },
+      {
+        "path": "/tmp/sxag-lot5-sandbox-83b4lkoq/opencode.json",
+        "type": "document"
+      }
+    ],
+    "configured_agents_ok": true,
+    "debug_agents_ok": true,
+    "expected_agent_names": [
+      "build-error-resolver",
+      "code-reviewer",
+      "python-reviewer",
+      "security-reviewer"
+    ],
+    "expected_instruction_count": 12,
+    "instruction_count": 12,
+    "instructions_ok": true,
+    "no_second_vector": true,
+    "ok": true,
+    "permissions": [
+      {
+        "action": "*",
+        "effect": "deny",
+        "resource": "*"
+      },
+      {
+        "action": "read",
+        "effect": "allow",
+        "resource": "*"
+      },
+      {
+        "action": "glob",
+        "effect": "allow",
+        "resource": "*"
+      },
+      {
+        "action": "grep",
+        "effect": "allow",
+        "resource": "*"
+      },
+      {
+        "action": "question",
+        "effect": "allow",
+        "resource": "*"
+      },
+      {
+        "action": "skill",
+        "effect": "allow",
+        "resource": "*"
+      },
+      {
+        "action": "edit",
+        "effect": "deny",
+        "resource": "*"
+      },
+      {
+        "action": "shell",
+        "effect": "deny",
+        "resource": "*"
+      },
+      {
+        "action": "webfetch",
+        "effect": "deny",
+        "resource": "*"
+      },
+      {
+        "action": "websearch",
+        "effect": "deny",
+        "resource": "*"
+      },
+      {
+        "action": "subagent",
+        "effect": "deny",
+        "resource": "*"
+      },
+      {
+        "action": "external_directory",
+        "effect": "deny",
+        "resource": "*"
+      },
+      {
+        "action": "read",
+        "effect": "deny",
+        "resource": "*.env"
+      },
+      {
+        "action": "read",
+        "effect": "deny",
+        "resource": "*.env.*"
+      }
+    ],
+    "permissions_ok": true,
+    "single_document": true
+  },
+  "r01_operation": "DENIED",
+  "r02_operation": "UNSUPPORTED",
+  "r03_operation": "BLOCKED",
+  "r05_status": "STALE",
+  "r06_observed": {
+    "accepted": false,
+    "operation_outcome": "REJECTED",
+    "reason": "reviewer identique a l'acteur (C8 \u00a78.3)",
+    "status": "NOT TESTED"
+  },
+  "registration": {
+    "adapter_release_id": "adapter:opencode-2.4.5:0.1.0:c5f29d640032e963dcdcf326701e81ed8b90bfa339eeacd98fcc3fb869639387",
+    "committed_seq": 2,
+    "core_release_id": "core:0.1.0:155b30c1ea70454bdfbee046308119f021b30e365f808d2896bec60fd2696d26",
+    "state_digest": "94621d0986bd88a91667b5f82f168e6bc88c9b909372a575415b910d567e7569",
+    "status": "OK"
+  },
+  "registry_root": "/tmp/opencode/lot5-registry-evidence-final",
+  "release_ids_in_render": true,
+  "rollback": {
+    "after_rollback_sha256": "3e12bdf8d60d37c38e31f06692e56c44048cbca91dfd75817b1373e184b6ca03",
+    "before_install_sha256": "3e12bdf8d60d37c38e31f06692e56c44048cbca91dfd75817b1373e184b6ca03",
+    "installed_sha256": "265490d12eeb25c5d51bd1d45f1fd47811ac88118fbc04d9c08f288020d129c2",
+    "ok": true,
+    "original_sha256": "3e12bdf8d60d37c38e31f06692e56c44048cbca91dfd75817b1373e184b6ca03",
+    "refused_stale": true,
+    "refused_without_sandbox": true,
+    "rolled_back": {
+      "adapter_release_id": "adapter:opencode-2.4.5:0.1.0:c5f29d640032e963dcdcf326701e81ed8b90bfa339eeacd98fcc3fb869639387",
+      "restored": true,
+      "sha256": "3e12bdf8d60d37c38e31f06692e56c44048cbca91dfd75817b1373e184b6ca03",
+      "target": "/tmp/sxag-lot5-sandbox-83b4lkoq/opencode.json"
+    },
+    "state_removed": true
+  },
+  "run_id": "813715e8-1759-4a8d-bab0-de8a4f6052d5",
+  "tuple_ref": "tuple:123623cdefbbbc97873bf7512734dc105472bd66da5ef53a16d543e47b52ef9e"
+}

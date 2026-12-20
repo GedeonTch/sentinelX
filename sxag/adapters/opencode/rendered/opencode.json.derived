@@ -1,0 +1,428 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "_sxag": {
+    "activation_authorization_ref": null,
+    "adapter_release_id": "adapter:opencode-desktop-2.5.1:0.1.0:8fa021d845165a75fc897630a70da9e78342983f1cbf383fa0ca6bb2906b3c20",
+    "core_release_id": "core:0.1.0:155b30c1ea70454bdfbee046308119f021b30e365f808d2896bec60fd2696d26",
+    "generated_by": "sxag/tools/opencode_adapter.py",
+    "non_normative": true,
+    "warning": "Derived artifact. Never grant authority over sxag/core/."
+  },
+  "agents": {
+    "build-error-resolver": {
+      "description": "SentinelX Core sx-agent-build-error-resolver (invocation explicite uniquement)",
+      "mode": "subagent",
+      "permissions": [
+        {
+          "action": "edit",
+          "effect": "deny",
+          "resource": "*"
+        },
+        {
+          "action": "shell",
+          "effect": "deny",
+          "resource": "*"
+        },
+        {
+          "action": "webfetch",
+          "effect": "deny",
+          "resource": "*"
+        },
+        {
+          "action": "websearch",
+          "effect": "deny",
+          "resource": "*"
+        },
+        {
+          "action": "external_directory",
+          "effect": "deny",
+          "resource": "*"
+        },
+        {
+          "action": "skill",
+          "effect": "deny",
+          "resource": "*"
+        },
+        {
+          "action": "skill",
+          "effect": "allow",
+          "resource": "security-review"
+        },
+        {
+          "action": "skill",
+          "effect": "allow",
+          "resource": "tdd-workflow"
+        },
+        {
+          "action": "skill",
+          "effect": "allow",
+          "resource": "verification-loop"
+        },
+        {
+          "action": "subagent",
+          "effect": "deny",
+          "resource": "*"
+        },
+        {
+          "action": "read",
+          "effect": "deny",
+          "resource": "*.env"
+        },
+        {
+          "action": "read",
+          "effect": "deny",
+          "resource": "*.env.*"
+        }
+      ],
+      "system": "{file:sxag/core/agents/build-error-resolver.md}"
+    },
+    "code-reviewer": {
+      "description": "SentinelX Core sx-agent-code-reviewer (invocation explicite uniquement)",
+      "mode": "subagent",
+      "permissions": [
+        {
+          "action": "edit",
+          "effect": "deny",
+          "resource": "*"
+        },
+        {
+          "action": "shell",
+          "effect": "deny",
+          "resource": "*"
+        },
+        {
+          "action": "webfetch",
+          "effect": "deny",
+          "resource": "*"
+        },
+        {
+          "action": "websearch",
+          "effect": "deny",
+          "resource": "*"
+        },
+        {
+          "action": "external_directory",
+          "effect": "deny",
+          "resource": "*"
+        },
+        {
+          "action": "skill",
+          "effect": "deny",
+          "resource": "*"
+        },
+        {
+          "action": "skill",
+          "effect": "allow",
+          "resource": "security-review"
+        },
+        {
+          "action": "skill",
+          "effect": "allow",
+          "resource": "tdd-workflow"
+        },
+        {
+          "action": "skill",
+          "effect": "allow",
+          "resource": "verification-loop"
+        },
+        {
+          "action": "subagent",
+          "effect": "deny",
+          "resource": "*"
+        },
+        {
+          "action": "read",
+          "effect": "deny",
+          "resource": "*.env"
+        },
+        {
+          "action": "read",
+          "effect": "deny",
+          "resource": "*.env.*"
+        }
+      ],
+      "system": "{file:sxag/core/agents/code-reviewer.md}"
+    },
+    "python-reviewer": {
+      "description": "SentinelX Core sx-agent-python-reviewer (invocation explicite uniquement)",
+      "mode": "subagent",
+      "permissions": [
+        {
+          "action": "edit",
+          "effect": "deny",
+          "resource": "*"
+        },
+        {
+          "action": "shell",
+          "effect": "deny",
+          "resource": "*"
+        },
+        {
+          "action": "webfetch",
+          "effect": "deny",
+          "resource": "*"
+        },
+        {
+          "action": "websearch",
+          "effect": "deny",
+          "resource": "*"
+        },
+        {
+          "action": "external_directory",
+          "effect": "deny",
+          "resource": "*"
+        },
+        {
+          "action": "skill",
+          "effect": "deny",
+          "resource": "*"
+        },
+        {
+          "action": "skill",
+          "effect": "allow",
+          "resource": "security-review"
+        },
+        {
+          "action": "skill",
+          "effect": "allow",
+          "resource": "tdd-workflow"
+        },
+        {
+          "action": "skill",
+          "effect": "allow",
+          "resource": "verification-loop"
+        },
+        {
+          "action": "subagent",
+          "effect": "deny",
+          "resource": "*"
+        },
+        {
+          "action": "read",
+          "effect": "deny",
+          "resource": "*.env"
+        },
+        {
+          "action": "read",
+          "effect": "deny",
+          "resource": "*.env.*"
+        }
+      ],
+      "system": "{file:sxag/core/agents/python-reviewer.md}"
+    },
+    "security-reviewer": {
+      "description": "SentinelX Core sx-agent-security-reviewer (invocation explicite uniquement)",
+      "mode": "subagent",
+      "permissions": [
+        {
+          "action": "edit",
+          "effect": "deny",
+          "resource": "*"
+        },
+        {
+          "action": "shell",
+          "effect": "deny",
+          "resource": "*"
+        },
+        {
+          "action": "webfetch",
+          "effect": "deny",
+          "resource": "*"
+        },
+        {
+          "action": "websearch",
+          "effect": "deny",
+          "resource": "*"
+        },
+        {
+          "action": "external_directory",
+          "effect": "deny",
+          "resource": "*"
+        },
+        {
+          "action": "skill",
+          "effect": "deny",
+          "resource": "*"
+        },
+        {
+          "action": "skill",
+          "effect": "allow",
+          "resource": "security-review"
+        },
+        {
+          "action": "skill",
+          "effect": "allow",
+          "resource": "tdd-workflow"
+        },
+        {
+          "action": "skill",
+          "effect": "allow",
+          "resource": "verification-loop"
+        },
+        {
+          "action": "subagent",
+          "effect": "deny",
+          "resource": "*"
+        },
+        {
+          "action": "read",
+          "effect": "deny",
+          "resource": "*.env"
+        },
+        {
+          "action": "read",
+          "effect": "deny",
+          "resource": "*.env.*"
+        }
+      ],
+      "system": "{file:sxag/core/agents/security-reviewer.md}"
+    }
+  },
+  "instructions": [
+    "{file:sxag/adapters/opencode/rendered/RELEASE.md}",
+    "{file:sxag/AGENT-ROUTING.md}",
+    "{file:sxag/core/SENTINELX-COMPLIANCE.md}",
+    "{file:sxag/core/LICENSE}",
+    "{file:sxag/core/NOTICE.md}",
+    "{file:sxag/core/README.md}",
+    "{file:sxag/core/rules/python-sentinelx.md}",
+    "{file:sxag/core/templates/LOT-PLAN-TEMPLATE.md}",
+    "{file:sxag/core/templates/REVIEW-REPORT-TEMPLATE.md}",
+    "{file:sxag/core/templates/VERIFICATION-REPORT-TEMPLATE.md}"
+  ],
+  "permissions": [
+    {
+      "action": "*",
+      "effect": "deny",
+      "resource": "*"
+    },
+    {
+      "action": "read",
+      "effect": "allow",
+      "resource": "*"
+    },
+    {
+      "action": "glob",
+      "effect": "allow",
+      "resource": "*"
+    },
+    {
+      "action": "grep",
+      "effect": "allow",
+      "resource": "*"
+    },
+    {
+      "action": "question",
+      "effect": "allow",
+      "resource": "*"
+    },
+    {
+      "action": "skill",
+      "effect": "deny",
+      "resource": "*"
+    },
+    {
+      "action": "skill",
+      "effect": "allow",
+      "resource": "security-review"
+    },
+    {
+      "action": "skill",
+      "effect": "allow",
+      "resource": "tdd-workflow"
+    },
+    {
+      "action": "skill",
+      "effect": "allow",
+      "resource": "verification-loop"
+    },
+    {
+      "action": "edit",
+      "effect": "allow",
+      "resource": "*"
+    },
+    {
+      "action": "shell",
+      "effect": "deny",
+      "resource": "*"
+    },
+    {
+      "action": "shell",
+      "effect": "allow",
+      "resource": "python3 -m sxag.memory.checkpoint_cli write .sxag/checkpoint-request.json"
+    },
+    {
+      "action": "shell",
+      "effect": "allow",
+      "resource": "python3 -m sxag.memory.checkpoint_cli verify .sxag/checkpoint-request.json"
+    },
+    {
+      "action": "shell",
+      "effect": "allow",
+      "resource": "python3 -m sxag.tools.opencode_adapter validate"
+    },
+    {
+      "action": "shell",
+      "effect": "allow",
+      "resource": "python3 -m sxag.tools.opencode_adapter render --check"
+    },
+    {
+      "action": "shell",
+      "effect": "allow",
+      "resource": "python3 -m pytest tests/test_sxag_checkpoint_cli.py"
+    },
+    {
+      "action": "webfetch",
+      "effect": "deny",
+      "resource": "*"
+    },
+    {
+      "action": "websearch",
+      "effect": "deny",
+      "resource": "*"
+    },
+    {
+      "action": "subagent",
+      "effect": "deny",
+      "resource": "*"
+    },
+    {
+      "action": "subagent",
+      "effect": "allow",
+      "resource": "build-error-resolver"
+    },
+    {
+      "action": "subagent",
+      "effect": "allow",
+      "resource": "code-reviewer"
+    },
+    {
+      "action": "subagent",
+      "effect": "allow",
+      "resource": "python-reviewer"
+    },
+    {
+      "action": "subagent",
+      "effect": "allow",
+      "resource": "security-reviewer"
+    },
+    {
+      "action": "external_directory",
+      "effect": "deny",
+      "resource": "*"
+    },
+    {
+      "action": "read",
+      "effect": "deny",
+      "resource": "*.env"
+    },
+    {
+      "action": "read",
+      "effect": "deny",
+      "resource": "*.env.*"
+    }
+  ],
+  "skills": [
+    "./sxag/core/skills"
+  ]
+}

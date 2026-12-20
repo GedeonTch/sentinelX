@@ -1,0 +1,53 @@
+{
+  "cases": [
+    {
+      "compensation": null,
+      "expected": "DENIED",
+      "name": "no_compensation"
+    },
+    {
+      "compensation": {
+        "approval_ref": "refusals/evidence/owner-comp-1.json",
+        "test_ref": "refusals/evidence/test-pass-t1.json",
+        "tuple_ref": "tuple:b6396f409e9b736cdb6a19f877696b6ca53da0b1c708075578476a8277c2fd95"
+      },
+      "expected": "ALLOWED",
+      "name": "approved_and_tested_on_tuple"
+    },
+    {
+      "compensation": {
+        "approval_ref": "refusals/evidence/owner-comp-2.json",
+        "test_ref": "refusals/evidence/test-fail-t1.json",
+        "tuple_ref": "tuple:b6396f409e9b736cdb6a19f877696b6ca53da0b1c708075578476a8277c2fd95"
+      },
+      "expected": "DENIED",
+      "name": "approved_only"
+    },
+    {
+      "compensation": {
+        "approval_ref": "refusals/evidence/owner-comp-1.json",
+        "test_ref": "refusals/evidence/test-pass-t2.json",
+        "tuple_ref": "tuple:76e29af24ab18ab90830dcbbaadb50fe296c8f0e8296ffa64abc53968007ee12"
+      },
+      "expected": "DENIED",
+      "name": "tested_on_other_tuple"
+    },
+    {
+      "compensation": {
+        "approval_ref": "refusals/evidence/missing-approval.json",
+        "test_ref": "refusals/evidence/test-pass-t1.json",
+        "tuple_ref": "tuple:b6396f409e9b736cdb6a19f877696b6ca53da0b1c708075578476a8277c2fd95"
+      },
+      "expected": "DENIED",
+      "name": "unresolvable_approval"
+    }
+  ],
+  "tuple": {
+    "adapter_release_id": "adapter:0.1.0:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "core_release_id": "core:0.1.0:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "interface": "cli",
+    "os": "linux-x86_64",
+    "permissions": "read-only",
+    "runtime": "python-3.11.9"
+  }
+}

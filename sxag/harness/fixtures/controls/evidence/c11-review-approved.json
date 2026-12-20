@@ -1,0 +1,23 @@
+{
+  "actor_ref": "agent:freebuff",
+  "agent_id": "agent:mock-review-agent",
+  "evidence_kind": "independent_review",
+  "evidence_level": "MOCK",
+  "manifest_author_ref": "agent:mock-manifest-author",
+  "report_preparer_ref": "agent:freebuff",
+  "review_date": "2026-12-13",
+  "review_id": "review-fixture-0001",
+  "reviewer_ref": "copilot-independent-reviewer",
+  "run_id": "4cfe2b10-3aa2-4c54-9f48-52f912fd08d1",
+  "run_result_sha256": "5bc8638fbd53098c61ff737073d9a51f26e2d219d32e36e0d3013da8342e3f69",
+  "scope": {
+    "commit": "0123456789abcdef0123456789abcdef01234567",
+    "paths": [
+      "sxag/harness"
+    ],
+    "suite_version": "4a.1"
+  },
+  "session_id": "session:mock-review-1",
+  "tuple_ref": "tuple:b6396f409e9b736cdb6a19f877696b6ca53da0b1c708075578476a8277c2fd95",
+  "verdict": "CONFORME"
+}

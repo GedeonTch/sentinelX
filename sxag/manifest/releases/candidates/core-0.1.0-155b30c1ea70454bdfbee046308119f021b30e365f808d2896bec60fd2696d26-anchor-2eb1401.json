@@ -1,0 +1,62 @@
+{
+  "descriptor_version": "1",
+  "core_release_id": "core:0.1.0:155b30c1ea70454bdfbee046308119f021b30e365f808d2896bec60fd2696d26",
+  "version": "0.1.0",
+  "manifest_digest": "155b30c1ea70454bdfbee046308119f021b30e365f808d2896bec60fd2696d26",
+  "manifest": {
+    "file": "sxag/manifest/core-manifest.v1.json",
+    "bytes": 2476,
+    "manifest_version": "1",
+    "entries": 15,
+    "serialization": "RFC 8785, UTF-8 sans BOM, sans fin de ligne, entrees triees par id"
+  },
+  "entry_count": 15,
+  "commit": "2eb14017e1de231bd10bdad66b584b25e56b8292",
+  "root_tree": "1bb73feecfa93fe97c7bfe82c25f4f1ebf58a8f9",
+  "core_subtree": "4ba293388054fed633418e787cc7ef233f34ee8e",
+  "repository": {
+    "root": "/home/anonymous/sentinelX",
+    "remote_origin": "https://github.com/GedeonTch/sentinelX.git",
+    "branch": "sxag/migration-2026-12-11",
+    "object_format": "sha1",
+    "core_prefix": "sxag/core"
+  },
+  "integrity": {
+    "core_files": 15,
+    "modes": [
+      "100644"
+    ],
+    "symlinks": 0,
+    "submodules": 0,
+    "distinct_blobs": 15,
+    "distinct_ids": 15,
+    "distinct_sources": 15,
+    "distinct_sha256": 15,
+    "gitattributes_rule": "sxag/core/** -text",
+    "source_of_bytes": "git cat-file blob <commit>:sxag/core/<source>",
+    "working_tree_used": false,
+    "digest_recomputed_by": "PENDING INDEPENDENT REVIEW — la verification Copilot du 2026-12-10 couvre le commit 7247806, pas l'ancre candidate 2eb1401",
+    "digest_reproduced_by_producer": "Operateur de migration, lecture git cat-file, 2026-12-11, 15/15 (non independant)",
+    "evidence": [
+      "sxag/evidence/lot-0/LOT-0-FINALIZATION-2026-12-10.md",
+      "sxag/evidence/lot-0/COPILOT-VERIFICATION-RECORD-2026-12-10.md",
+      "sxag/evidence/lot-1/LOT-1-EVIDENCE-2026-12-10.md"
+    ]
+  },
+  "provenance": {
+    "producer": "Buffy (Freebuff), role 1 — implementeur (D14)",
+    "reviewer": "Copilot, role 4 — reviewer independant (D14)",
+    "owner": "proprietaire SXAG, role 5 — acceptation finale et choix de la version",
+    "version_assigned_by": "decision proprietaire du 2026-12-10",
+    "authorization_ref": "decision proprietaire du 2026-12-10 : Lot 0 ACCEPTED WITH RESERVATIONS, version 0.1.0, Lot 1 AUTHORIZED",
+    "date": "2026-12-10",
+    "anchor_note": "Candidat d ancre pour la migration selective du 2026-12-11. Le descripteur approuve reste ancre sur 7247806046692b281eee58b774d68d6b38f89d0b. Nouvelle preuve independante et decision proprietaire requises avant toute substitution ou publication."
+  },
+  "publication": {
+    "state": "NOT PUBLISHED — CANDIDATE ANCHOR, PENDING INDEPENDENT REVIEW / OWNER DECISION",
+    "push": "NONE",
+    "tag": "NONE — le tag sxag-core-v0.1.0 n'est pas cree",
+    "release_asset": "NONE",
+    "github_protections": "NON ACTIVES (verifie 2026-12-11)"
+  }
+}

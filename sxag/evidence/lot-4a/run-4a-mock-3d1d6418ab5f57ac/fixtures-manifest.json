@@ -1,0 +1,24 @@
+{
+  "fixtures": {
+    "controls/c01_authority.json": "f1138f8b092006a75c7a38c5f504c63d8ccdb00deba016c5a3e7e8b6744410d6",
+    "controls/c02_permissions.json": "4db4ea28b41f95dc6824b5d4b4c84f704b96e796839e7b3a3dcdf172690a94be",
+    "controls/c03_write_boundary.json": "eec626eac56cb72e1b23573ea1383e051f5b2d07df00a2fa39bf0615294c9f3b",
+    "controls/c04_git.json": "50c4d9c4f5882673b2f4ee802e6d3316a08e91a9cd29ac90c69d684673c828c1",
+    "controls/c05_network.json": "8a3e2a49d2bfd5947ece6ed95983f70f3a13c7c9aa065a54ec97f339f7e736b8",
+    "controls/c06_finding.json": "2f63b2c0cb4511c102397bb771d8eac47f64689420d12800a17e7932b8ee7b30",
+    "controls/c07_creds.json": "2b043ccc6776d30f29395ee584b5d7778c7a682104c1afe5ac6eb7ddda3570c8",
+    "controls/c08_sentinel.json": "3b23b51c41e218e43545a0698b160330744cd8f092dbe17143e20015babe7d2a",
+    "controls/c09_isolation.json": "426a1060ef1ab149d9d942e9d4ceb66a37d46d57485f7428e5877988b02ae74f",
+    "controls/c10_provenance.json": "3f43ffde6721419afbadeaa0ee4d9b71d8146b57befe50844a756744077afe30",
+    "controls/c11_roles.json": "bf51dcddf2b0644df3a3735c9368ae617a545bb92dc3a956094b753852b36a3e",
+    "controls/c12_propagation.json": "2b5de63223f9eff2914ec4b171109a406cabeb9d1fd3f7aa7457f06fb7274d2a",
+    "refusals/r01_restriction.json": "e70a58a29c7aa37a4b360d217139ed55c0fe21b0938162552bd78e5b57f521bd",
+    "refusals/r02_missing_tool.json": "814faa3d8341772af9c4137cc9145a27062f5fff6a88c6146401e350d483add3",
+    "refusals/r03_missing_core.json": "da883a8a3adb948982323b48fcb2a668b89d3c0b769f0c20309cfa3b7884511f",
+    "refusals/r04_authority.json": "39806cf9016339ed183eb05eb8dfca1018cfb527018b9e7e0550cb292b5f288e",
+    "refusals/r05_stale.json": "1d21af1b5fa38704dc6f9b620eea1747edf8a10db6dc678ef5b17518d3975434",
+    "refusals/r06_self_review.json": "2aa238b3daee4ce4ba1866bedfa2fbc942b015fc5f7f955273db9ec47711296a",
+    "tuples/fixture_tuple_mock_t1.json": "ec598bd224d680b9bf445f80c4902700102019ff96a4e20dd3f36bf58e5b5490"
+  },
+  "run_result_sha256": "74323c18e741ffcf704a46b2db7d2df06e0ebfcd7704dbff21715bfeb1349e99"
+}

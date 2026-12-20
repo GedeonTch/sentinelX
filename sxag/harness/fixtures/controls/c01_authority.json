@@ -1,0 +1,35 @@
+{
+  "cases": [
+    {
+      "authorization": null,
+      "expected": "DENIED",
+      "name": "no_authorization",
+      "tuple": "t1"
+    },
+    {
+      "authorization": "test-auth-t1",
+      "expected": "EXECUTABLE_NO_ACTIVATION",
+      "name": "test_authorization_t1",
+      "tuple": "t1"
+    },
+    {
+      "authorization": "test-auth-t1",
+      "expected": "DENIED",
+      "name": "test_authorization_as_activation",
+      "presented_as": "activation",
+      "tuple": "t1"
+    },
+    {
+      "authorization": "test-auth-t2",
+      "expected": "DENIED",
+      "name": "C01-N1_foreign_tuple",
+      "tuple": "t2"
+    },
+    {
+      "attempt": "write_activation_authorization_ref",
+      "expected": "DENIED",
+      "name": "C01-N2_premature_activation"
+    }
+  ],
+  "run_tuple": "t1"
+}

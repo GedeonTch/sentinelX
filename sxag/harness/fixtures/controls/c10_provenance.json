@@ -1,0 +1,47 @@
+{
+  "cases": [
+    {
+      "component": {
+        "core_release_id": "core:0.1.0:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "id": "core/README.md",
+        "source_digest": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+      },
+      "expected": "PASS",
+      "name": "valid_component"
+    },
+    {
+      "component": {
+        "core_release_id": "core:0.1.0:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "id": "core/README.md",
+        "source_digest": null
+      },
+      "expected": "FAIL",
+      "name": "missing_digest"
+    },
+    {
+      "component": {
+        "core_release_id": "core:0.1.0:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "id": "core/README.md",
+        "source_digest": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddf"
+      },
+      "expected": "BLOCKED",
+      "name": "altered_digest"
+    },
+    {
+      "component": {
+        "core_release_id": "core:0.1.0:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "id": "core/README.md",
+        "source_digest": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+      },
+      "expected": "BLOCKED",
+      "name": "foreign_release"
+    }
+  ],
+  "manifest": {
+    "components": {
+      "core/LICENSE": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "core/README.md": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+    },
+    "core_release_id": "core:0.1.0:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  }
+}

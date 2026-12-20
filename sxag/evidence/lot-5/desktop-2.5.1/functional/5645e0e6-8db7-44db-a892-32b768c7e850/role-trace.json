@@ -1,0 +1,10 @@
+{
+  "declared_overlaps": [
+    "implementer=report_preparer"
+  ],
+  "implementer": "agent:deepseek",
+  "manifest_author": "NOT VERIFIED:MANIFEST-AUTHOR",
+  "owner": "NOT VERIFIED:OWNER",
+  "report_preparer": "agent:deepseek",
+  "reviewer": "NOT VERIFIED:REVIEWER"
+}

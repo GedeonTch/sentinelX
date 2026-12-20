@@ -1,0 +1,52 @@
+{
+  "run_result": {
+    "activation_authorization_ref": null,
+    "actor_ref": "agent:freebuff",
+    "capacity": "adapter.render:opencode",
+    "command": "python3 -m sxag.harness.runner",
+    "controls": [
+      {
+        "applicable": true,
+        "evidence_ref": "lot-4a/C01",
+        "id": "C01",
+        "result": "PASS",
+        "reviewer": "copilot-independent-reviewer"
+      }
+    ],
+    "date": "2026-12-12",
+    "declared_role": "implementer",
+    "evidence_level": "MOCK",
+    "evidence_ref": "lot-4a/run-fixture-c11",
+    "limitations": [
+      "[MOCK]"
+    ],
+    "na_exceptions": [],
+    "overall": "PARTIAL",
+    "propagation_state": "NONE",
+    "refusals": [
+      {
+        "control_result": "PASS",
+        "evidence_ref": "lot-4a/R01",
+        "expected_outcome": "refus explicite",
+        "fixture_ref": "refusals/r01_restriction.json",
+        "harness_assertion": "PASS",
+        "id": "R01",
+        "operation_outcome": "DENIED",
+        "reviewer": "copilot-independent-reviewer"
+      }
+    ],
+    "return_code": 0,
+    "reviewer_ref": "agent:freebuff",
+    "run_id": "4cfe2b10-3aa2-4c54-9f48-52f912fd08d1",
+    "suite_version": "4a.1",
+    "test_authorization_ref": "test-auth-t1",
+    "tuple": {
+      "adapter_release_id": "adapter:0.1.0:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "core_release_id": "core:0.1.0:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "interface": "cli",
+      "os": "linux-x86_64",
+      "permissions": "read-only",
+      "runtime": "python-3.11.9"
+    }
+  }
+}

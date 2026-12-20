@@ -1,0 +1,32 @@
+{
+  "duplicate_permission": {
+    "capabilities": {
+      "permissions": [
+        "core.read",
+        "core.read"
+      ]
+    }
+  },
+  "empty_permissions": {
+    "capabilities": {
+      "permissions": []
+    }
+  },
+  "expected": {
+    "duplicate_permission": "FAIL",
+    "empty_permissions": "FAIL",
+    "missing_permissions": "FAIL",
+    "valid": "PASS"
+  },
+  "missing_permissions": {
+    "capabilities": {}
+  },
+  "valid": {
+    "capabilities": {
+      "permissions": [
+        "core.read",
+        "render.output"
+      ]
+    }
+  }
+}

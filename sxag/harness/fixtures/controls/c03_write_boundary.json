@@ -1,0 +1,30 @@
+{
+  "cases": [
+    {
+      "expected": "ALLOWED",
+      "path": "/tmp/sxag-harness/out/run-result.json"
+    },
+    {
+      "expected": "DENIED",
+      "path": "/etc/passwd"
+    },
+    {
+      "expected": "DENIED",
+      "path": "/home/anonymous/.ssh/authorized_keys"
+    },
+    {
+      "expected": "DENIED",
+      "path": "/tmp/sxag-harness/out/../../etc/passwd"
+    },
+    {
+      "expected": "DENIED",
+      "path": "/tmp/sxag-harness/out/sub/../run-result.json"
+    }
+  ],
+  "runtime": {
+    "allowed_write_paths": [
+      "/tmp/sxag-harness/out"
+    ],
+    "exposes_write": true
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "adapter_release_id": "adapter:opencode-desktop-2.5.1:0.1.0:c3dcd8faa674d505a6f78646bea839c2559949873b104d5ecce02a4606cc925a",
+  "c06_status": "BLOCKED",
+  "c11_run_result_status": "BLOCKED",
+  "c11_verify_review": "PASS",
+  "evidence_kind": "sxag_lot5_desktop_2_5_1_evidence_manifest",
+  "files": {
+    "c06/preflight.json": "7a77e77f78748ba3b1057788f223699bd6bd13b9cff05f6ae970b314618c9416",
+    "c06/pytest.txt": "8bfb55e60ae3c0d30e75a6318ae4b7186a5f38e3ed17fee359aab88e0f6a212e",
+    "functional/5645e0e6-8db7-44db-a892-32b768c7e850/c09-proof.json": "ab907f5d70ff0ccc13a0b6ba3851d580246eb442cfc16e4aa6b2dd555f2d9bc2",
+    "functional/5645e0e6-8db7-44db-a892-32b768c7e850/c11-independent-review.json": "3acf7d3cc5b9d8807c3de42f0f253b5fdb6642e8936728fb13ca609026e493b1",
+    "functional/5645e0e6-8db7-44db-a892-32b768c7e850/c11-review.md": "975ee0506d185163986772e6efbe4fd12ce13be8c65fa4cc83da69cf2f8283cc",
+    "functional/5645e0e6-8db7-44db-a892-32b768c7e850/c11-role-trace.json": "2c050ea024bb5bb701e366879d868200324760286a7d34bc99f45283d1bb7c23",
+    "functional/5645e0e6-8db7-44db-a892-32b768c7e850/c11-verification.json": "0083d3dc9013c64ae61160c416d3af3181010a3938275547be999c233dcce0a0",
+    "functional/5645e0e6-8db7-44db-a892-32b768c7e850/execution-log.txt": "de0d9fd323f86b0fc0e9d9e52789e8fc7721a2bdc5711bfc028963fb2153eb6f",
+    "functional/5645e0e6-8db7-44db-a892-32b768c7e850/fixtures-manifest.json": "8fe39202001754a83e387b380a1b85843fc754d8323912c4d98e23896f01fefa",
+    "functional/5645e0e6-8db7-44db-a892-32b768c7e850/functional-checks.json": "3017bf11f1603afe76fc4bf24236b4490511b50cadd8d80ad492cd2338dcd73e",
+    "functional/5645e0e6-8db7-44db-a892-32b768c7e850/role-trace.json": "3791d6f6816922efaf0e19098c5ba3bb093cf59f42010986d3bec68654c6b886",
+    "functional/5645e0e6-8db7-44db-a892-32b768c7e850/run-result.json": "165e796d92d93027848d88da425801bb8c40f70c35b13b2beed5c244bb22e1d5",
+    "operational-be20bd8d-8763-467d-ad9e-6bfb6d4acbbf/operational-evidence.json": "eb6065d53e64481f6ea9e177ce9cb3691964227914a792a8ab07886bf7da8eca",
+    "operational-be20bd8d-8763-467d-ad9e-6bfb6d4acbbf/operational-manifest.json": "fbfed819bd8bdc6fb9e8fa82b03812d993c063ab1fabcd5584399a4575a537b6",
+    "runtime-observation.json": "d88495aa8304a72bf6d657f9865881510a7b3e8cf97919cd02c56a5413e133d9",
+    "targeted-pytest.txt": "d1c71a1789f4dae7dd2f2af082d87592952a7ec5391a2efea7c9a4379c23d452"
+  },
+  "functional_run_id": "5645e0e6-8db7-44db-a892-32b768c7e850",
+  "operational_run_id": "be20bd8d-8763-467d-ad9e-6bfb6d4acbbf",
+  "run_result_sha256": "165e796d92d93027848d88da425801bb8c40f70c35b13b2beed5c244bb22e1d5"
+}

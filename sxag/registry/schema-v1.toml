@@ -1,0 +1,47 @@
+# sxag/registry/schema-v1.toml — Lot 3, schema statique v1.
+#
+# Proposition V2.1 §5.5. Le code applique ce schema au catalogue et aux
+# evenements. Ce fichier est declaratif : il ne cree aucune donnee de Registry.
+
+schema_version = "1"
+journal_version = "SXAG-REGISTRY-EVENT-V1"
+
+event_members = [
+  "journal_id",
+  "schema_version",
+  "seq",
+  "event_id",
+  "event_type",
+  "tx_id",
+  "occurred_at",
+  "actor_ref",
+  "declared_role",
+  "payload",
+  "prev_event_hash",
+  "event_hash",
+]
+
+event_types = ["PREPARE", "COMMIT", "RECOVERY_COMMIT", "TX_ABORT"]
+
+declared_roles = [
+  "implementer",
+  "manifest_author",
+  "report_preparer",
+  "reviewer",
+  "owner",
+  "registry_writer",
+]
+
+catalog_pointers = [
+  "journal_id",
+  "schema_version",
+  "snapshot_seq",
+  "snapshot_event_hash",
+  "state_digest",
+]
+
+entities = ["core_releases", "adapter_releases", "compatibility_records", "runs"]
+
+immutable_entities = ["core_releases", "adapter_releases", "runs"]
+
+revocable_entities = ["core_releases", "adapter_releases"]

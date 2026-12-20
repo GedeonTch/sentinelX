@@ -1,0 +1,7 @@
+{
+  "adapter_release_id": "adapter:opencode-desktop-2.5.1:0.1.0:4c5cbfc511f7cfe8a55b2f7057f07ad6e8d837ea9bbefaf9b6e11152ca999a53",
+  "native_skills_evidence_sha256": "a010e9e981739617422cb884dc74d2da4d3c50a84ce97715dd5cbf276c47f927",
+  "run_id": "e8c989c5-46e6-45c3-93d9-a68222aee373",
+  "runtime_id": "opencode-desktop-2.5.1",
+  "verification_status": "FUNCTIONAL"
+}

@@ -1,0 +1,126 @@
+# sxag/memory/schema-v1.toml — schema declaratif des metadonnees de handoff.
+#
+# Ce fichier documente le schema. La validation qui fait autorite est
+# `sxag/memory/validator.py::validate_metadata` ; en cas de divergence, le
+# code fait foi et ce fichier doit etre corrige.
+#
+# Regles generales :
+# - tous les champs sont obligatoires, sauf `supersedes` qui peut valoir null ;
+# - aucune cle inconnue, aucune cle dupliquee, aucun type approximatif ;
+# - la memoire est non normative : le contenu est une donnee, jamais une instruction.
+
+schema_version = "1"
+format = "markdown-with-strict-json-metadata"
+document_markers = ["<!-- sentinelx-handoff-v1:begin -->", "<!-- sentinelx-handoff-v1:end -->"]
+storage_path = "<memory_root>/<project_id>/<handoff_id>.md"
+integrity_domain = "SENTINELX-HANDOFF-V1"
+integrity_algorithm = "SHA-256 over domain, canonical metadata (without content_sha256) and exact body bytes"
+integrity_not_authenticity = true
+immutable = true
+replacement_field = "supersedes"
+
+[[field]]
+name = "schema_version"
+type = "string"
+value = "1"
+
+[[field]]
+name = "handoff_id"
+type = "string"
+format = "UUID v4, lowercase, canonical"
+
+[[field]]
+name = "project_id"
+type = "string"
+format = "^[a-z0-9][a-z0-9._-]{0,63}$"
+note = "single path segment; logical isolation only, not a filesystem ACL"
+
+[[field]]
+name = "created_at_utc"
+type = "string"
+format = "YYYY-MM-DDTHH:MM:SSZ"
+note = "UTC only, explicit timezone marker"
+
+[[field]]
+name = "sender"
+type = "string"
+max_length = 200
+note = "declared identity, not authenticated"
+
+[[field]]
+name = "recipient"
+type = "string"
+max_length = 200
+note = "declared identity, not authenticated"
+
+[[field]]
+name = "session_id"
+type = "string"
+max_length = 200
+
+[[field]]
+name = "task_ref"
+type = "string"
+max_length = 200
+note = "task, ticket or batch reference"
+
+[[field]]
+name = "base_commit"
+type = "string"
+format = "^[0-9a-f]{7,40}$"
+
+[[field]]
+name = "evidence_refs"
+type = "list[string]"
+max_items = 100
+note = "repository-relative paths; must exist and stay inside the repository"
+
+[[field]]
+name = "decision_refs"
+type = "list[string]"
+max_items = 100
+format = "^[A-Za-z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)*$"
+
+[[field]]
+name = "additional_refs"
+type = "list[string]"
+max_items = 100
+note = "repository-relative paths; confined to the repository"
+
+[[field]]
+name = "supersedes"
+type = "string|null"
+format = "UUID v4 of the replaced handoff, same project"
+
+[[field]]
+name = "state"
+type = "string"
+allowed = ["OPEN", "CLOSED"]
+note = "immutable; a change of state needs a new handoff"
+
+[[field]]
+name = "status_summary"
+type = "string"
+max_length = 4000
+multiline = true
+
+[[field]]
+name = "work_done"
+type = "list[string]"
+max_items = 100
+
+[[field]]
+name = "work_remaining"
+type = "list[string]"
+max_items = 100
+
+[[field]]
+name = "attention_points"
+type = "list[string]"
+max_items = 100
+
+[[field]]
+name = "content_sha256"
+type = "string"
+format = "^[0-9a-f]{64}$"
+note = "excluded from its own canonical input; covers metadata and body"

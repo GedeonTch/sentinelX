@@ -1,0 +1,6 @@
+{
+  "authorization_ref": "test-auth-t1",
+  "kind": "test",
+  "scope": "non-activating",
+  "tuple_ref": "tuple:b6396f409e9b736cdb6a19f877696b6ca53da0b1c708075578476a8277c2fd95"
+}

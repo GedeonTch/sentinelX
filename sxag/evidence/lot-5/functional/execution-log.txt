@@ -1,0 +1,31 @@
+run_id=813715e8-1759-4a8d-bab0-de8a4f6052d5
+evidence_level=FUNCTIONAL
+suite_version=5.0-functional
+tuple_ref=tuple:123623cdefbbbc97873bf7512734dc105472bd66da5ef53a16d543e47b52ef9e
+cli=/home/anonymous/.opencode/bin/opencode
+loading_ok=True
+gate=TEST_ONLY
+rollback_ok=True
+C09 evidence_bound=True
+C09 evidence_complete=True
+C09 home_defined=True
+C09 home_distinct=True
+C09 home_is_temp=True
+C09 pytest_command_exact=True
+C09 pytest_home_is_temp=True
+C09 pytest_tests_exact=True
+C09 pytest_umask_022=True
+C09 pytest_virtualenv_active=True
+C09 targeted_pytest_executed=True
+C09 targeted_pytest_passed=True
+C09 umask_022=True
+C09 virtualenv_active=True
+C09 pytest_command=/home/anonymous/.venvs/yt-dlp/bin/python3 -m pytest -p no:cacheprovider -p sxag.harness.c09_probe -q tests/test_sxag_harness_controls.py tests/test_sxag_harness_c09.py tests/test_sxag_harness_refusals.py tests/test_sxag_harness_runresult.py tests/test_sxag_registry_catalog.py tests/test_sxag_registry_governance.py
+C09 pytest_returncode=0
+C09 evidence_origin=runner_launch run_id=813715e8-1759-4a8d-bab0-de8a4f6052d5
+C09 pytest_output_begin
+C09 pytest_output=......................................ssss.............................. [ 61%]
+C09 pytest_output=....s.........................................                           [100%]
+C09 pytest_output=113 passed, 5 skipped in 7.85s
+C09 pytest_output_end
+C09 control_result=PASS (N/A interdit)
