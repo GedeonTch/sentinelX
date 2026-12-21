@@ -582,6 +582,57 @@ Aucune tâche en cours. La dernière tâche clôturée est `T20` (voir ci-dessou
 
 ---
 
+### SENTINEL-NETID-01 — Stabiliser l'identité réseau Sentinel Monitor
+
+**Objectif :** Résoudre l'identité réseau avant toute création persistante quand la MAC de la passerelle est temporairement indisponible.
+**Branche source :** `sentinel-netid-01/impl`
+**Branche intégration :** `a4-arena`
+**Commit de merge :** `c2f6f4b`
+**Statut :** `[x]` Terminé — INTEGRATED WITH OWNER-ACCEPTED RESERVATIONS
+
+- [x] Merge `sentinel-netid-01/impl` (`301c134e6868ea2a0e7ebdf53189ea7aef1c3511`) dans `a4-arena`
+  - Proof: ✓ commit `c2f6f4b`, présent dans `origin/a4-arena` (`git merge-base --is-ancestor c2f6f4b origin/a4-arena`)
+- [x] 23 tests `tests/test_sentinel_netid.py` passés
+  - Proof: ✓ 23 passed dans le rapport d'intégration
+- [x] Tests de compatibilité ciblés (baseline, notifications, persistence-fix, database_paths, storage_paths, persistence, présentation ciblés, lifecycle ciblés)
+  - Proof: ✓ tous passés (23 + 38 + 77 + 16 + 72 + 11 + 4 + 19 = 260 tests)
+- [x] Trois réserves acceptées et conservées, non requalifiées en PASS
+  - Proof: ✓ documentées dans `agent-exchange/integration/A4-ARENA-NETID-CLIUX-INTEGRATION-REPORT.md` et `agent-exchange/sentinel-netid-01/SENTINEL-NETID-01-IMPLEMENTATION-REPORT.md`
+
+**Réserves acceptées (ne bloquent pas la clôture) :**
+- R1 : l'observation sans MAC suffisamment fiable reste UNKNOWN ; pas de réutilisation conjecturale sur CIDR+IP uniquement
+- R2 : le résolveur n'émet pas CHANGED automatiquement ; une MAC différente sur une seule observation ARP reste UNKNOWN
+- R3 : les bases SQLite parasites ou incohérentes ne sont pas supprimées automatiquement ; peuvent bloquer la résolution
+
+---
+
+### CLI-UX-01-B — Localisation du refus de découverte et alignement des tests CLI
+
+**Objectif :** Remplacer le message d'annulation anglais par le message opérationnel français dans `cli.py` et aligner les assertions de prompt dans `tests/test_cli.py`.
+**Branche source :** `cli-ux-01/closure-fix`
+**Branche intégration :** `a4-arena`
+**Commit de merge :** `6d051a4`
+**Commit de correctif post-merge :** `87f42bc` (import `typer` + mocking `tests/test_smb_enum.py`)
+**Statut :** `[x]` Terminé — CLOSED
+
+- [x] Merge `cli-ux-01/closure-fix` (`241a5e519563befbefa65ceead7a9aeca86c8d55`) dans `a4-arena`
+  - Proof: ✓ commit `6d051a4`, présent dans `origin/a4-arena` (`git merge-base --is-ancestor 6d051a4 origin/a4-arena`)
+- [x] Correction A : message d'annulation français dans `cli.py` (`"Découverte des hôtes annulée."`)
+  - Proof: ✓ `cli.py:965`, remplace `"Host discovery cancelled."`
+- [x] Correction B : assertion de prompt français dans `tests/test_cli.py`
+  - Proof: ✓ `tests/test_cli.py:774-776`, prompt `"[device_fingerprint] Démarrer la découverte d'hôtes sur 192.168.1.1? [y/N]"`
+- [x] Alignement `tests/test_scan_confirmations.py` sur le nouveau message français
+  - Proof: ✓ `"Découverte des hôtes annulée."` au lieu de `"Host discovery cancelled."`
+- [x] Tests ciblés : 777 suites métier + 9 tests CLI filtrés + 203 tests smb_enum
+  - Proof: ✓ tous passés, documentés dans le rapport d'intégration
+- [x] Conflits de merge résolus dans `detect/smb_enum.py`, `detect/udp_scan.py`, `recon/device_fingerprint.py` sans suppression de fonctionnalité
+  - Proof: ✓ messages français de closure-fix conservés + comportement a4-arena préservé
+
+**Réserves restantes (préexistantes, non liées aux corrections) :**
+- 2 tests de progression (`test_pass_one_progress_label_is_operational`, `test_pass_two_progress_label_is_operational`) échouent sous Rich 15.0.0, prouvé sur baseline `7525cdf`, indépendamment des corrections CLI-UX-01-B
+
+---
+
 ## Tâches non commencées
 
 ---

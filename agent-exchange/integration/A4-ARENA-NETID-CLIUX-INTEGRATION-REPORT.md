@@ -2,10 +2,12 @@
 
 **Branche cible :** `a4-arena`  
 **SHA cible (avant intégration) :** `961bcbf91f160e75552270a3aece9829525640c3`  
-**SHA finale (après intégration, push confirmé) :** `87f42bcb53ada0e341ce1cb42df59e5362b58606`  
+**SHA du code après intégration :** `87f42bcb53ada0e341ce1cb42df59e5362b58606`  
+**SHA final publié de a4-arena (après ajout du rapport) :** `1ea72af986cdbcbf734b0ebe621d811d39206ffc`  
 **Merge commits :** `c2f6f4b` (NETID), `6d051a4` (CLI-UX-01-B)  
 **Commit de correctif post-merge :** `87f42bc` (import typer + mocking tests smb_enum)  
-**Push distant :** fast-forward confirmé, `origin/a4-arena` = `87f42bc`  
+**Commit documentaire (rapport) :** `1ea72af`  
+**Push distant :** fast-forward confirmé, `origin/a4-arena` = `1ea72af`  
 **main :** inchangée (`8366722f742fcab0c76881b3b74629025b84eb44`, local = distant)  
 **Branches sources :** conservées (`sentinel-netid-01/impl` = `301c134`, `cli-ux-01/closure-fix` = `241a5e5`)
 
@@ -134,7 +136,7 @@ Ces échecs ne relèvent pas des deux corrections autorisées et sont documenté
 | Deux corrections présentes (cli.py + tests/test_cli.py) | ✅ |
 | Tests ciblés passent | ✅ (777 + 9 + 203 passed) |
 | Intégration sur `a4-arena` vérifiée | ✅ (merge `6d051a4` + fix `87f42bc`) |
-| Push distant confirmé | ✅ (`origin/a4-arena` = `87f42bc`) |
+| Push distant confirmé | ✅ (`origin/a4-arena` = `1ea72af`, code `87f42bc` + rapport `1ea72af`) |
 | Aucune régression connue du périmètre ouverte | ✅ (2 échecs préexistants non liés, documentés) |
 
 ### Verdict : CLOSED
@@ -145,8 +147,8 @@ Tous les critères de clôture sont remplis. Le ticket CLI-UX-01-B est clôturé
 
 ## Push et vérification finale
 
-- Push `a4-arena` en fast-forward uniquement : `961bcbf` → `87f42bc` (confirmé)
-- Égalité des HEAD local et distant : `87f42bc` = `87f42bc` (confirmé)
+- Push `a4-arena` en fast-forward uniquement : `961bcbf` → `87f42bc` (code intégré), puis `87f42bc` → `1ea72af` (rapport documentaire ajouté) (confirmé)
+- Égalité des HEAD local et distant : `1ea72af` = `1ea72af` (confirmé)
 - `main` inchangée : `8366722` (local = distant, non modifiée)
 - Branches sources conservées : `sentinel-netid-01/impl` et `cli-ux-01/closure-fix` intactes sur `origin`
 
