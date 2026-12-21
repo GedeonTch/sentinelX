@@ -89,8 +89,11 @@ Nettoyage : .vscode/settings.json supprimé dans 6af1f72 (poussé)
 
 ```
 Ticket        : TOOL-01 — L3 lots 4-5, L4-L7
-Branche       : a4-arena (HEAD distant vérifié 2026-12-21 : 5808740) +
-                tool-01/completion (base 8d08f58, HEAD poussé ee59325, PR #6, non fusionnée)
+Branche       : a4-arena (HEAD distant vérifié 2026-12-21 : 961bcbf) +
+                tool-01/completion (base 8d08f58, HEAD poussé 8bd1064 + suivi docs, PR #6, non fusionnée ;
+                conflits documentés avec a4-arena sur cli.py, detect/udp_scan.py,
+                reports/generator.py, tests/test_cli.py, tests/test_smb_enum.py —
+                résolution réservée au propriétaire)
 Lots          : L0 43fea29 · L1 095f023 · L2 f0baff3 · L3 lot 1 db3c25a (accepté individuellement,
                 ratifié le 2026-12-04) · L3 lot 2 98f6992 (accepté individuellement le 2026-12-05,
                 verdict Antigravity : PASS) · L3 lot 3 22f6b7a (accepté individuellement le 2026-12-06,
@@ -102,7 +105,7 @@ En cours      : revue de la PR #6 (Copilot code review non activable via l'API :
                 (écarts listés dans agent-exchange/tool-01/TOOL-01-COMPLETION-REPORT.md et fusion)
 Acceptation   : TOOL-01 global non accepté ; acceptations des lots 1, 2 et 3 limitées à leurs périmètres
 Tests généraux: exécutés sur la branche (voir bloc « TOOL-01 — L3 lots 4–5… » ci-dessous)
-Dernière vérification : 2026-12-21 — origin/tool-01/completion = ee59325 (git ls-remote),
+Dernière vérification : 2026-12-21 — origin/tool-01/completion = 8bd1064 (git ls-remote, plus le commit de suivi),
                 PR https://github.com/GedeonTch/sentinelX/pull/6 ouverte vers a4-arena
 ```
 
@@ -177,7 +180,7 @@ note        : tests généraux de TOOL-01 différés à l'achèvement de tous le
 
 **TOOL-01 — L3 lots 4–5, L4, L5, L6, L7 (branche `tool-01/completion`)**
 ```
-branche     : tool-01/completion — base origin/a4-arena 8d08f58 ; HEAD poussé ee59325
+branche     : tool-01/completion — base origin/a4-arena 8d08f58 ; HEAD poussé 8bd1064 + suivi docs
 commits     : 79ef193 portabilité enum4linux-ng
               528c95f L3 lots 4-5 (adaptateurs + coordinateur + garde D-07 additive)
               449a635 L4 (persistance append-only)

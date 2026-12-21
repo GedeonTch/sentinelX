@@ -3,9 +3,9 @@
 **Date :** 2026-12-21
 **Branche de travail :** `tool-01/completion`
 **Base :** `origin/a4-arena` = `8d08f58` (au moment de la création de la branche)
-**Commits de la branche :** `79ef193` → `9670041` (7 commits, voir §2), plus
-`ee59325` (documentation de complétion)
-**Publication :** `origin/tool-01/completion` = `ee59325` ; PR
+**Commits de la branche :** `79ef193` → `9670041` (7 commits, voir §2), puis
+les commits de documentation et de suivi (`ee59325`, `8bd1064`, suivants)
+**Publication :** `origin/tool-01/completion` (poussée, `8bd1064` + suivi) ; PR
 https://github.com/GedeonTch/sentinelX/pull/6 (vers `a4-arena`, non fusionnée)
 **Statut :** `IMPLEMENTATION COMPLETE — REVIEW REQUIRED`
 **Fusion vers `a4-arena` / `main` :** non effectuée ; décision réservée au propriétaire.
@@ -256,11 +256,15 @@ fixtures XML et mocks uniquement.
 
 - Branche `tool-01/completion` poussée sur `origin` (`git ls-remote` vérifié).
   Elle contient les 7 commits d'implémentation, le commit de documentation
-  `ee59325` et le commit de suivi consignant les identifiants de checkpoints et
-  la PR (ce document).
+  `ee59325`, le commit de suivi `8bd1064` consignant les identifiants de
+  checkpoints et la PR, et ce complément de suivi (conflits avec `a4-arena`).
 - `origin/a4-arena` a avancé au-delà de la base `8d08f58` (dernier HEAD distant
-  observé : `5808740`). Aucun merge ni rebase n'a été effectué : la décision et
-  l'éventuelle résolution de conflits appartiennent au propriétaire.
+  observé le 2026-12-21 : `961bcbf`, après intégration de SXAG, REP-01,
+  FINDINGS-LIST-ENRICHMENT-01, CLI-01, SCAN-SUDO-01, SCAN-01 et SXAG lot 6).
+  La PR #6 est donc en état `CONFLICTING` sur `cli.py`, `detect/udp_scan.py`,
+  `reports/generator.py`, `tests/test_cli.py` et `tests/test_smb_enum.py`
+  (vérifié par `git merge-tree`). Aucun merge ni rebase n'a été effectué : la
+  décision et l'éventuelle résolution de conflits appartiennent au propriétaire.
 - Aucun push vers `main`, aucun merge vers `a4-arena`.
 - Pull request ouverte vers `a4-arena` (revue requise, merge interdit) :
   https://github.com/GedeonTch/sentinelX/pull/6
