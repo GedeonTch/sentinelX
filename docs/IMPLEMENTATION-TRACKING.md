@@ -74,8 +74,9 @@ TOOL-01   : L0 43fea29 · L1 095f023 · L2 f0baff3 · L3 lot 1 db3c25a · L3 lot
             Lots L3 1, 2 et 3 acceptés individuellement par le propriétaire ; lot 1 ratifié le 2026-12-04,
             lot 2 accepté le 2026-12-05 (contre-revue Antigravity : PASS), lot 3 accepté le 2026-12-06
             (contre-revue Copilot : PASS_WITH_RESERVATIONS).
-            TOOL-01 global reste non accepté. Restent : L3 lots 4+ (adaptateurs, branchement VERIFY
-            de production), L4-L7 ; mandat L3 et décisions R2.2/C26-C28 à valider.
+            TOOL-01 global reste non accepté. L3 lots 4-5, L4, L5, L6 et L7 sont livrés sur la branche
+            tool-01/completion (79ef193..9670041, non poussée) et attendent la revue Copilot puis la
+            décision propriétaire ; C26/C28 restent OWNER_DECISION_REQUIRED.
             Réserve DTD du lot 2 : NON PROUVÉ, acceptée et maintenue.
 D1        : accepté par le propriétaire le 2026-11-26 (audit Arena 5 : PASS) ; commit 163a73c
 SENTINEL-WL-CLI : accepté avec réserves (Arena 5 : PASS WITH RESERVATIONS)
@@ -87,16 +88,20 @@ Nettoyage : .vscode/settings.json supprimé dans 6af1f72 (poussé)
 ## Ticket actif
 
 ```
-Ticket        : TOOL-01 — L3
-Branche       : a4-arena — dernier commit code LOT 3 : 22f6b7a (vérifié 2026-12-06)
+Ticket        : TOOL-01 — L3 lots 4-5, L4-L7
+Branche       : a4-arena (HEAD distant vérifié 2026-12-21 : 5808740) +
+                tool-01/completion (base 8d08f58, HEAD 9670041, non fusionnée)
 Lots          : L0 43fea29 · L1 095f023 · L2 f0baff3 · L3 lot 1 db3c25a (accepté individuellement,
                 ratifié le 2026-12-04) · L3 lot 2 98f6992 (accepté individuellement le 2026-12-05,
                 verdict Antigravity : PASS) · L3 lot 3 22f6b7a (accepté individuellement le 2026-12-06,
                 verdict Copilot : PASS_WITH_RESERVATIONS)
-En cours      : aucun lot actif autorisé
+Livré branche : L3 lots 4-5 528c95f · L4 449a635 · L5 a3bf636 + 162173c · L6 23a772f · L7 9670041
+                (+ portabilité enum4linux-ng 79ef193)
+En cours      : revue Copilot de tool-01/completion, puis décision propriétaire
+                (écarts listés dans agent-exchange/tool-01/TOOL-01-COMPLETION-REPORT.md et fusion)
 Acceptation   : TOOL-01 global non accepté ; acceptations des lots 1, 2 et 3 limitées à leurs périmètres
-Tests généraux: différés — exécution unique après achèvement de tous les lots
-Dernière vérification : 2026-12-06 — Copilot — contre-revue LOT 3 (PASS_WITH_RESERVATIONS)
+Tests généraux: exécutés sur la branche (voir bloc « TOOL-01 — L3 lots 4–5… » ci-dessous)
+Dernière vérification : 2026-12-21 — état Git local de tool-01/completion
 ```
 
 **TOOL-01 — L3 lot 1**
@@ -168,7 +173,45 @@ SHA-256     : core/scan_comparability.py      b177256c8ff7e4ff5a0235c4e9dd8d8aec
 note        : tests généraux de TOOL-01 différés à l'achèvement de tous les lots
 ```
 
-Prochain arrêt : décision propriétaire explicite sur le mandat L3 (R2.2 et six précisions de `TOOL-01-L3-IMPLEMENTATION-DECISIONS.md`, C26-C28, portée VERIFY et conditions de preuve DTD). Le NON PROUVÉ DTD accepté pour le lot 2 ne décide pas de l'exigence de preuve pour les lots suivants ; préciser si une preuve DTD ou une dérogation explicite est exigée avant leur autorisation.
+**TOOL-01 — L3 lots 4–5, L4, L5, L6, L7 (branche `tool-01/completion`)**
+```
+branche     : tool-01/completion — base origin/a4-arena 8d08f58 ; HEAD 9670041
+commits     : 79ef193 portabilité enum4linux-ng
+              528c95f L3 lots 4-5 (adaptateurs + coordinateur + garde D-07 additive)
+              449a635 L4 (persistance append-only)
+              a3bf636 L5 (évidence des chemins baseline)
+              162173c L5 (fusion --relearn D-11/T16)
+              23a772f L6 (projection technique HTML)
+              9670041 L7 (documentation capacités Nmap / D1)
+périmètre   : core/scan_adapters.py, core/scan_coordinator.py (nouveaux),
+              detect/tcp_scan.py, detect/udp_scan.py, recon/device_fingerprint.py,
+              cli.py (garde D-07 additive), core/database.py,
+              sentinel/baseline.py, sentinel/baseline_evidence.py (nouveau),
+              reports/generator.py, reports/templates/report.html,
+              reports/technique_projection.py (nouveau), docs/NMAP-CAPABILITIES.md
+implémenté  : oui — lots livrés sur la branche, non fusionnés dans a4-arena
+tests       : L5 baseline evidence 19 passed ; reliability 77 passed ;
+              baseline+manager+context store 134 passed ;
+              groupe Sentinel (baseline/reliability/manager/persistence/monitor) 270 passed ;
+              scan context/comparabilité/adaptateurs/coordinateur/verify/outcomes 522 passed ;
+              rapports 113 passed ; projection technique 11 passed ;
+              dépendances/plateforme/doctor 77 passed ;
+              SMB/CLI/doctor 284 passed + 10 passed (98 deselected)
+              (détail et réserves : agent-exchange/tool-01/TOOL-01-COMPLETION-REPORT.md)
+écarts      : (1) fichiers des lots 4-5 hors whitelist §6.6 du plan L3
+              (core/scan_adapters.py, core/scan_coordinator.py et leurs tests) —
+              décision propriétaire requise ;
+              (2) colonne additive observation_json dans sentinel_observations —
+              à ratifier ;
+              (3) deux tests legacy de purge/retrait L5 réécrits selon D-11/T16.
+réserve     : D1 et Windows non validés en laboratoire ([LAB]/[DEFERRED]) ;
+              C26/C28 OWNER_DECISION_REQUIRED ; réserve DTD lot 2 maintenue.
+revue       : Copilot demandée après push ; aucune fusion vers a4-arena ou main.
+```
+
+Prochain arrêt : revue Copilot de la branche `tool-01/completion`, puis décision du propriétaire sur les écarts ci-dessus (whitelist L3 lots 4-5, colonne additive `observation_json`, sémantique D-11/T16 des tests legacy) et sur la fusion éventuelle. C26/C28 et le mandat L3 restent hors de cette branche.
+
+Prochain arrêt (historique L3) : décision propriétaire explicite sur le mandat L3 (R2.2 et six précisions de `TOOL-01-L3-IMPLEMENTATION-DECISIONS.md`, C26-C28, portée VERIFY et conditions de preuve DTD). Le NON PROUVÉ DTD accepté pour le lot 2 ne décide pas de l'exigence de preuve pour les lots suivants ; préciser si une preuve DTD ou une dérogation explicite est exigée avant leur autorisation.
 
 ---
 
@@ -582,7 +625,7 @@ Aucune tâche non commencée dans ce périmètre.
 | D5 | Preuve de fermeture dans `events.details` (D5-B) | P3 | **Implémenté, accepté avec réserves explicites (Arena : PASS WITH RESERVATIONS) ; commit `3d17dd7` (non poussé)** ; preuve `{observed, consecutive, scan, run}` sur fermeture `CLOSED` explicite uniquement, legacy et autres types sans preuve ; aucun schéma, aucune réécriture ; tests ciblés 150 passed + 47 présentation ; **réserves** : test whitelist non représentatif de la production, couverture partielle des lecteurs de `proof`, `consecutive: 2` codé en dur, sémantique `CLOSED` explicite à entériner ; lifecycle non imputable (flaky reproduit au HEAD de référence) | A1 |
 | D1 | Présentation : distinction preuve / historique | P2 | **Accepté par le propriétaire le 2026-11-26 (audit Arena 5 : PASS) ; commit `163a73c` (`feat(sentinel): add D1 proof-aware port labels`, non poussé) ; DEC-03 Option A ; tests ciblés 145 passed, suite complète 2462 passed ; dépendances D5 + DEC-03 résolues ; TCP-05 historique absorbé par D5** | D5, DEC-03 |
 | D6 | Politique des ports filtrés à l'apprentissage baseline (hors A1, indépendant) | P2 | Proposition ; DEC-04 examinée au moment du ticket | DEC-04 |
-| TOOL-01 | `netlab doctor` ne vérifie que `--help` | P2 | **En cours — L0/L1/L2 commités, L3 lots 1 et 2 acceptés individuellement, TOOL-01 global non accepté** : L0 `43fea29`, L1 `095f023`, L2 `f0baff3`, L3 lot 1 `db3c25a` (125 tests ciblés, accepté individuellement après ratification propriétaire du 2026-12-04), L3 lot 2 `98f6992` (257 tests ciblés normal + 257 `PYTHONINTMAXSTRDIGITS=0`, contre-revue Antigravity PASS, accepté individuellement par le propriétaire le 2026-12-05). Périmètre lot 2 : `InvocationEvidence`, `RunCertificate`, `certify_tcp_run()`. Réserve DTD du lot 2 : NON PROUVÉ, acceptée et maintenue ; ne préjuge pas de l’exigence DTD de la réception L3 globale. Restent : décision propriétaire sur mandat R2.2 et six précisions, statut de C26-C28, portée VERIFY et exigence DTD/dérogation pour lots suivants ; puis L3 lots 3+ (comparabilité, adaptateurs, VERIFY), L4-L7. | SMB-02 |
+| TOOL-01 | `netlab doctor` ne vérifie que `--help` | P2 | **Livré sur branche — revue requise, TOOL-01 global non accepté** : L0 `43fea29`, L1 `095f023`, L2 `f0baff3`, L3 lots 1 `db3c25a`, 2 `98f6992`, 3 `22f6b7a` acceptés individuellement (2026-12-04/05/06). Branche `tool-01/completion` : `79ef193` portabilité enum4linux-ng, `528c95f` L3 lots 4-5 (adaptateurs, coordinateur, garde D-07 additive), `449a635` L4 persistance append-only, `a3bf636` + `162173c` L5 (évidence baseline, fusion `--relearn` D-11/T16), `23a772f` L6 projection technique HTML, `9670041` L7 documentation D1. Tests : 522 scan/contexte/verify, 134 baseline/manager/store, 77 reliability, 19 baseline evidence, 113 rapports, 11 projection, 77 doctor/dépendances, 284+10 SMB/CLI. Écarts à ratifier : fichiers lots 4-5 hors whitelist L3 §6.6, colonne additive `observation_json`, deux tests legacy L5 réécrits selon D-11/T16. Réserve DTD lot 2 maintenue ; D1/Windows `[LAB]`/`[DEFERRED]` ; C26/C28 `OWNER_DECISION_REQUIRED`. Aucune fusion vers `a4-arena`/`main`. | SMB-02 |
 | REP-01 | « 0 » du rapport = quota de notification 60 min | P2 | Proposition | DEC-16 |
 | OS-01 | Timeouts OS Nmap et messages (causes non mesurées) | P2 | Hypothèse ; mesure requise | DEC-12 |
 | SCO-01 | Libellé « CVSS » | P2 | Partiel ; à confirmer | DEC-09 |
