@@ -94,6 +94,143 @@ def _validate_commit_payload(payload: object, recovery: bool) -> dict:
     return payload
 
 
+# --------------------------------------------------------- cloture gouvernance
+# Les evenements de gouvernance cloturent une transaction PREPARE a la place
+# de COMMIT. Leur charge utile reprend les pointeurs de transaction et scelle
+# l'operation de transition exacte appliquee au catalogue.
+
+GOVERNANCE_EXTRA_FIELDS = {
+    "activation_authorized": ("activation",),
+    "activation_revoked": ("id", "authorization_ref", "reason", "recorded_at"),
+    "runtime_failure_recorded": (
+        "id", "authorization_ref", "failure_ref", "reason", "recorded_at"
+    ),
+    "rollback_partial": (
+        "id", "reason", "inventory_before_sha256", "inventory_after_sha256",
+        "recovery_ref", "recorded_at",
+    ),
+    "registry_revoked": ("id", "authorization_ref", "reason"),
+    "activation_stale_recorded": ("id", "reason", "observed_context", "recorded_at"),
+}
+_GOVERNANCE_REQUIRED_TEXT = {
+    "activation_revoked": ("id", "authorization_ref", "reason", "recorded_at"),
+    "runtime_failure_recorded": (
+        "id", "authorization_ref", "failure_ref", "reason", "recorded_at"
+    ),
+    "rollback_partial": ("id", "reason", "recovery_ref", "recorded_at"),
+    "registry_revoked": ("id", "authorization_ref", "reason"),
+    "activation_stale_recorded": ("id", "reason", "recorded_at"),
+}
+GOVERNANCE_CLOSING_OP = {
+    "activation_authorized": "activate",
+    "activation_revoked": "revoke_activation",
+    "runtime_failure_recorded": "record_failure",
+    "rollback_partial": "record_rollback_partial",
+    "registry_revoked": "revoke",
+    "activation_stale_recorded": "mark_stale",
+}
+_BASE_TRANSACTION_FIELDS = ("prepare_seq", "prepare_event_hash", "target_state_digest")
+
+
+def _is_governance_operation(operation: object) -> bool:
+    if not isinstance(operation, dict):
+        return False
+    kind = operation.get("op")
+    return kind in catalog_mod.ACTIVATION_TRANSITION_OPS or kind == "revoke"
+
+
+def _validate_governance_payload(event_type: str, payload: object) -> dict:
+    if event_type not in events_mod.GOVERNANCE_EVENT_TYPES:
+        raise BlockedError("type d'evenement de gouvernance inconnu: %r" % event_type)
+    if not isinstance(payload, dict):
+        raise BlockedError("payload de gouvernance non objet")
+    expected = set(_BASE_TRANSACTION_FIELDS) | set(GOVERNANCE_EXTRA_FIELDS[event_type])
+    if set(payload) != expected:
+        raise BlockedError(
+            "membres du payload %s non conformes (manquants %s, en trop %s)"
+            % (
+                event_type,
+                sorted(expected - set(payload)),
+                sorted(set(payload) - expected),
+            )
+        )
+    if not isinstance(payload["prepare_seq"], int) or isinstance(payload["prepare_seq"], bool):
+        raise BlockedError("prepare_seq invalide")
+    _require_digest(payload["prepare_event_hash"], "prepare_event_hash")
+    _require_digest(payload["target_state_digest"], "target_state_digest")
+    for name in _GOVERNANCE_REQUIRED_TEXT.get(event_type, ()):
+        value = payload[name]
+        if not isinstance(value, str) or not value.strip():
+            raise BlockedError("%s.%s absent ou vide" % (event_type, name))
+    if event_type == "activation_authorized":
+        catalog_mod.validate_activation(payload["activation"])
+    if event_type == "rollback_partial":
+        _require_digest(payload["inventory_before_sha256"], "inventory_before_sha256")
+        _require_digest(payload["inventory_after_sha256"], "inventory_after_sha256")
+    if event_type == "activation_stale_recorded":
+        if not isinstance(payload["observed_context"], dict):
+            raise BlockedError("activation_stale_recorded.observed_context non objet")
+    return payload
+
+
+def _validate_governance_operation(
+    event_type: str,
+    payload: dict,
+    operations: object,
+    actor_ref: str,
+    occurred_at: str,
+) -> None:
+    if not isinstance(operations, list) or len(operations) != 1:
+        raise BlockedError(
+            "une cloture de gouvernance exige exactement une operation (recu %r)"
+            % (len(operations) if isinstance(operations, list) else operations,)
+        )
+    operation = operations[0]
+    if not isinstance(operation, dict):
+        raise BlockedError("operation de gouvernance non objet")
+    expected_op = GOVERNANCE_CLOSING_OP[event_type]
+    if operation.get("op") != expected_op:
+        raise BlockedError(
+            "%s : operation %r incompatible (attendu %r)"
+            % (event_type, operation.get("op"), expected_op)
+        )
+    if operation.get("entity") not in ("adapter_releases", "core_releases"):
+        raise BlockedError("%s : entite de transition invalide" % event_type)
+    if event_type == "activation_authorized":
+        activation = catalog_mod.validate_activation(payload["activation"])
+        if operation.get("id") != activation["tuple"]["adapter_release_id"]:
+            raise BlockedError(
+                "activation_authorized : identifiant d'operation different du tuple"
+            )
+        if operation.get("activation") != activation:
+            raise BlockedError(
+                "activation_authorized : autorisation de l'operation divergente de l'evenement"
+            )
+        roles_mod.require_independent_reviewer(actor_ref, activation["reviewer_ref"])
+        if activation["activated_at"] != occurred_at:
+            raise BlockedError(
+                "activation_authorized : activated_at different de occurred_at"
+            )
+        return
+    compared = {
+        "activation_revoked": ("id", "authorization_ref", "reason", "recorded_at"),
+        "runtime_failure_recorded": (
+            "id", "authorization_ref", "failure_ref", "reason", "recorded_at"
+        ),
+        "rollback_partial": (
+            "id", "reason", "inventory_before_sha256", "inventory_after_sha256",
+            "recovery_ref", "recorded_at",
+        ),
+        "registry_revoked": ("id", "authorization_ref", "reason"),
+        "activation_stale_recorded": ("id", "reason", "observed_context", "recorded_at"),
+    }[event_type]
+    for name in compared:
+        if operation.get(name) != payload[name]:
+            raise BlockedError(
+                "%s : champ %s de l'operation divergent de l'evenement" % (event_type, name)
+            )
+
+
 class Registry:
     """Acces au Registry d'un repertoire donne."""
 
@@ -193,28 +330,53 @@ class Registry:
                     raise BlockedError("PREPARE multiple avant cloture de transaction")
                 _validate_prepare_payload(event["payload"])
                 pending = event
-            elif event_type in ("COMMIT", "RECOVERY_COMMIT"):
+            elif (
+                event_type in ("COMMIT", "RECOVERY_COMMIT")
+                or event_type in events_mod.GOVERNANCE_EVENT_TYPES
+            ):
                 if pending is None:
                     raise BlockedError("%s sans PREPARE precede" % event_type)
                 if event["tx_id"] != pending["tx_id"]:
                     raise BlockedError("%s ne reference pas le PREPARE courant" % event_type)
-                payload = _validate_commit_payload(
-                    event["payload"], recovery=(event_type == "RECOVERY_COMMIT")
-                )
+                governance = event_type in events_mod.GOVERNANCE_EVENT_TYPES
+                if governance:
+                    payload = _validate_governance_payload(event_type, event["payload"])
+                    base_seq, base_digest, target_digest, operations = _validate_prepare_payload(
+                        pending["payload"]
+                    )
+                    _validate_governance_operation(
+                        event_type,
+                        payload,
+                        operations,
+                        event["actor_ref"],
+                        event["occurred_at"],
+                    )
+                else:
+                    payload = _validate_commit_payload(
+                        event["payload"], recovery=(event_type == "RECOVERY_COMMIT")
+                    )
+                    base_seq, base_digest, target_digest, operations = _validate_prepare_payload(
+                        pending["payload"]
+                    )
+                    if any(
+                        _is_governance_operation(operation) for operation in operations
+                    ):
+                        raise BlockedError(
+                            "%s interdit pour une transaction de gouvernance" % event_type
+                        )
                 if payload["prepare_seq"] != pending["seq"]:
                     raise BlockedError("prepare_seq different du PREPARE")
                 if payload["prepare_event_hash"] != pending["event_hash"]:
                     raise BlockedError("prepare_event_hash different du PREPARE")
-                base_seq, base_digest, target_digest, operations = _validate_prepare_payload(
-                    pending["payload"]
-                )
                 if base_digest != catalog_mod.state_digest(state):
                     raise BlockedError("base_state_digest different de l'etat courant")
                 target_state = catalog_mod.apply_operations(state, operations)
                 if catalog_mod.state_digest(target_state) != target_digest:
                     raise BlockedError("target_state_digest different du delta rejoue")
                 if payload["target_state_digest"] != target_digest:
-                    raise BlockedError("target_state_digest du COMMIT different du PREPARE")
+                    raise BlockedError(
+                        "target_state_digest du %s different du PREPARE" % event_type
+                    )
                 if event_type == "RECOVERY_COMMIT":
                     roles_mod.require_independent_reviewer(
                         event["actor_ref"], event["payload"]["reviewer_ref"]
@@ -263,8 +425,15 @@ class Registry:
         declared_role: str,
         occurred_at: str,
         assignment: object | None = None,
+        closing_event_type: str | None = None,
+        closing_payload: dict | None = None,
     ) -> dict:
-        """Execute PREPARE -> catalogue candidat -> COMMIT sous verrou exclusif.
+        """Execute PREPARE -> catalogue candidat -> cloture sous verrou exclusif.
+
+        Sans `closing_event_type`, la cloture est `COMMIT` (deux evenements,
+        comportement Lot 3 inchange). Avec un type de gouvernance, la cloture
+        porte ce type et scelle l'unique transition correspondante ; tous les
+        evenements anterieurs restent intacts.
 
         L'attribution des cinq roles est obligatoire et verifiee avant toute
         ecriture, donc avant `PREPARE` (C8 §8.4, IC-G3 a IC-G6).
@@ -272,6 +441,23 @@ class Registry:
         roles_mod.require_transaction_assignment(
             assignment, actor_ref=actor_ref, declared_role=declared_role
         )
+        if closing_event_type is None:
+            if closing_payload is not None:
+                raise BlockedError("closing_payload sans closing_event_type")
+            if isinstance(operations, list) and any(
+                _is_governance_operation(operation) for operation in operations
+            ):
+                raise BlockedError(
+                    "COMMIT interdit pour une transition de gouvernance: "
+                    "une cloture de gouvernance est obligatoire"
+                )
+        else:
+            if closing_event_type not in events_mod.GOVERNANCE_EVENT_TYPES:
+                raise BlockedError(
+                    "closing_event_type hors gouvernance: %r" % (closing_event_type,)
+                )
+            if not isinstance(closing_payload, dict):
+                raise BlockedError("closing_payload obligatoire pour une gouvernance")
         with self._locked():
             events = events_mod.read_journal(self.journal_path)
             chain = events_mod.verify_chain(events)
@@ -299,35 +485,54 @@ class Registry:
                 },
                 prev_event_hash=chain["last_event_hash"],
             )
-            events_mod.append_event(self.journal_path, prepare)
-            events_mod.verify_chain(events_mod.read_journal(self.journal_path))
-
-            commit_event = events_mod.build_event(
+            base_payload = {
+                "prepare_seq": prepare["seq"],
+                "prepare_event_hash": prepare["event_hash"],
+                "target_state_digest": target_digest,
+            }
+            closing_type = closing_event_type or "COMMIT"
+            if closing_event_type is None:
+                closing_full_payload = base_payload
+            else:
+                closing_full_payload = {**base_payload, **closing_payload}
+                _validate_governance_payload(closing_event_type, closing_full_payload)
+                _validate_governance_operation(
+                    closing_event_type,
+                    closing_full_payload,
+                    operations,
+                    actor_ref,
+                    occurred_at,
+                )
+            closing_event = events_mod.build_event(
                 journal_id=self.journal_id,
                 seq=prepare["seq"] + 1,
-                event_type="COMMIT",
+                event_type=closing_type,
                 tx_id=tx_id,
                 occurred_at=occurred_at,
                 actor_ref=actor_ref,
                 declared_role=declared_role,
-                payload={
-                    "prepare_seq": prepare["seq"],
-                    "prepare_event_hash": prepare["event_hash"],
-                    "target_state_digest": target_digest,
-                },
+                payload=closing_full_payload,
                 prev_event_hash=prepare["event_hash"],
             )
+            events_mod.append_event(self.journal_path, prepare)
+            events_mod.verify_chain(events_mod.read_journal(self.journal_path))
 
-            self._write_catalog(target_state, commit_event["seq"], commit_event["event_hash"])
+            self._write_catalog(
+                target_state, closing_event["seq"], closing_event["event_hash"]
+            )
             candidate = catalog_mod.read_catalog(self.catalog_path)
             if candidate["state_digest"] != target_digest:
                 raise BlockedError("catalogue candidat divergent: PREPARE reste en attente")
-            if candidate["snapshot_seq"] != commit_event["seq"]:
-                raise BlockedError("snapshot_seq du catalogue different du COMMIT attendu")
-            if candidate["snapshot_event_hash"] != commit_event["event_hash"]:
-                raise BlockedError("snapshot_event_hash du catalogue different du COMMIT attendu")
+            if candidate["snapshot_seq"] != closing_event["seq"]:
+                raise BlockedError(
+                    "snapshot_seq du catalogue different de la cloture attendue"
+                )
+            if candidate["snapshot_event_hash"] != closing_event["event_hash"]:
+                raise BlockedError(
+                    "snapshot_event_hash du catalogue different de la cloture attendue"
+                )
 
-            events_mod.append_event(self.journal_path, commit_event)
+            events_mod.append_event(self.journal_path, closing_event)
             events_mod.verify_chain(events_mod.read_journal(self.journal_path))
             return self.verify()
 
@@ -456,6 +661,11 @@ class Registry:
             pending = replay.pending
             if not isinstance(authorization_ref, str) or not authorization_ref.strip():
                 raise BlockedError("authorization_ref obligatoire pour RECOVERY_COMMIT")
+            operations = _validate_prepare_payload(pending["payload"])[3]
+            if any(_is_governance_operation(operation) for operation in operations):
+                raise BlockedError(
+                    "reprise RECOVERY_COMMIT interdite pour une transition de gouvernance"
+                )
             candidate = catalog_mod.read_catalog(self.catalog_path)
             if candidate["state_digest"] != pending["payload"]["target_state_digest"]:
                 raise BlockedError(
