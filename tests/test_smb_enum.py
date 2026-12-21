@@ -174,6 +174,7 @@ class TestSmbEnumEdges:
 
     def test_empty_tool_output_returns_empty(self):
         with patch("detect.smb_enum._resolve_tool_path", return_value="/usr/bin/enum4linux-ng"), \
+             patch("detect.smb_enum.typer.confirm", return_value=True), \
              patch("detect.smb_enum._run_enum4linux_ng", return_value=None):
             result = smb_enum("192.168.1.26", "session-test")
         assert result == []
@@ -182,6 +183,7 @@ class TestSmbEnumEdges:
 class TestSmbEnumErrors:
     def test_timeout_returns_empty_without_crash(self):
         with patch("detect.smb_enum._resolve_tool_path", return_value="/usr/bin/enum4linux-ng"), \
+             patch("detect.smb_enum.typer.confirm", return_value=True), \
              patch(
                  "detect.smb_enum.subprocess.run",
                  side_effect=__import__("subprocess").TimeoutExpired(
@@ -193,6 +195,7 @@ class TestSmbEnumErrors:
 
     def test_oserror_returns_empty_without_crash(self):
         with patch("detect.smb_enum._resolve_tool_path", return_value="/usr/bin/enum4linux-ng"), \
+             patch("detect.smb_enum.typer.confirm", return_value=True), \
              patch("detect.smb_enum.subprocess.run", side_effect=OSError("denied")):
             result = smb_enum("192.168.1.26", "session-test")
         assert result == []
@@ -205,6 +208,7 @@ class TestSmbEnumNominalRun:
         completed.stdout = ENUM4LINUX_ADMIN_ONLY
         completed.stderr = ""
         with patch("detect.smb_enum._resolve_tool_path", return_value="/usr/bin/enum4linux-ng"), \
+             patch("detect.smb_enum.typer.confirm", return_value=True), \
              patch("detect.smb_enum.subprocess.run", return_value=completed):
             result = smb_enum("192.168.1.26", "session-test")
         assert len(result) == 1
@@ -699,6 +703,7 @@ def _fake_enum_run(*, rc=0, stdout="", stderr="", export=None, record=None):
 def _run_entry(fake_run, target=IP):
     """Call the public entry point with the tool present and the user confirming."""
     with patch("detect.smb_enum._resolve_tool_path", return_value="/usr/bin/enum4linux-ng"), \
+         patch("detect.smb_enum.typer.confirm", return_value=True), \
          patch("detect.smb_enum.subprocess.run", side_effect=fake_run):
         return smb_enum(target, "session-smb01")
 
@@ -895,10 +900,7 @@ class TestAccountRegex:
 # ---------------------------------------------------------------------------
 
 def _run_checked(fake_run=None, *, resolve="/usr/bin/enum4linux-ng"):
-    """Call run_smb_enum() and count the enum4linux-ng executions.
-
-    Confirmation is no longer part of run_smb_enum (CLI-01, option B).
-    """
+    """Call run_smb_enum() and count the enum4linux-ng executions."""
     calls = []
     if fake_run is not None:
         inner = fake_run
@@ -910,6 +912,7 @@ def _run_checked(fake_run=None, *, resolve="/usr/bin/enum4linux-ng"):
     else:
         run_patch = patch("detect.smb_enum.subprocess.run", side_effect=AssertionError("must not run"))
     with patch("detect.smb_enum._resolve_tool_path", return_value=resolve), \
+         patch("detect.smb_enum.typer.confirm", return_value=True), \
          run_patch:
         from detect.smb_enum import run_smb_enum
         outcome = run_smb_enum(IP, "session-smb01")
@@ -953,8 +956,8 @@ class TestRunSmbEnumOutcome:
         assert calls == []
 
     def test_smb_enum_wrapper_maps_failure_to_empty_list(self, shown):
-        # CLI-01 (option B): typer.confirm removed from smb_enum.py.
         with patch("detect.smb_enum._resolve_tool_path", return_value="/usr/bin/enum4linux-ng"), \
+             patch("detect.smb_enum.typer.confirm", return_value=True), \
              patch("detect.smb_enum.subprocess.run", side_effect=_fake_enum_run(rc=2)):
             assert smb_enum(IP, "session-smb01") == []
 
