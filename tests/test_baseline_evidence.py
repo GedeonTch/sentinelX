@@ -165,6 +165,66 @@ class TestLearnWritesEvidence:
         assert db.get_sentinel_contexts(SESSION, OTHER) == []
 
 
+class TestReducedRelearnPreservesReliableHosts:
+    """D-11 / T16 — a confirmed relearn never turns discovery absence into deletion."""
+
+    def test_unseen_hosts_are_preserved_and_the_cycle_is_incomplete(self):
+        assert learn({
+            "192.168.1.10": nmap_tcp_xml(open_ports=[22]),
+            "192.168.1.11": nmap_tcp_xml(ip="192.168.1.11", open_ports=[80]),
+        }) is True
+        assert learn({"192.168.1.10": nmap_tcp_xml(open_ports=[22])}, force=True) is True
+
+        stored = baseline_mod.get_baseline(SESSION, IDENTITY)
+        assert {ip: entry.ports for ip, entry in stored.items()} == {
+            "192.168.1.10": [22],
+            "192.168.1.11": [80],
+        }
+        latest = db.get_sentinel_contexts(SESSION, IDENTITY)[-1]
+        assert latest["completeness"] == "incomplete"
+        assert "HOST_UNOBSERVED" in latest["degradation_reasons"]
+
+    def test_no_observation_is_fabricated_for_a_preserved_host(self):
+        assert learn({
+            "192.168.1.10": nmap_tcp_xml(open_ports=[22]),
+            "192.168.1.11": nmap_tcp_xml(ip="192.168.1.11", open_ports=[80]),
+        }) is True
+        contexts = db.get_sentinel_contexts(SESSION, IDENTITY)
+        assert learn({"192.168.1.10": nmap_tcp_xml(open_ports=[443])}, force=True) is True
+
+        rows = db.get_sentinel_observations(SESSION, asset_id="192.168.1.11")
+        assert rows, "the first cycle's evidence must be kept"
+        assert {row["context_id"] for row in rows} == {contexts[0]["context_id"]}
+        dominant = dominant_observations(
+            db.get_sentinel_observations(SESSION, asset_id="192.168.1.11"),
+            db.get_sentinel_contexts(SESSION, IDENTITY),
+        )
+        assert dominant[("192.168.1.11", "host", None)]["context_id"] == contexts[0]["context_id"]
+        assert dominant[("192.168.1.11", "tcp", 80)]["context_id"] == contexts[0]["context_id"]
+
+    def test_a_preserved_host_keeps_its_asset_and_returns_with_an_update(self):
+        assert learn({
+            "192.168.1.10": nmap_tcp_xml(open_ports=[22]),
+            "192.168.1.11": nmap_tcp_xml(ip="192.168.1.11", open_ports=[80]),
+        }) is True
+        first_asset = baseline_mod.get_baseline(SESSION, IDENTITY)["192.168.1.11"].asset_id
+        assert learn({"192.168.1.10": nmap_tcp_xml(open_ports=[22])}, force=True) is True
+        preserved = baseline_mod.get_baseline(SESSION, IDENTITY)["192.168.1.11"]
+        assert preserved.ports == [80]
+        assert preserved.asset_id == first_asset
+        assert learn({
+            "192.168.1.10": nmap_tcp_xml(open_ports=[22]),
+            "192.168.1.11": nmap_tcp_xml(ip="192.168.1.11", open_ports=[443]),
+        }, force=True) is True
+        stored = baseline_mod.get_baseline(SESSION, IDENTITY)["192.168.1.11"]
+        assert stored.ports == [443]
+        # The asset identity is stable across the reduced and the full cycle,
+        # and every cycle kept its own append-only evidence.
+        assert stored.asset_id == first_asset
+        assert db.get_sentinel_contexts(SESSION, IDENTITY)[-1]["completeness"] == "complete"
+        assert len(db.get_sentinel_contexts(SESSION, IDENTITY)) == 3
+
+
 class TestRecoveredHostWritesEvidence:
     def test_legacy_path_records_context_and_observations(self):
         store_recovered_host_baseline(SESSION, IDENTITY, "192.168.1.10", [22, 80])
