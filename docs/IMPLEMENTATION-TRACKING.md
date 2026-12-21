@@ -75,8 +75,8 @@ TOOL-01   : L0 43fea29 · L1 095f023 · L2 f0baff3 · L3 lot 1 db3c25a · L3 lot
             lot 2 accepté le 2026-12-05 (contre-revue Antigravity : PASS), lot 3 accepté le 2026-12-06
             (contre-revue Copilot : PASS_WITH_RESERVATIONS).
             TOOL-01 global reste non accepté. L3 lots 4-5, L4, L5, L6 et L7 sont livrés sur la branche
-            tool-01/completion (79ef193..9670041, non poussée) et attendent la revue Copilot puis la
-            décision propriétaire ; C26/C28 restent OWNER_DECISION_REQUIRED.
+            tool-01/completion (79ef193..ee59325, poussée ; PR #6 vers a4-arena) et attendent la revue
+            puis la décision propriétaire ; C26/C28 restent OWNER_DECISION_REQUIRED.
             Réserve DTD du lot 2 : NON PROUVÉ, acceptée et maintenue.
 D1        : accepté par le propriétaire le 2026-11-26 (audit Arena 5 : PASS) ; commit 163a73c
 SENTINEL-WL-CLI : accepté avec réserves (Arena 5 : PASS WITH RESERVATIONS)
@@ -90,18 +90,20 @@ Nettoyage : .vscode/settings.json supprimé dans 6af1f72 (poussé)
 ```
 Ticket        : TOOL-01 — L3 lots 4-5, L4-L7
 Branche       : a4-arena (HEAD distant vérifié 2026-12-21 : 5808740) +
-                tool-01/completion (base 8d08f58, HEAD 9670041, non fusionnée)
+                tool-01/completion (base 8d08f58, HEAD poussé ee59325, PR #6, non fusionnée)
 Lots          : L0 43fea29 · L1 095f023 · L2 f0baff3 · L3 lot 1 db3c25a (accepté individuellement,
                 ratifié le 2026-12-04) · L3 lot 2 98f6992 (accepté individuellement le 2026-12-05,
                 verdict Antigravity : PASS) · L3 lot 3 22f6b7a (accepté individuellement le 2026-12-06,
                 verdict Copilot : PASS_WITH_RESERVATIONS)
 Livré branche : L3 lots 4-5 528c95f · L4 449a635 · L5 a3bf636 + 162173c · L6 23a772f · L7 9670041
-                (+ portabilité enum4linux-ng 79ef193)
-En cours      : revue Copilot de tool-01/completion, puis décision propriétaire
+                (+ portabilité enum4linux-ng 79ef193, + docs de complétion ee59325)
+En cours      : revue de la PR #6 (Copilot code review non activable via l'API : reviewer non
+                résolvable, 422 ; demande à faire depuis l'UI), puis décision propriétaire
                 (écarts listés dans agent-exchange/tool-01/TOOL-01-COMPLETION-REPORT.md et fusion)
 Acceptation   : TOOL-01 global non accepté ; acceptations des lots 1, 2 et 3 limitées à leurs périmètres
 Tests généraux: exécutés sur la branche (voir bloc « TOOL-01 — L3 lots 4–5… » ci-dessous)
-Dernière vérification : 2026-12-21 — état Git local de tool-01/completion
+Dernière vérification : 2026-12-21 — origin/tool-01/completion = ee59325 (git ls-remote),
+                PR https://github.com/GedeonTch/sentinelX/pull/6 ouverte vers a4-arena
 ```
 
 **TOOL-01 — L3 lot 1**
@@ -175,7 +177,7 @@ note        : tests généraux de TOOL-01 différés à l'achèvement de tous le
 
 **TOOL-01 — L3 lots 4–5, L4, L5, L6, L7 (branche `tool-01/completion`)**
 ```
-branche     : tool-01/completion — base origin/a4-arena 8d08f58 ; HEAD 9670041
+branche     : tool-01/completion — base origin/a4-arena 8d08f58 ; HEAD poussé ee59325
 commits     : 79ef193 portabilité enum4linux-ng
               528c95f L3 lots 4-5 (adaptateurs + coordinateur + garde D-07 additive)
               449a635 L4 (persistance append-only)
@@ -183,6 +185,7 @@ commits     : 79ef193 portabilité enum4linux-ng
               162173c L5 (fusion --relearn D-11/T16)
               23a772f L6 (projection technique HTML)
               9670041 L7 (documentation capacités Nmap / D1)
+              ee59325 docs (rapport de complétion + suivi)
 périmètre   : core/scan_adapters.py, core/scan_coordinator.py (nouveaux),
               detect/tcp_scan.py, detect/udp_scan.py, recon/device_fingerprint.py,
               cli.py (garde D-07 additive), core/database.py,
@@ -206,10 +209,17 @@ tests       : L5 baseline evidence 19 passed ; reliability 77 passed ;
               (3) deux tests legacy de purge/retrait L5 réécrits selon D-11/T16.
 réserve     : D1 et Windows non validés en laboratoire ([LAB]/[DEFERRED]) ;
               C26/C28 OWNER_DECISION_REQUIRED ; réserve DTD lot 2 maintenue.
-revue       : Copilot demandée après push ; aucune fusion vers a4-arena ou main.
+revue       : PR #6 ouverte vers a4-arena (https://github.com/GedeonTch/sentinelX/pull/6) ;
+              revue Copilot demandée mais refusée par l'API (reviewer non résolvable /
+              422 non-collaborateur) — à déclencher depuis l'UI après activation de
+              Copilot code review ; aucune fusion vers a4-arena ou main.
+checkpoints : CP-TOOL-01-COMPLETION — START a574949a-2259-4ce0-851c-c09283ca3ee5,
+              STEP d3e58c92-7bf5-4fc9-a590-2f4eaa80968f,
+              RISK 57cc82f2-4707-47f7-905b-3ee70460ac66,
+              END 6129dd13-fd3d-4fab-a575-e0afe1726935 (chaîne vérifiée, 4)
 ```
 
-Prochain arrêt : revue Copilot de la branche `tool-01/completion`, puis décision du propriétaire sur les écarts ci-dessus (whitelist L3 lots 4-5, colonne additive `observation_json`, sémantique D-11/T16 des tests legacy) et sur la fusion éventuelle. C26/C28 et le mandat L3 restent hors de cette branche.
+Prochain arrêt : revue de la PR #6, puis décision du propriétaire sur les écarts ci-dessus (whitelist L3 lots 4-5, colonne additive `observation_json`, sémantique D-11/T16 des tests legacy) et sur la fusion éventuelle. C26/C28 et le mandat L3 restent hors de cette branche.
 
 Prochain arrêt (historique L3) : décision propriétaire explicite sur le mandat L3 (R2.2 et six précisions de `TOOL-01-L3-IMPLEMENTATION-DECISIONS.md`, C26-C28, portée VERIFY et conditions de preuve DTD). Le NON PROUVÉ DTD accepté pour le lot 2 ne décide pas de l'exigence de preuve pour les lots suivants ; préciser si une preuve DTD ou une dérogation explicite est exigée avant leur autorisation.
 
@@ -625,7 +635,7 @@ Aucune tâche non commencée dans ce périmètre.
 | D5 | Preuve de fermeture dans `events.details` (D5-B) | P3 | **Implémenté, accepté avec réserves explicites (Arena : PASS WITH RESERVATIONS) ; commit `3d17dd7` (non poussé)** ; preuve `{observed, consecutive, scan, run}` sur fermeture `CLOSED` explicite uniquement, legacy et autres types sans preuve ; aucun schéma, aucune réécriture ; tests ciblés 150 passed + 47 présentation ; **réserves** : test whitelist non représentatif de la production, couverture partielle des lecteurs de `proof`, `consecutive: 2` codé en dur, sémantique `CLOSED` explicite à entériner ; lifecycle non imputable (flaky reproduit au HEAD de référence) | A1 |
 | D1 | Présentation : distinction preuve / historique | P2 | **Accepté par le propriétaire le 2026-11-26 (audit Arena 5 : PASS) ; commit `163a73c` (`feat(sentinel): add D1 proof-aware port labels`, non poussé) ; DEC-03 Option A ; tests ciblés 145 passed, suite complète 2462 passed ; dépendances D5 + DEC-03 résolues ; TCP-05 historique absorbé par D5** | D5, DEC-03 |
 | D6 | Politique des ports filtrés à l'apprentissage baseline (hors A1, indépendant) | P2 | Proposition ; DEC-04 examinée au moment du ticket | DEC-04 |
-| TOOL-01 | `netlab doctor` ne vérifie que `--help` | P2 | **Livré sur branche — revue requise, TOOL-01 global non accepté** : L0 `43fea29`, L1 `095f023`, L2 `f0baff3`, L3 lots 1 `db3c25a`, 2 `98f6992`, 3 `22f6b7a` acceptés individuellement (2026-12-04/05/06). Branche `tool-01/completion` : `79ef193` portabilité enum4linux-ng, `528c95f` L3 lots 4-5 (adaptateurs, coordinateur, garde D-07 additive), `449a635` L4 persistance append-only, `a3bf636` + `162173c` L5 (évidence baseline, fusion `--relearn` D-11/T16), `23a772f` L6 projection technique HTML, `9670041` L7 documentation D1. Tests : 522 scan/contexte/verify, 134 baseline/manager/store, 77 reliability, 19 baseline evidence, 113 rapports, 11 projection, 77 doctor/dépendances, 284+10 SMB/CLI. Écarts à ratifier : fichiers lots 4-5 hors whitelist L3 §6.6, colonne additive `observation_json`, deux tests legacy L5 réécrits selon D-11/T16. Réserve DTD lot 2 maintenue ; D1/Windows `[LAB]`/`[DEFERRED]` ; C26/C28 `OWNER_DECISION_REQUIRED`. Aucune fusion vers `a4-arena`/`main`. | SMB-02 |
+| TOOL-01 | `netlab doctor` ne vérifie que `--help` | P2 | **Livré sur branche — revue requise, TOOL-01 global non accepté** : L0 `43fea29`, L1 `095f023`, L2 `f0baff3`, L3 lots 1 `db3c25a`, 2 `98f6992`, 3 `22f6b7a` acceptés individuellement (2026-12-04/05/06). Branche `tool-01/completion` : `79ef193` portabilité enum4linux-ng, `528c95f` L3 lots 4-5 (adaptateurs, coordinateur, garde D-07 additive), `449a635` L4 persistance append-only, `a3bf636` + `162173c` L5 (évidence baseline, fusion `--relearn` D-11/T16), `23a772f` L6 projection technique HTML, `9670041` L7 documentation D1. Tests : 522 scan/contexte/verify, 134 baseline/manager/store, 77 reliability, 19 baseline evidence, 113 rapports, 11 projection, 77 doctor/dépendances, 284+10 SMB/CLI. Écarts à ratifier : fichiers lots 4-5 hors whitelist L3 §6.6, colonne additive `observation_json`, deux tests legacy L5 réécrits selon D-11/T16. Réserve DTD lot 2 maintenue ; D1/Windows `[LAB]`/`[DEFERRED]` ; C26/C28 `OWNER_DECISION_REQUIRED`. Branche poussée (`ee59325`, docs de complétion), PR #6 vers `a4-arena` ; revue Copilot non demandable via l'API (à déclencher depuis l'UI) ; aucune fusion vers `a4-arena`/`main`. | SMB-02 |
 | REP-01 | « 0 » du rapport = quota de notification 60 min | P2 | Proposition | DEC-16 |
 | OS-01 | Timeouts OS Nmap et messages (causes non mesurées) | P2 | Hypothèse ; mesure requise | DEC-12 |
 | SCO-01 | Libellé « CVSS » | P2 | Partiel ; à confirmer | DEC-09 |

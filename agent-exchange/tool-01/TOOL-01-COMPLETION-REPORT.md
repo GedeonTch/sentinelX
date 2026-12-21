@@ -3,7 +3,10 @@
 **Date :** 2026-12-21
 **Branche de travail :** `tool-01/completion`
 **Base :** `origin/a4-arena` = `8d08f58` (au moment de la création de la branche)
-**Commits de la branche :** `79ef193` → `9670041` (7 commits, voir §2)
+**Commits de la branche :** `79ef193` → `9670041` (7 commits, voir §2), plus
+`ee59325` (documentation de complétion)
+**Publication :** `origin/tool-01/completion` = `ee59325` ; PR
+https://github.com/GedeonTch/sentinelX/pull/6 (vers `a4-arena`, non fusionnée)
 **Statut :** `IMPLEMENTATION COMPLETE — REVIEW REQUIRED`
 **Fusion vers `a4-arena` / `main` :** non effectuée ; décision réservée au propriétaire.
 
@@ -251,14 +254,26 @@ fixtures XML et mocks uniquement.
 
 ## 9. État Git et revue
 
-- Branche `tool-01/completion`, HEAD `9670041` (au moment de la rédaction),
-  non poussée lors de la rédaction initiale de ce rapport.
+- Branche `tool-01/completion` poussée sur `origin` (`git ls-remote` vérifié).
+  Elle contient les 7 commits d'implémentation, le commit de documentation
+  `ee59325` et le commit de suivi consignant les identifiants de checkpoints et
+  la PR (ce document).
 - `origin/a4-arena` a avancé au-delà de la base `8d08f58` (dernier HEAD distant
   observé : `5808740`). Aucun merge ni rebase n'a été effectué : la décision et
   l'éventuelle résolution de conflits appartiennent au propriétaire.
 - Aucun push vers `main`, aucun merge vers `a4-arena`.
-- Revue Copilot : demande déposée après push de la branche ; les corrections
-  demandées seront publiées sur la même branche.
+- Pull request ouverte vers `a4-arena` (revue requise, merge interdit) :
+  https://github.com/GedeonTch/sentinelX/pull/6
+- **Revue Copilot : demande non déposable par l'API.** Les tentatives
+  `POST /pulls/6/requested_reviewers` avec
+  `copilot-pull-request-reviewer[bot]` puis `copilot-pull-request-reviewer`
+  répondent `422 Reviews may only be requested from collaborators`, et la
+  résolution GraphQL du bot échoue (`Could not resolve user`). La revue Copilot
+  n'est donc pas activée/accessible pour ce dépôt au moment de la livraison.
+  Action propriétaire : activer Copilot code review sur le dépôt puis demander
+  la revue depuis l'UI de la PR #6 (« Reviewers » → Copilot). Le fait est
+  consigné en commentaire sur la PR. Les corrections éventuelles seront
+  publiées sur la même branche.
 
 ---
 
@@ -266,10 +281,16 @@ fixtures XML et mocks uniquement.
 
 | Étape | ID |
 |---|---|
-| START | à compléter après écriture |
-| STEP | à compléter après écriture |
-| RISK | à compléter après écriture |
-| END | à compléter après écriture |
+| START | `a574949a-2259-4ce0-851c-c09283ca3ee5` |
+| STEP | `d3e58c92-7bf5-4fc9-a590-2f4eaa80968f` |
+| RISK | `57cc82f2-4707-47f7-905b-3ee70460ac66` |
+| END | `6129dd13-fd3d-4fab-a575-e0afe1726935` |
+
+Tâche `CP-TOOL-01-COMPLETION`, chaîne vérifiée
+(`python3 -m sxag.memory.checkpoint_cli verify`, `chain_length = 4`). Les
+handoffs sont écrits dans `sxag/memory/handoffs/sentinelx/` du dépôt principal.
+La requête `.sxag/checkpoint-request.json` a été restaurée à son contenu
+d'origine après écriture.
 
 ---
 
