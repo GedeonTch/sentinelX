@@ -20,6 +20,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from core.finding import Category, Confidence, FindingStatus, Severity
+from core.dependencies import Enum4linuxNgCommand
 
 from detect.smb_enum import (
     ENUM4LINUX_TIMEOUT_SECONDS,
@@ -32,6 +33,15 @@ from detect.smb_enum import (
     normalize_smb_output,
     smb_enum,
 )
+
+# The resolved command used by every test that needs enum4linux-ng present.
+# It stands for a PATH entrypoint (pipx/venv wrapper or distribution script).
+_PATH_COMMAND = Enum4linuxNgCommand(executable="/usr/bin/enum4linux-ng")
+
+
+def _command_or_none(path):
+    """Map a test-supplied path to a resolved command, or None when absent."""
+    return None if path is None else Enum4linuxNgCommand(executable=path)
 
 ENUM4LINUX_ADMIN = """
 Starting enum4linux v0.8.9
@@ -160,7 +170,7 @@ class TestParseInvariants:
 
 class TestSmbEnumEdges:
     def test_enum4linux_absent_returns_empty_without_crash(self):
-        with patch("detect.smb_enum._resolve_tool_path", return_value=None):
+        with patch("detect.smb_enum._enum4linux_command", return_value=None):
             result = smb_enum("192.168.1.26", "session-test")
         assert result == []
 
@@ -168,12 +178,12 @@ class TestSmbEnumEdges:
         # CLI-01 (option B): confirmation moved to smb_enum_cmd in cli.py.
         # The smb_enum() wrapper no longer intercepts user cancellation.
         # Calling smb_enum() with tool present will run enumeration; with tool absent returns [].
-        with patch("detect.smb_enum._resolve_tool_path", return_value=None):
+        with patch("detect.smb_enum._enum4linux_command", return_value=None):
             result = smb_enum("192.168.1.26", "session-test")
         assert result == []
 
     def test_empty_tool_output_returns_empty(self):
-        with patch("detect.smb_enum._resolve_tool_path", return_value="/usr/bin/enum4linux-ng"), \
+        with patch("detect.smb_enum._enum4linux_command", return_value=_PATH_COMMAND), \
              patch("detect.smb_enum._run_enum4linux_ng", return_value=None):
             result = smb_enum("192.168.1.26", "session-test")
         assert result == []
@@ -181,7 +191,7 @@ class TestSmbEnumEdges:
 
 class TestSmbEnumErrors:
     def test_timeout_returns_empty_without_crash(self):
-        with patch("detect.smb_enum._resolve_tool_path", return_value="/usr/bin/enum4linux-ng"), \
+        with patch("detect.smb_enum._enum4linux_command", return_value=_PATH_COMMAND), \
              patch(
                  "detect.smb_enum.subprocess.run",
                  side_effect=__import__("subprocess").TimeoutExpired(
@@ -192,7 +202,7 @@ class TestSmbEnumErrors:
         assert result == []
 
     def test_oserror_returns_empty_without_crash(self):
-        with patch("detect.smb_enum._resolve_tool_path", return_value="/usr/bin/enum4linux-ng"), \
+        with patch("detect.smb_enum._enum4linux_command", return_value=_PATH_COMMAND), \
              patch("detect.smb_enum.subprocess.run", side_effect=OSError("denied")):
             result = smb_enum("192.168.1.26", "session-test")
         assert result == []
@@ -204,7 +214,7 @@ class TestSmbEnumNominalRun:
         completed.returncode = 0
         completed.stdout = ENUM4LINUX_ADMIN_ONLY
         completed.stderr = ""
-        with patch("detect.smb_enum._resolve_tool_path", return_value="/usr/bin/enum4linux-ng"), \
+        with patch("detect.smb_enum._enum4linux_command", return_value=_PATH_COMMAND), \
              patch("detect.smb_enum.subprocess.run", return_value=completed):
             result = smb_enum("192.168.1.26", "session-test")
         assert len(result) == 1
@@ -698,7 +708,7 @@ def _fake_enum_run(*, rc=0, stdout="", stderr="", export=None, record=None):
 
 def _run_entry(fake_run, target=IP):
     """Call the public entry point with the tool present and the user confirming."""
-    with patch("detect.smb_enum._resolve_tool_path", return_value="/usr/bin/enum4linux-ng"), \
+    with patch("detect.smb_enum._enum4linux_command", return_value=_PATH_COMMAND), \
          patch("detect.smb_enum.subprocess.run", side_effect=fake_run):
         return smb_enum(target, "session-smb01")
 
@@ -717,7 +727,8 @@ def _messages(mock_display):
 class TestRunContract:
     def test_command_uses_json_export_and_no_json_flag(self, shown):
         record = {}
-        with patch("detect.smb_enum.subprocess.run",
+        with patch("detect.smb_enum._enum4linux_command", return_value=_PATH_COMMAND), \
+             patch("detect.smb_enum.subprocess.run",
                    side_effect=_fake_enum_run(export="{}", record=record)):
             _run_enum4linux_ng(IP)
         command = record["command"]
@@ -731,7 +742,8 @@ class TestRunContract:
 
     def test_export_dir_is_private_during_run_and_removed_after(self, shown):
         record = {}
-        with patch("detect.smb_enum.subprocess.run",
+        with patch("detect.smb_enum._enum4linux_command", return_value=_PATH_COMMAND), \
+             patch("detect.smb_enum.subprocess.run",
                    side_effect=_fake_enum_run(export="{}", record=record)):
             _run_enum4linux_ng(IP)
         assert record["export_dir_mode"] == 0o700
@@ -739,7 +751,8 @@ class TestRunContract:
 
     def test_export_dir_removed_after_failure(self, shown):
         record = {}
-        with patch("detect.smb_enum.subprocess.run",
+        with patch("detect.smb_enum._enum4linux_command", return_value=_PATH_COMMAND), \
+             patch("detect.smb_enum.subprocess.run",
                    side_effect=_fake_enum_run(rc=2, stderr="usage", record=record)):
             assert _run_enum4linux_ng(IP) is None
         assert not os.path.exists(record["export_dir"])
@@ -909,7 +922,7 @@ def _run_checked(fake_run=None, *, resolve="/usr/bin/enum4linux-ng"):
         run_patch = patch("detect.smb_enum.subprocess.run", side_effect=counting_run)
     else:
         run_patch = patch("detect.smb_enum.subprocess.run", side_effect=AssertionError("must not run"))
-    with patch("detect.smb_enum._resolve_tool_path", return_value=resolve), \
+    with patch("detect.smb_enum._enum4linux_command", return_value=_command_or_none(resolve)), \
          run_patch:
         from detect.smb_enum import run_smb_enum
         outcome = run_smb_enum(IP, "session-smb01")
@@ -954,7 +967,7 @@ class TestRunSmbEnumOutcome:
 
     def test_smb_enum_wrapper_maps_failure_to_empty_list(self, shown):
         # CLI-01 (option B): typer.confirm removed from smb_enum.py.
-        with patch("detect.smb_enum._resolve_tool_path", return_value="/usr/bin/enum4linux-ng"), \
+        with patch("detect.smb_enum._enum4linux_command", return_value=_PATH_COMMAND), \
              patch("detect.smb_enum.subprocess.run", side_effect=_fake_enum_run(rc=2)):
             assert smb_enum(IP, "session-smb01") == []
 
@@ -1772,3 +1785,57 @@ class TestMetasploitable2Fixture:
         """lockout_threshold=0 -> smb_weak_password_policy Finding."""
         findings = self._findings()
         assert any(f.target_service == "smb_weak_password_policy" for f in findings)
+
+
+# ---------------------------------------------------------------------------
+# Portabilité — même résolveur que `netlab doctor`, aucun chemin personnel
+# ---------------------------------------------------------------------------
+
+class TestEnum4linuxCommandResolution:
+    """The scanner consumes the shared resolver, never a hardcoded path."""
+
+    def test_path_wrapper_runs_with_json_arguments(self, shown):
+        """A pipx/venv wrapper entrypoint is invoked directly with -A -oJ."""
+        record = {}
+        with patch("detect.smb_enum.subprocess.run",
+                   side_effect=_fake_enum_run(export="{}", record=record)):
+            _run_enum4linux_ng(IP, command=_PATH_COMMAND)
+        command = record["command"]
+        assert command[:2] == ["/usr/bin/enum4linux-ng", "-A"]
+        assert command[2] == "-oJ"
+        assert command[3].endswith("enum4linux")
+        assert command[4] == IP
+
+    def test_override_runs_interpreter_then_script(self, shown):
+        """A custom installation keeps interpreter + script as separate argv."""
+        command = Enum4linuxNgCommand(
+            executable="/opt/venv/bin/python",
+            leading_args=("/opt/enum4linux-ng",),
+            source="override",
+        )
+        record = {}
+        with patch("detect.smb_enum.subprocess.run",
+                   side_effect=_fake_enum_run(export="{}", record=record)):
+            _run_enum4linux_ng(IP, command=command)
+        argv = record["command"]
+        assert argv[:3] == ["/opt/venv/bin/python", "/opt/enum4linux-ng", "-A"]
+        assert argv[3] == "-oJ"
+        assert argv[-1] == IP
+
+    def test_resolution_failure_is_distinct_from_an_empty_result(self, shown):
+        """No resolver result is an explicit failure, never 'no shares'."""
+        with patch("detect.smb_enum._enum4linux_command", return_value=None):
+            outcome = _run_enum4linux_ng(IP)
+        assert outcome is None
+        messages = _messages(shown)
+        assert any("FAILED" in message for message in messages)
+        assert not any("no shares or domain info" in message for message in messages)
+
+    def test_scanner_uses_the_shared_resolver_symbol(self):
+        """The scanner must not own a second resolution rule."""
+        import core.dependencies as dependencies
+        import detect.smb_enum as smb_enum
+
+        assert smb_enum.resolve_enum4linux_ng is dependencies.resolve_enum4linux_ng
+        source = open(smb_enum.__file__, encoding="utf-8").read()
+        assert "/home/anonymous" not in source

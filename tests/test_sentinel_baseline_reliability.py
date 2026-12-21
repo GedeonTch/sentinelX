@@ -323,14 +323,19 @@ class TestB6AssetsNotDuplicated:
             assert learn({"192.168.1.10": nmap_tcp_xml(open_ports=[22])}, force=True) is True
         assert raw("SELECT COUNT(*) FROM assets")[0][0] == 1
 
-    def test_host_that_disappeared_is_pruned_when_unreferenced(self):
+    def test_host_not_seen_in_reduced_relearn_is_preserved(self):
+        """D-11/T16: a confirmed relearn never turns discovery absence into deletion.
+
+        The previous baseline knew two reliable hosts; the relearn discovers one.
+        The unseen host keeps its ports, MAC and last_scan instead of being pruned.
+        """
         assert learn({
             "192.168.1.10": nmap_tcp_xml(open_ports=[22]),
             "192.168.1.11": nmap_tcp_xml(ip="192.168.1.11", open_ports=[80]),
         }) is True
         assert learn({"192.168.1.10": nmap_tcp_xml(open_ports=[22])}, force=True) is True
-        assert raw("SELECT ip FROM assets") == [("192.168.1.10",)]
-        assert stored_ports() == {"192.168.1.10": [22]}
+        assert stored_ports() == {"192.168.1.10": [22], "192.168.1.11": [80]}
+        assert raw("SELECT ip FROM assets ORDER BY ip") == [("192.168.1.10",), ("192.168.1.11",)]
 
     def test_asset_referenced_by_an_event_survives_relearn(self):
         assert learn({
@@ -577,7 +582,12 @@ def asset_rows(ip):
 
 
 class TestB6ActiveAndHistory:
-    def test_retired_host_with_event_is_kept_and_marked_inactive(self, status_network):
+    def test_reduced_relearn_preserves_host_referenced_by_an_event(self, status_network):
+        """D-11/T16: an unseen host of the previous baseline stays a baseline machine.
+
+        The event keeps referencing the same asset, and no inactive "retired"
+        state is invented by a reduced relearn.
+        """
         assert learn({
             "192.168.1.10": nmap_tcp_xml(open_ports=[22]),
             "192.168.1.11": nmap_tcp_xml(ip="192.168.1.11", open_ports=[80]),
@@ -587,12 +597,12 @@ class TestB6ActiveAndHistory:
 
         assert learn({"192.168.1.10": nmap_tcp_xml(open_ports=[22])}, force=True) is True
 
-        assert asset_rows("192.168.1.11") == [(retired, 0)]
+        assert asset_rows("192.168.1.11") == [(retired, 1)]
         assert raw("SELECT asset_id FROM events WHERE id='evt-keep'") == [(retired,)]
         assert asset_rows("192.168.1.10")[0][1] == 1
         status = manager.status(SESSION)
-        assert status["active_hosts"] == 1
-        assert status["known_hosts"] == 1  # the retired host is not a baseline machine
+        assert status["active_hosts"] == 2
+        assert status["known_hosts"] == 2  # the unseen host stays a baseline machine
 
     def test_returning_host_reuses_its_inactive_asset(self, status_network):
         assert learn({
@@ -729,18 +739,19 @@ class TestKnownHostsIdentity:
         status = manager.status(SESSION)
         assert (status["known_hosts"], status["active_hosts"]) == (2, 2)
 
-    def test_host_retired_but_kept_by_an_event_is_not_a_machine(self, status_network):
+    def test_reduced_relearn_keeps_a_host_with_an_event_as_a_machine(self, status_network):
+        """D-11/T16: a reduced relearn no longer retires an unseen baseline host."""
         assert learn({
             "192.168.1.10": nmap_tcp_xml(open_ports=[22]),
             "192.168.1.11": nmap_tcp_xml(ip="192.168.1.11", open_ports=[80]),
         }) is True
-        retired = asset_rows("192.168.1.11")[0][0]
-        db.sentinel_save_event(SESSION, "evt-retired", "new_port", NOW, retired, {}, False)
+        kept = asset_rows("192.168.1.11")[0][0]
+        db.sentinel_save_event(SESSION, "evt-retired", "new_port", NOW, kept, {}, False)
         assert learn({"192.168.1.10": nmap_tcp_xml(open_ports=[22])}, force=True) is True
 
         status = manager.status(SESSION)
-        assert (status["known_hosts"], status["active_hosts"]) == (1, 1)
-        assert raw("SELECT COUNT(*) FROM assets WHERE id=?", (retired,)) == [(1,)]
+        assert (status["known_hosts"], status["active_hosts"]) == (2, 2)
+        assert raw("SELECT COUNT(*) FROM assets WHERE id=?", (kept,)) == [(1,)]
 
     def test_historical_asset_flagged_active_does_not_inflate_counts(self, status_network):
         assert learn({"192.168.1.10": nmap_tcp_xml(open_ports=[22])}) is True
@@ -758,7 +769,8 @@ class TestKnownHostsIdentity:
         asset = asset_rows("192.168.1.11")[0][0]
         db.sentinel_save_event(SESSION, "evt-back", "new_port", NOW, asset, {}, False)
         assert learn({"192.168.1.10": nmap_tcp_xml(open_ports=[22])}, force=True) is True
-        assert manager.status(SESSION)["known_hosts"] == 1
+        # D-11/T16: the unseen host is preserved, so it is still a known machine.
+        assert manager.status(SESSION)["known_hosts"] == 2
         assert learn(both, force=True) is True
         assert asset_rows("192.168.1.11") == [(asset, 1)]
         assert manager.status(SESSION)["known_hosts"] == 2

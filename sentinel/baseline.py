@@ -49,6 +49,12 @@ from core.database import (
     sentinel_upsert_baseline_entries,
 )
 from core.logger import display
+from core.scan_adapters import context_to_record
+from core.scan_context import Completeness, normalize_ports
+from sentinel.baseline_evidence import (
+    build_baseline_context,
+    build_host_observations,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -507,14 +513,29 @@ def store_recovered_host_baseline(
     scan_time = last_scan or datetime.datetime.now(timezone.utc).isoformat()
 
     if initialization_event is None:
+        entries = [{"ip": ip, "mac": _get_arp_mac(ip),
+                    "ports": list(ports), "last_scan": scan_time}]
+        started = datetime.datetime.now(timezone.utc)
+        context = build_baseline_context(
+            network_id=network_id,
+            cycle_id=f"recover:{ip}:{scan_time}",
+            module="recover_host_baseline",
+            started_at=started,
+            finished_at=started,
+            completeness=Completeness.COMPLETE,
+            scope=normalize_ports(SENTINEL_TCP_PORTS),
+        )
         sentinel_upsert_baseline_entries(
             network_id,
             identity.target_network,
             identity.gateway_ip,
             identity.gateway_mac,
-            [{"ip": ip, "mac": _get_arp_mac(ip),
-              "ports": list(ports), "last_scan": scan_time}],
+            entries,
             scan_time,
+            context_record=context_to_record(context),
+            observation_rows=build_host_observations(
+                context=context, entries=entries, timestamp=started,
+            ),
         )
         return
 
@@ -554,6 +575,29 @@ def store_recovered_host_baseline(
             (ev["event_id"], ev["timestamp"], ev["type"],
              None, json.dumps(ev["details"]), int(ev.get("resolved", False))),
         )
+        from core.database import _append_sentinel_cycle, _create_sentinel_context_tables
+
+        started = datetime.datetime.now(timezone.utc)
+        context = build_baseline_context(
+            network_id=network_id,
+            cycle_id=f"recover:{ip}:{scan_time}",
+            module="recover_host_baseline",
+            started_at=started,
+            finished_at=started,
+            completeness=Completeness.COMPLETE,
+            scope=normalize_ports(SENTINEL_TCP_PORTS),
+        )
+        recovered_entries = [{"ip": ip, "ports": list(ports)}]
+        _create_sentinel_context_tables(conn.cursor())
+        _append_sentinel_cycle(
+            conn.cursor(),
+            network_id,
+            context_to_record(context),
+            (identity.target_network, identity.gateway_ip, identity.gateway_mac),
+            build_host_observations(
+                context=context, entries=recovered_entries, timestamp=started,
+            ),
+        )
         conn.commit()
     except Exception as exc:
         conn.rollback()
@@ -586,6 +630,13 @@ def learn_baseline(
     back. The internal baseline-initialization event is committed with the
     baseline, so partial initialization is never persisted without its durable
     deferred markers.
+
+    D-11 / T16 (reduced coverage never purges): when force_relearn discovers
+    fewer hosts than the previous baseline knows, the hosts that were not seen
+    keep their reliable entry (ports, MAC, last_scan) instead of being pruned —
+    a confirmed relearn never turns discovery absence into deletion. No
+    observation of this cycle is fabricated for a preserved host: its earlier,
+    more reliable evidence stays dominant in the append-only store.
 
     Args:
         target_network: CIDR to scan.
@@ -666,10 +717,39 @@ def learn_baseline(
         )
         return False
 
+    # Step 2.5 — D-11 / T16: a confirmed relearn never turns discovery absence
+    # into deletion. Hosts of the previous baseline that this cycle did not
+    # discover keep their reliable entry instead of being purged.
+    seen_ips = (
+        {entry["ip"] for entry in successful_entries}
+        | {entry["ip"] for entry in retained_entries}
+    )
+    preserved_entries: List[dict] = []
+    if force_relearn:
+        for ip in sorted(previous):
+            if ip in seen_ips:
+                continue
+            old = previous[ip]
+            preserved_entries.append({
+                "ip": ip,
+                "mac": old.mac,
+                "ports": list(old.ports or []),
+                "last_scan": old.last_scan,
+            })
+        if preserved_entries:
+            display(
+                f"[yellow]{len(preserved_entries)} host(s) of the previous baseline were "
+                "not seen in this reduced discovery and are preserved (no purge on "
+                "reduced coverage).[/yellow]"
+            )
+
     # Step 3 — one transaction for the baseline rows and the durable
     # initialization outcome. The event is required even on full success: an
     # empty deferred list supersedes an older partial outcome after relearn.
-    entries = successful_entries + retained_entries
+    entries = successful_entries + retained_entries + preserved_entries
+    # Only hosts this cycle actually observed or attempted carry evidence of
+    # this cycle; a preserved host keeps its earlier, more reliable observations.
+    observed_entries = successful_entries + retained_entries
     try:
         internal_event = _baseline_initialization_event(
             network_id,
@@ -685,6 +765,26 @@ def learn_baseline(
         )
         return False
 
+    learned_completeness = (
+        Completeness.COMPLETE
+        if not deferred_ips and not retained_entries and not preserved_entries
+        else Completeness.INCOMPLETE
+    )
+    learned_at = datetime.datetime.fromisoformat(now)
+    context = build_baseline_context(
+        network_id=network_id,
+        cycle_id=f"learn:{now}",
+        module="relearn_baseline" if force_relearn else "learn_baseline",
+        started_at=learned_at,
+        finished_at=learned_at,
+        completeness=learned_completeness,
+        scope=normalize_ports(SENTINEL_TCP_PORTS),
+        degradation_reasons=(
+            ("HOST_RETAINED",) if retained_entries else ()
+        )
+        + (("HOST_DEFERRED",) if deferred_ips else ())
+        + (("HOST_UNOBSERVED",) if preserved_entries else ()),
+    )
     try:
         replaced = sentinel_replace_baseline(
             network_id,
@@ -695,6 +795,10 @@ def learn_baseline(
             now,
             replace=force_relearn,
             internal_events=[internal_event],
+            context_record=context_to_record(context),
+            observation_rows=build_host_observations(
+                context=context, entries=observed_entries, timestamp=learned_at,
+            ),
         )
     except SentinelStorageError as exc:
         display(f"[red]{exc}[/red]")
@@ -710,7 +814,7 @@ def learn_baseline(
         )
     display(
         f"[green]Baseline stored — {len(successful_entries)} updated host(s), "
-        f"{len(retained_entries)} retained, {len(deferred_ips)} deferred, "
-        f"identity: {identity}[/green]"
+        f"{len(retained_entries)} retained, {len(preserved_entries)} preserved, "
+        f"{len(deferred_ips)} deferred, identity: {identity}[/green]"
     )
     return True
