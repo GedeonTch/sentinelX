@@ -41,10 +41,10 @@ def _load_entries():
     return json.loads(KB_PATH.read_text(encoding="utf-8"))["entries"]
 
 
-def _make_finding(service, service_version, port=22):
+def _make_finding(service, service_version, port=22, module="tcp_scan"):
     return Finding(
         session_id="session-test",
-        module="tcp_scan",
+        module=module,
         target_ip="192.168.1.1",
         target_port=port,
         target_service=service,
@@ -158,8 +158,10 @@ class TestSnmpRemoval:
         assert _lookup_cve("snmp", "", None, kb_entries=_load_entries()) is None
 
     def test_misconfig_snmp_detection_still_fires(self):
-        finding = _make_finding("snmp", "", port=161)
-        result = _check_snmp_exposed({161: finding}, "192.168.1.1", "session-test")
+        finding = _make_finding("snmp", "", port=161, module="udp_scan")
+        result = _check_snmp_exposed(
+            {(finding.target_ip, "udp", 161): finding}, "192.168.1.1", "session-test"
+        )
         assert result is not None
         assert RULE_SNMP_EXPOSED in result.module
         assert result.severity == Severity.MEDIUM
