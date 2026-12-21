@@ -66,12 +66,14 @@ from sentinel.arp_probe import ArpProbeStatus
 from sentinel.baseline import (
     BASELINE_INITIALIZATION_EVENT,
     BaselineEntry,
+    IdentityResolution,
     NetworkIdentity,
     baseline_exists,
     compute_network_id,
     detect_network_identity,
     get_baseline,
     learn_baseline,
+    resolve_network_identity,
     store_recovered_host_baseline,
 )
 from sentinel.monitor import (
@@ -128,6 +130,11 @@ def start(
     The baseline persists in ~/.netlab/sentinel/<network_id>.db regardless
     of how many times Sentinel is started or stopped.
 
+    SENTINEL-NETID-01: the observed identity is resolved before any
+    persistent creation. If the gateway identity is UNKNOWN (incomplete or
+    contradicted observation), startup stops cleanly with a diagnostic and
+    creates no database, baseline, session, lock or owner.
+
     Args:
         target_network: CIDR to monitor (e.g. "192.168.1.0/24").
         session_id:     Optional override for run session ID.
@@ -140,18 +147,41 @@ def start(
 
     interval = _load_interval()
 
-    # Step 1 — detect network identity and compute stable network_id
+    # Step 1 — detect network identity and compute stable network_id.
+    # SENTINEL-NETID-01 (R2/R3/R4): the observed identity must be resolved
+    # and classified (KNOWN / UNKNOWN) BEFORE any lock, database, session or
+    # owner creation. An observation that does not establish a complete,
+    # reliable gateway identity (empty gateway_ip and/or empty gateway_mac),
+    # or whose complete triplet conflicts with existing databases without
+    # reliable proof of a real gateway change, is UNKNOWN and must not be
+    # turned into a new, persistent network_id: doing so creates a second,
+    # fragmenting baseline under a speculative identifier. Only KNOWN
+    # (exact match with an existing identity, or first reliable observation
+    # with no existing database for the target network) may proceed to
+    # create persistent state.
     display(f"[cyan]Detecting network identity for {target_network}...[/cyan]")
     identity = detect_network_identity(target_network)
-    network_id = compute_network_id(identity)
+    resolution: IdentityResolution = resolve_network_identity(target_network, identity)
     display(f"[dim]Identity: {identity}[/dim]")
-    display(f"[dim]Network ID: {network_id}[/dim]")
 
-    if not identity.gateway_ip:
+    if resolution.status == "UNKNOWN":
+        # No persistent database, baseline, event, session, lock or owner is
+        # created or reserved under a speculative identifier. The startup
+        # stops cleanly here, before any of those creations (see R2), and
+        # tells the user exactly why nothing was done and what to check.
         display(
-            "[yellow]Warning: could not determine gateway IP. "
-            "Network identity is partial.[/yellow]"
+            f"[red]Network identity UNKNOWN: {resolution.reason}[/red]"
         )
+        display(
+            "[red]Sentinel start stopped: no network database, baseline, session "
+            "or owner was created. Check that the target network is reachable "
+            "and that its gateway is resolvable (routing table and neighbour "
+            "cache), then relaunch.[/red]"
+        )
+        raise LifecycleError("network identity UNKNOWN; startup stopped before any persistent creation")
+
+    network_id = resolution.network_id
+    display(f"[dim]Network ID: {network_id}[/dim]")
 
     # Acquire before any network/session data mutation. Held through finalization.
     with network_lock(network_id):

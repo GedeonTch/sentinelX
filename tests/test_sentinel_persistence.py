@@ -40,6 +40,12 @@ def isolated(tmp_path, monkeypatch):
     monkeypatch.setattr(db, 'get_db_path', session_path)
     monkeypatch.setattr(db, 'get_sentinel_db_path', network_path)
     monkeypatch.setattr(manager, 'list_sentinel_network_ids', lambda: [NETWORK])
+    monkeypatch.setattr(
+        'sentinel.baseline.list_sentinel_network_ids',
+        lambda: sorted(p.stem for p in (tmp_path / 'sentinel').glob('*.db'))
+        if (tmp_path / 'sentinel').is_dir() else [],
+    )
+    monkeypatch.setattr('core.storage_paths.resolve_home', lambda: tmp_path)
     monkeypatch.setattr(manager.datetime, 'datetime', FixedDatetime)
     monkeypatch.setattr(socket, 'socket', Mock(side_effect=AssertionError('No real network')))
     monkeypatch.setattr(subprocess, 'Popen', Mock(side_effect=AssertionError('No real subprocess scan')))

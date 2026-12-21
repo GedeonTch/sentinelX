@@ -32,6 +32,8 @@ def eventually(predicate, timeout=12):
 @pytest.fixture
 def lab(tmp_path, monkeypatch):
     monkeypatch.setattr(db, '_real_user_home', lambda: tmp_path)
+    # SENTINEL-NETID-01: lock/control paths go through storage_paths.resolve_home().
+    monkeypatch.setattr('core.storage_paths.resolve_home', lambda: tmp_path)
     processes = []
     logs = []
 
@@ -837,6 +839,12 @@ def test_failed_network_init_does_not_create_or_replace_storage(lab, monkeypatch
         before = path.read_bytes()
         inode = path.stat().st_ino
     monkeypatch.setattr(manager, 'detect_network_identity', lambda target: IDENTITY)
+    # SENTINEL-NETID-01: an unreadable existing Sentinel DB now stops start()
+    # as UNKNOWN before init_sentinel_db is reached. Keep exercising the init
+    # failure path here by resolving the identity as KNOWN explicitly.
+    monkeypatch.setattr(manager, 'resolve_network_identity', lambda target, identity: manager.IdentityResolution(
+        status='KNOWN', identity=identity, network_id=NETWORK,
+        reason='test fixture', evidence='existing_exact_match', candidates=0))
     original = RuntimeError('original startup failure')
     def failed(*args, **kwargs):
         raise original
