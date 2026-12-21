@@ -41,11 +41,12 @@ from core.assessment import (
     compute_assessment_completeness,
     compute_discovery_state,
 )
-from core.database import get_findings, get_scan_outcomes, get_session
+from core.database import get_findings, get_scan_contexts, get_scan_outcomes, get_session
 from core.finding import Finding, Severity
 from core.logger import display
 from core.risk_scorer import FORMULA_DESCRIPTION
 from core import storage_paths
+from reports.technique_projection import build_technique_projection
 
 
 # ---------------------------------------------------------------------------
@@ -95,6 +96,7 @@ def generate_report(
         session = get_session(session_id)
         # Scan outcomes only feed the HTML completeness indicators (T20).
         scan_outcomes = get_scan_outcomes(session_id) if format == "html" else None
+        scan_contexts = get_scan_contexts(session_id) if format == "html" else None
     except Exception:
         display(f"[red]Session '{session_id}' not found or DB error.[/red]")
         return False
@@ -115,7 +117,10 @@ def generate_report(
 
     if format == "json":
         return _generate_json(findings, session, output)
-    return _generate_html(findings, session, output, scan_outcomes=scan_outcomes)
+    return _generate_html(
+        findings, session, output,
+        scan_outcomes=scan_outcomes, scan_contexts=scan_contexts,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -166,6 +171,7 @@ def _generate_html(
     session: dict,
     output: Path,
     scan_outcomes: Optional[List[dict]] = None,
+    scan_contexts: Optional[List[dict]] = None,
 ) -> bool:
     """Generate a full HTML report with SentinelX design.
 
@@ -178,6 +184,8 @@ def _generate_html(
         output:        Output file path.
         scan_outcomes: Rows from get_scan_outcomes(), or None when the session
                        has no reliable scan data (legacy session).
+        scan_contexts: Stored context records of the session, or None when the
+                       database predates the table (legacy session).
 
     Returns:
         bool: True on success.
@@ -221,7 +229,10 @@ def _generate_html(
         completeness = compute_assessment_completeness(
             observed_ips, _tcp_completed_ips(scan_outcomes),
         )
-        machines = _build_machines(findings, observed_ips, host_map, scan_outcomes)
+        machines = _build_machines(
+            findings, observed_ips, host_map, scan_outcomes,
+            technique_by_target=build_technique_projection(scan_contexts),
+        )
 
         rendered = template.render(
             session=session,
@@ -465,8 +476,10 @@ def _build_machines(
     observed_ips: List[str],
     host_map: dict,
     scan_outcomes: Optional[List[dict]],
+    technique_by_target: Optional[dict] = None,
 ) -> List[dict]:
     """One entry per observed machine, for the per-machine section."""
+    technique_by_target = technique_by_target or {}
     legacy = scan_outcomes is None
     outcomes = _host_outcomes(scan_outcomes)
 
@@ -498,6 +511,7 @@ def _build_machines(
             "udp_ports": sorted(open_udp.get(ip, set())),
             "security_count": security_count.get(ip, 0),
             "inventory_count": inventory_count.get(ip, 0),
+            "technique": technique_by_target.get(ip, {}),
         })
     return machines
 
