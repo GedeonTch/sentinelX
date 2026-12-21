@@ -210,7 +210,7 @@ def _record_findings(domain: str, outcomes: List[DnsOutcome], session_id: str) -
             exposure=Exposure.INTERNAL,
             evidence=Evidence(
                 raw=f"{domain} {outcome.record_type} — {authority}\n" + "\n".join(values),
-                command=f"dig {domain} {outcome.record_type}",
+                command=f"dnspython resolver.resolve('{domain}', '{outcome.record_type}')",
             ),
         ))
     return findings
@@ -234,7 +234,7 @@ def _ptr_findings(pairs: List[Tuple[str, str]], session_id: str,
             exposure=Exposure.INTERNAL,
             evidence=Evidence(
                 raw=f"PTR {ip} → {hostname}",
-                command=f"dig -x {ip}",
+                command=f"dnspython resolver.resolve(reverse_name('{ip}'), 'PTR')",
             ),
         ))
     return findings
