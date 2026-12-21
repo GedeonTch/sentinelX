@@ -17,6 +17,7 @@ from core.finding import (
     FindingStatus,
 )
 from detect.udp_scan import (
+    UDP_COMPLETENESS_UNAVAILABLE_MESSAGE,
     UdpScanCancelled,
     UdpScanFailed,
     udp_scan,
@@ -33,15 +34,26 @@ import xml.etree.ElementTree as ET
 
 
 class TestUdpPrivilegeHandling:
-    def test_udp_command_keeps_privileged_operation_explicit(self):
+    def test_udp_command_uses_targeted_sudo_on_linux_non_root(self, monkeypatch):
+        from core import nmap_privileges
+
+        monkeypatch.setattr(nmap_privileges, "is_linux", lambda: True)
+        monkeypatch.setattr(nmap_privileges, "effective_uid", lambda: 1000)
+        monkeypatch.setattr(
+            nmap_privileges.shutil, "which",
+            lambda name: "/usr/bin/sudo" if name == "sudo" else None,
+        )
+
         completed = subprocess.CompletedProcess(
             args=["nmap"], returncode=0, stdout=UDP_XML_EMPTY, stderr=""
         )
         with patch("detect.udp_scan.subprocess.run", return_value=completed) as run:
             _run_nmap_udp("192.0.2.10", "normal", "161")
         command = run.call_args.args[0]
+        assert command[0].endswith("sudo")
+        assert command[1] == "nmap"
         assert "-sU" in command
-        assert "sudo" not in command
+        assert "-E" not in command
 
     def test_udp_nonzero_exit_is_failure_not_empty_success(self):
         completed = subprocess.CompletedProcess(
@@ -51,51 +63,65 @@ class TestUdpPrivilegeHandling:
         with patch("detect.udp_scan.subprocess.run", return_value=completed):
             assert _run_nmap_udp("192.0.2.10", "normal", "161") is None
 
+    def test_profiles_do_not_advertise_an_inert_version_scan(self):
+        """D-5: --version-intensity is inert without -sV and must be removed."""
+        from detect.udp_scan import PROFILE_FLAGS
 
-UDP_XML_ONE_OPEN = """<?xml version="1.0"?>
-<nmaprun>
-  <host>
-    <address addr="192.168.1.1" addrtype="ipv4"/>
-    <ports>
+        for profile, flags in PROFILE_FLAGS.items():
+            assert "--version-intensity" not in flags, profile
+            assert "-sV" not in flags, profile
+
+
+def _udp_xml(
+    ports_xml: str,
+    numservices: int,
+    *,
+    host_state: str = "up",
+    timedout: bool = False,
+    finished: bool = True,
+) -> str:
+    """Build a minimal nmap UDP XML document with a complete port table."""
+    timedout_attr = ' timedout="true"' if timedout else ""
+    runstats = (
+        '<runstats><finished exit="success"/>'
+        '<hosts up="1" down="0" total="1"/></runstats>'
+        if finished
+        else "<runstats/>"
+    )
+    return (
+        '<?xml version="1.0"?>'
+        "<nmaprun>"
+        f'<scaninfo type="udp" protocol="udp" numservices="{numservices}" '
+        f'services="1-{numservices}"/>'
+        f'<host{timedout_attr}>'
+        f'<status state="{host_state}"/>'
+        '<address addr="192.168.1.1" addrtype="ipv4"/>'
+        f"<ports>{ports_xml}</ports>"
+        "</host>"
+        f"{runstats}"
+        "</nmaprun>"
+    )
+
+
+UDP_XML_ONE_OPEN = _udp_xml("""
       <port protocol="udp" portid="53">
         <state state="open" reason="udp-response"/>
         <service name="domain" product="dnsmasq" version="2.86" method="probed"/>
-      </port>
-    </ports>
-  </host>
-</nmaprun>"""
+      </port>""", 1)
 
-UDP_XML_OPEN_FILTERED = """<?xml version="1.0"?>
-<nmaprun>
-  <host>
-    <address addr="192.168.1.1" addrtype="ipv4"/>
-    <ports>
+UDP_XML_OPEN_FILTERED = _udp_xml("""
       <port protocol="udp" portid="161">
         <state state="open|filtered" reason="no-response"/>
         <service name="snmp" method="table"/>
-      </port>
-    </ports>
-  </host>
-</nmaprun>"""
+      </port>""", 1)
 
-UDP_XML_CLOSED = """<?xml version="1.0"?>
-<nmaprun>
-  <host>
-    <address addr="192.168.1.1" addrtype="ipv4"/>
-    <ports>
+UDP_XML_CLOSED = _udp_xml("""
       <port protocol="udp" portid="69">
         <state state="closed" reason="port-unreach"/>
         <service name="tftp" method="table"/>
-      </port>
-    </ports>
-  </host>
-</nmaprun>"""
+      </port>""", 1)
 
-UDP_XML_MIXED = """<?xml version="1.0"?>
-<nmaprun>
-  <host>
-    <address addr="192.168.1.1" addrtype="ipv4"/>
-    <ports>
+UDP_XML_MIXED = _udp_xml("""
       <port protocol="udp" portid="53">
         <state state="open" reason="udp-response"/>
         <service name="domain" method="probed"/>
@@ -107,12 +133,16 @@ UDP_XML_MIXED = """<?xml version="1.0"?>
       <port protocol="udp" portid="69">
         <state state="closed" reason="port-unreach"/>
         <service name="tftp" method="table"/>
-      </port>
-    </ports>
-  </host>
-</nmaprun>"""
+      </port>""", 3)
 
-UDP_XML_EMPTY = """<?xml version="1.0"?><nmaprun></nmaprun>"""
+# Complete scan, no open port: the three planned ports are summarised by nmap.
+UDP_XML_EMPTY = _udp_xml("""
+      <extraports state="closed" count="3">
+        <extrareasons reason="port-unreach" count="3"/>
+      </extraports>""", 3)
+
+# Well-formed but semantically incomplete: must be refused by udp_scan().
+UDP_XML_SEMANTICALLY_EMPTY = '<?xml version="1.0"?><nmaprun></nmaprun>'
 
 
 # ---------------------------------------------------------------------------
@@ -153,9 +183,17 @@ class TestParseUdpXml:
         findings = _parse_udp_xml(UDP_XML_EMPTY, "192.168.1.1", "session-test")
         assert findings == []
 
-    def test_malformed_xml_returns_empty(self):
-        findings = _parse_udp_xml("not xml <<<", "192.168.1.1", "session-test")
-        assert findings == []
+    def test_malformed_xml_refuses_instead_of_returning_empty(self):
+        """CRITICAL: invalid XML proves nothing and must not become []."""
+        with pytest.raises(UdpScanFailed, match="Invalid nmap UDP XML output"):
+            _parse_udp_xml("not xml <<<", "192.168.1.1", "session-test")
+
+    def test_invalid_portid_refuses_instead_of_coercing_to_zero(self):
+        xml = """<nmaprun><host><address addr="192.168.1.1" addrtype="ipv4"/>
+        <ports><port protocol="udp" portid="not-a-port">
+        <state state="open" reason="udp-response"/></port></ports></host></nmaprun>"""
+        with pytest.raises(UdpScanFailed, match="Invalid UDP portid"):
+            _parse_udp_xml(xml, "192.168.1.1", "session-test")
 
 
 # ---------------------------------------------------------------------------
@@ -218,10 +256,75 @@ class TestUdpScan:
             with pytest.raises(UdpScanFailed):
                 udp_scan("192.168.1.1", "session-test")
 
+    def test_well_formed_but_semantically_empty_xml_raises(self):
+        # Regression: <nmaprun/> proves nothing about a completed UDP scan.
+        with patch("detect.udp_scan._run_nmap_udp",
+                   return_value=UDP_XML_SEMANTICALLY_EMPTY):
+            with pytest.raises(UdpScanFailed):
+                udp_scan("192.168.1.1", "session-test", auto_confirm=True)
+
+    def test_missing_finished_marker_raises(self):
+        xml = _udp_xml("""<port protocol="udp" portid="53">
+            <state state="closed"/></port>""", 1, finished=False)
+        with patch("detect.udp_scan._run_nmap_udp", return_value=xml):
+            with pytest.raises(UdpScanFailed):
+                udp_scan("192.168.1.1", "session-test", auto_confirm=True)
+
+    def test_partial_port_table_raises(self):
+        xml = _udp_xml("""<port protocol="udp" portid="53">
+            <state state="open"/></port>""", 2)
+        with patch("detect.udp_scan._run_nmap_udp", return_value=xml):
+            with pytest.raises(UdpScanFailed):
+                udp_scan("192.168.1.1", "session-test", auto_confirm=True)
+
+    def test_invalid_extraports_count_raises(self):
+        xml = _udp_xml("""<extraports state="closed" count="x"/>""", 1)
+        with patch("detect.udp_scan._run_nmap_udp", return_value=xml):
+            with pytest.raises(UdpScanFailed):
+                udp_scan("192.168.1.1", "session-test", auto_confirm=True)
+
+    def test_extraports_without_state_raises(self):
+        xml = _udp_xml("""<extraports count="1"/>""", 1)
+        with patch("detect.udp_scan._run_nmap_udp", return_value=xml):
+            with pytest.raises(UdpScanFailed):
+                udp_scan("192.168.1.1", "session-test", auto_confirm=True)
+
+    def test_explicit_port_without_state_raises(self):
+        # Regression (review round 2): a port entry without a <state> must not
+        # be counted, otherwise an incomplete table could still pass as a
+        # successful empty scan.
+        xml = _udp_xml("""<port protocol="udp" portid="53"/>""", 1)
+        with patch("detect.udp_scan._run_nmap_udp", return_value=xml):
+            with pytest.raises(UdpScanFailed):
+                udp_scan("192.168.1.1", "session-test", auto_confirm=True)
+
+    def test_host_down_raises(self):
+        xml = _udp_xml("", 1, host_state="down")
+        with patch("detect.udp_scan._run_nmap_udp", return_value=xml):
+            with pytest.raises(UdpScanFailed):
+                udp_scan("192.168.1.1", "session-test", auto_confirm=True)
+
+    def test_timedout_host_raises(self):
+        xml = _udp_xml("""<extraports state="closed" count="1"/>""", 1,
+                       timedout=True)
+        with patch("detect.udp_scan._run_nmap_udp", return_value=xml):
+            with pytest.raises(UdpScanFailed):
+                udp_scan("192.168.1.1", "session-test", auto_confirm=True)
+
     def test_valid_empty_xml_returns_empty(self):
         with patch("detect.udp_scan.typer.confirm", return_value=True), \
              patch("detect.udp_scan._run_nmap_udp", return_value=UDP_XML_EMPTY):
             assert udp_scan("192.168.1.1", "session-test") == []
+
+    def test_extraports_and_explicit_ports_are_counted_together(self):
+        xml = _udp_xml("""
+            <extraports state="closed" count="2"/>
+            <port protocol="udp" portid="53">
+              <state state="open" reason="udp-response"/>
+            </port>""", 3)
+        with patch("detect.udp_scan._run_nmap_udp", return_value=xml):
+            result = udp_scan("192.168.1.1", "session-test", auto_confirm=True)
+        assert [f.target_port for f in result] == [53]
 
     def test_open_udp_port_returns_finding(self):
         with patch("detect.udp_scan.typer.confirm", return_value=True), \
@@ -229,6 +332,19 @@ class TestUdpScan:
             result = udp_scan("192.168.1.1", "session-test")
         assert len(result) == 1
         assert result[0].target_port == 53
+
+    def test_message_never_claims_completeness(self):
+        """R2.2 §C.8: the exact message, both with and without Findings."""
+        for xml in (UDP_XML_ONE_OPEN, UDP_XML_EMPTY):
+            with patch("detect.udp_scan.typer.confirm", return_value=True), \
+                 patch("detect.udp_scan._run_nmap_udp", return_value=xml), \
+                 patch("detect.udp_scan.display") as shown:
+                udp_scan("192.168.1.1", "session-test")
+            messages = [str(call.args[0]) for call in shown.call_args_list if call.args]
+            assert any(UDP_COMPLETENESS_UNAVAILABLE_MESSAGE in m for m in messages)
+        assert UDP_COMPLETENESS_UNAVAILABLE_MESSAGE == (
+            "UDP scan finished — SCAN-01 gate unavailable; coverage not certified."
+        )
 
     def test_all_findings_risk_score_none(self):
         with patch("detect.udp_scan.typer.confirm", return_value=True), \

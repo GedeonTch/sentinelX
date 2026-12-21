@@ -21,6 +21,7 @@ Tables:
     baseline  — Sentinel normal state per asset
     events    — Sentinel detected events
     scan_outcomes — per-machine outcome of each scan module (T20)
+    scan_run_details — append-only per-run proof metadata (SCAN-01 D-8)
 """
 
 import sqlite3
@@ -164,6 +165,9 @@ def get_connection(session_id: str) -> sqlite3.Connection:
     db_path = ensure_session_storage(session_id)
     conn = sqlite3.connect(str(db_path))
     conn.row_factory = sqlite3.Row
+    # Explicit bounded wait instead of SQLite's implicit 5 s: concurrent
+    # writers now fail predictably or wait a bounded time (SCAN-01 D-13).
+    conn.execute("PRAGMA busy_timeout = 5000")
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA foreign_keys=ON")
     return conn
@@ -428,6 +432,7 @@ def _finding_to_row(finding: Finding) -> tuple:
     evidence_json = json.dumps({
         "raw": finding.evidence.raw,
         "command": finding.evidence.command,
+        "run_ref": getattr(finding.evidence, "run_ref", ""),
     })
 
     explanation_json: Optional[str] = None
@@ -490,6 +495,7 @@ def _row_to_finding(row: sqlite3.Row) -> Finding:
         evidence=Evidence(
             raw=evidence_data.get("raw", ""),
             command=evidence_data.get("command", ""),
+            run_ref=evidence_data.get("run_ref", ""),
         ),
         explanation=Explanation(
             what=explanation_data["what"],
@@ -849,6 +855,184 @@ def get_scan_outcomes(session_id: str) -> Optional[List[dict]]:
             "ORDER BY target_ip, module"
         ).fetchall()
         return [dict(row) for row in rows]
+    finally:
+        conn.close()
+
+
+# ---------------------------------------------------------------------------
+# Scan run details — append-only proof of each scan execution (SCAN-01 D-8)
+# ---------------------------------------------------------------------------
+
+# scan_outcomes keeps exactly four columns (T20 contract). The richer run
+# metadata lives in a separate append-only table created lazily so that
+# init_db's historic table set stays unchanged for existing sessions.
+_SCAN_RUN_DETAILS_DDL = """
+    CREATE TABLE IF NOT EXISTS scan_run_details (
+        id            INTEGER PRIMARY KEY AUTOINCREMENT,
+        session_id    TEXT NOT NULL,
+        target_ip     TEXT NOT NULL,
+        phase         TEXT NOT NULL,
+        protocol      TEXT NOT NULL,
+        run_ref       TEXT NOT NULL,
+        argv_redacted TEXT NOT NULL DEFAULT '',
+        returncode    INTEGER,
+        completeness  TEXT NOT NULL,
+        scope_signature TEXT,
+        defect_reasons  TEXT NOT NULL DEFAULT '',
+        timed_out     INTEGER NOT NULL DEFAULT 0,
+        cancelled     INTEGER NOT NULL DEFAULT 0,
+        launch_error  TEXT,
+        started_at    TEXT,
+        finished_at   TEXT,
+        duration      REAL,
+        created_at    TEXT NOT NULL,
+        UNIQUE (session_id, phase, target_ip, protocol, run_ref)
+    )
+"""
+
+
+def _create_scan_run_details_table(cursor: sqlite3.Cursor) -> None:
+    """Create the append-only scan_run_details table when it is missing."""
+    cursor.execute(_SCAN_RUN_DETAILS_DDL)
+    cursor.execute(
+        "CREATE INDEX IF NOT EXISTS idx_scan_run_details_target "
+        "ON scan_run_details (session_id, target_ip, phase)"
+    )
+
+
+def save_scan_run_detail(
+    session_id: str,
+    *,
+    target_ip: str,
+    phase: str,
+    protocol: str,
+    run_ref: str,
+    completeness: str,
+    argv_redacted: str = "",
+    returncode: Optional[int] = None,
+    scope_signature: Optional[str] = None,
+    defect_reasons: str = "",
+    timed_out: bool = False,
+    cancelled: bool = False,
+    launch_error: Optional[str] = None,
+    started_at: Optional[str] = None,
+    finished_at: Optional[str] = None,
+    duration: Optional[float] = None,
+) -> None:
+    """Append one row describing a single scan execution.
+
+    Append-only: a retried scan gets a new ``run_ref`` and a new row; an
+    identical ``(session, phase, target, protocol, run_ref)`` is ignored
+    instead of overwritten. No destructive migration or backfill is performed.
+    """
+    import datetime
+    from datetime import timezone
+
+    from core.scan_context import Completeness
+
+    _validate_session_id(session_id)
+    if not target_ip or not phase or not protocol or not run_ref:
+        raise ValueError("A scan run detail needs target_ip, phase, protocol and run_ref.")
+    if protocol not in ("tcp", "udp"):
+        raise ValueError(f"Unknown scan protocol: {protocol!r}")
+    try:
+        completeness_value = Completeness(completeness).value
+    except ValueError as exc:
+        raise ValueError(f"Unknown completeness: {completeness!r}") from exc
+    if returncode is not None and (
+        not isinstance(returncode, int) or isinstance(returncode, bool)
+    ):
+        raise ValueError("returncode must be an int or None.")
+    if duration is not None and duration < 0:
+        raise ValueError("duration must be >= 0.")
+
+    created_at = datetime.datetime.now(timezone.utc).isoformat()
+    conn = get_connection(session_id)
+    try:
+        cursor = conn.cursor()
+        _create_scan_run_details_table(cursor)
+        cursor.execute(
+            """
+            INSERT OR IGNORE INTO scan_run_details (
+                session_id, target_ip, phase, protocol, run_ref,
+                argv_redacted, returncode, completeness, scope_signature,
+                defect_reasons, timed_out, cancelled, launch_error,
+                started_at, finished_at, duration, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                session_id,
+                target_ip,
+                phase,
+                protocol,
+                run_ref,
+                argv_redacted,
+                returncode,
+                completeness_value,
+                scope_signature,
+                defect_reasons,
+                1 if timed_out else 0,
+                1 if cancelled else 0,
+                launch_error,
+                started_at,
+                finished_at,
+                duration,
+                created_at,
+            ),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def get_scan_run_details(session_id: str) -> Optional[List[dict]]:
+    """Return every recorded run detail for a session, newest last.
+
+    Returns ``None`` when the session has no scan_run_details table, which is
+    the case for sessions created before SCAN-01 Lot 2. Callers must treat
+    ``None`` as "no proof recorded" (UNKNOWN), never as "no scan happened".
+    """
+    conn = get_connection(session_id)
+    try:
+        table = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'scan_run_details'"
+        ).fetchone()
+        if table is None:
+            return None
+        rows = conn.execute(
+            "SELECT session_id, target_ip, phase, protocol, run_ref, "
+            "argv_redacted, returncode, completeness, scope_signature, "
+            "defect_reasons, timed_out, cancelled, launch_error, "
+            "started_at, finished_at, duration, created_at "
+            "FROM scan_run_details WHERE session_id = ? ORDER BY id",
+            (session_id,),
+        ).fetchall()
+        return [dict(row) for row in rows]
+    finally:
+        conn.close()
+
+
+def get_scan_run_detail(session_id: str, run_ref: str) -> Optional[dict]:
+    """Return the single scan_run_details row for ``run_ref``, or None."""
+    if not run_ref:
+        return None
+    conn = get_connection(session_id)
+    try:
+        table = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'scan_run_details'"
+        ).fetchone()
+        if table is None:
+            return None
+        row = conn.execute(
+            "SELECT session_id, target_ip, phase, protocol, run_ref, "
+            "argv_redacted, returncode, completeness, scope_signature, "
+            "defect_reasons, timed_out, cancelled, launch_error, "
+            "started_at, finished_at, duration, created_at "
+            "FROM scan_run_details WHERE session_id = ? AND run_ref = ? "
+            "ORDER BY id LIMIT 1",
+            (session_id, run_ref),
+        ).fetchone()
+        return dict(row) if row else None
     finally:
         conn.close()
 

@@ -32,7 +32,6 @@ import tempfile
 from dataclasses import dataclass
 from typing import Any, List, Optional, Tuple
 
-import typer
 from rich.markup import escape
 
 from core.dependencies import ENUM4LINUX_NG_PYTHON, ENUM4LINUX_NG_SCRIPT, _resolve_tool_path
@@ -105,26 +104,26 @@ class SmbEnumerationResult:
 def smb_enum(target_ip: str, session_id: str) -> List[Finding]:
     """Enumerate SMB shares and domain info on a Windows host.
 
-    Asks for (y/n) confirmation before running enum4linux-ng. Returns an
-    empty list when the tool is missing, the user cancels, or the run fails.
-    A failed run is displayed as an explicit error, distinct from the message
-    "no shares or domain info" that is shown only after a successful, empty
-    analysis. Never raises for those cases. Use run_smb_enum() when the caller
-    must tell a failure apart from an empty result.
+    Convenience wrapper around run_smb_enum() for callers that only need
+    a list of Findings and do not need to distinguish a failed run from
+    an empty result. The confirmation prompt is the caller's responsibility;
+    this wrapper does not ask for confirmation.
 
     Args:
         target_ip: IPv4 address of the Windows host.
         session_id: Current audit session ID.
 
     Returns:
-        List[Finding]: One Finding per detected share, plus one domain
-        Finding when domain information is available.
+        List[Finding]: Findings from the enumeration, or [] on failure/no result.
     """
     return run_smb_enum(target_ip, session_id) or []
 
 
 def run_smb_enum(target_ip: str, session_id: str) -> Optional[List[Finding]]:
     """Run the SMB enumeration once and report its outcome without ambiguity.
+
+    The caller is responsible for obtaining user confirmation before calling
+    this function. This function never asks for confirmation itself.
 
     Args:
         target_ip: IPv4 address of the Windows host.
@@ -134,21 +133,14 @@ def run_smb_enum(target_ip: str, session_id: str) -> Optional[List[Finding]]:
         None: the enumeration failed or could not start (tool missing,
             timeout, non-zero exit, unreadable export). The explicit red
             message has already been displayed.
-        []: the user cancelled, or the analysis completed with no Finding.
-        List[Finding]: the analysis completed with Findings.
+        []: the enumeration completed successfully with no Finding.
+        List[Finding]: the enumeration completed with Findings.
 
     Never raises for those cases.
     """
     if _resolve_tool_path("enum4linux-ng") is None:
         display("[red]enum4linux-ng not found. Run 'netlab doctor'.[/red]")
         return None
-
-    confirmed = typer.confirm(
-        f"[smb_enum] Enumerate SMB shares, users and domain on {target_ip}?"
-    )
-    if not confirmed:
-        display("[yellow]SMB enumeration cancelled.[/yellow]")
-        return []
 
     display(f"[cyan]Starting enum4linux-ng on {target_ip}...[/cyan]")
     raw_output = _run_enum4linux_ng(target_ip)

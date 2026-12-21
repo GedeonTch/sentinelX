@@ -506,6 +506,7 @@ class TestScan:
         side_effect=None,
         expose_mocks=False,
         close_session_side_effect=None,
+        extra_args=None,
     ):
         import core.database as db
 
@@ -538,7 +539,7 @@ class TestScan:
 
             result = runner.invoke(
                 app,
-                ["scan", "--target", "192.168.1.0/24"],
+                ["scan", "--target", "192.168.1.0/24"] + list(extra_args or []),
                 # Global consent, then one batch consent for TCP and one for UDP.
                 input="y\ny\ny\n",
             )
@@ -571,6 +572,29 @@ class TestScan:
         close_session.assert_called_once_with(
             close_session.call_args.args[0], status="completed", discover_status="EMPTY"
         )
+
+    def test_strict_exit_empty_discovery_returns_two(self):
+        result = self._run_scan_with_discovery_outcome(
+            return_value=[], extra_args=["--strict-exit"]
+        )
+        assert result.exit_code == 2
+        assert "discover [EMPTY]" in result.output
+
+    def test_strict_exit_partial_pipeline_returns_three(self):
+        result = PipelineResult()
+        result.add("session", "ok")
+        result.add("discover", "ok")
+        result.add("tcp_scan", "partial")
+        assert result.exit_code(True) == 3
+        # Default compatibility is unchanged: PARTIAL still exits 0.
+        assert result.exit_code(False) == 0
+
+    def test_strict_exit_failure_is_one_in_both_modes(self):
+        result = PipelineResult()
+        result.add("session", "ok")
+        result.add("discover", "failed")
+        assert result.exit_code(True) == 1
+        assert result.exit_code(False) == 1
 
     def test_discover_user_cancellation_is_cancelled(self):
         result, tcp_scan, udp_scan, close_session = self._run_scan_with_discovery_outcome(
@@ -916,8 +940,8 @@ class TestFindingsList:
 
         assert result.exit_code == 0
         assert "tcp_scan" in result.output
-        # The ID column may be truncated by Rich at narrow widths; check the 7-char prefix.
-        assert format_finding_id(f.id)[:7] in result.output
+        # The full formatted ID stays visible at narrow widths (compact rendering).
+        assert format_finding_id(f.id) in result.output
         assert f.id not in result.output
 
     def test_findings_list_requires_session(self):
@@ -963,7 +987,7 @@ def _list_saved_findings(tmp_path: Path, findings: list):
 
 
 def _list_findings_in_memory(findings: list):
-    """Run `netlab findings list` with get_findings() returning `findings` as given."""
+    """Run ``netlab findings list`` with get_findings() returning ``findings`` as given."""
     with patch("core.database.get_findings", return_value=findings):
         return runner.invoke(app, ["findings", "list", "--session", "session-001"])
 
@@ -1135,6 +1159,365 @@ class TestFindingsListGroupedByMachine:
         assert "Confidence" in out
         assert "Confiden…" not in out
         _assert_confidence_rows(out, findings)
+
+
+
+# ---------------------------------------------------------------------------
+# findings list — enrichment (Version, CVE(s), CVSS max, Score columns)
+# ---------------------------------------------------------------------------
+
+def _capture_rendering_at_width(renderer, findings: list, width: int) -> str:
+    """Render findings at a given terminal width and return plain text."""
+    import core.logger
+    buffer = StringIO()
+    console = Console(file=buffer, width=width, color_system=None)
+    with patch.object(core.logger, "_console", console):
+        renderer(findings)
+    return buffer.getvalue()
+
+
+def _row_containing(output: str, needle: str) -> str:
+    """Return the single rendered line that contains ``needle``."""
+    matches = [line for line in output.splitlines() if needle in line]
+    assert len(matches) == 1, f"expected one line with {needle!r}, got {len(matches)}:\n{output}"
+    return matches[0]
+
+
+def _assert_enriched_fields_visible(output: str, finding: Finding) -> None:
+    """Assert the full ID and every essential field appear in the rendered output."""
+    assert format_finding_id(finding.id) in output
+    for expected in (
+        finding.severity.value,
+        finding.confidence.name,
+        finding.module,
+        finding.target_service or "—",
+        finding.service_version or "—",
+        finding.status.value,
+    ):
+        assert expected in output, f"missing {expected!r} in output:\n{output}"
+    for cve in finding.cve_refs or ["—"]:
+        assert cve in output
+    cvss = f"{finding.cvss_score:.1f}" if finding.cvss_score is not None else "—"
+    score = f"{finding.risk_score:.1f}" if finding.risk_score is not None else "—"
+    assert cvss in output
+    assert score in output
+
+
+def _render_enriched_finding(**overrides) -> Finding:
+    """Finding fixture with every enriched field populated, unless overridden."""
+    defaults = dict(
+        id="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        module="tcp_scan",
+        target_ip="10.0.0.5",
+        target_port=443,
+        target_service="https",
+        service_version="Apache 2.4.49",
+        cve_refs=["CVE-2021-41773", "CVE-2021-42013"],
+        cvss_score=9.8,
+        risk_score=81.5,
+    )
+    defaults.update(overrides)
+    return make_finding(**defaults)
+
+
+class TestFindingsListEnrichment:
+    """Verify Version, CVE(s), CVSS max and Score columns at all widths."""
+
+    # --- _render_security_block -------------------------------------------
+
+    def test_security_block_has_version_cve_cvss_columns(self):
+        import cli
+        f = _render_enriched_finding()
+        out = _capture_rendering_at_width(cli._render_security_block, [f], width=160)
+        assert "Version" in out
+        assert "CVE(s)" in out
+        assert "CVSS max (external)" in out
+        assert "Score (SentinelX)" in out
+
+    def test_security_block_version_present(self):
+        import cli
+        f = make_finding(service_version="Apache 2.4.49")
+        out = _capture_rendering_at_width(cli._render_security_block, [f], width=160)
+        assert "Apache 2.4.49" in out
+
+    def test_security_block_version_empty(self):
+        import cli
+        f = make_finding(service_version="", cve_refs=["CVE-2021-41773"], cvss_score=9.8,
+                         risk_score=81.5)
+        row = _capture_rendering_at_width(cli._render_security_block, [f], width=160)
+        # Only Version is absent: the em-dash must be the Version cell, not a header.
+        assert _row_containing(row, "tcp_scan").count("—") == 1
+        compact = _capture_rendering_at_width(cli._render_security_block, [f], width=80)
+        assert "Version: —" in compact
+
+    def test_security_block_single_cve(self):
+        import cli
+        f = make_finding(cve_refs=["CVE-2021-41773"])
+        out = _capture_rendering_at_width(cli._render_security_block, [f], width=160)
+        assert "CVE-2021-41773" in out
+
+    def test_security_block_multiple_cves(self):
+        import cli
+        f = make_finding(cve_refs=["CVE-2021-41773", "CVE-2021-42013"])
+        out = _capture_rendering_at_width(cli._render_security_block, [f], width=160)
+        assert "CVE-2021-41773" in out
+        assert "CVE-2021-42013" in out
+
+    def test_security_block_empty_cve_list(self):
+        import cli
+        f = make_finding(cve_refs=[], service_version="Apache 2.4.49", cvss_score=9.8,
+                         risk_score=81.5)
+        row = _capture_rendering_at_width(cli._render_security_block, [f], width=160)
+        # Only CVE(s) is absent: the em-dash must be the CVE cell.
+        assert _row_containing(row, "tcp_scan").count("—") == 1
+        compact = _capture_rendering_at_width(cli._render_security_block, [f], width=80)
+        assert "CVE(s): —" in compact
+
+    def test_security_block_cvss_numeric(self):
+        import cli
+        f = make_finding(cvss_score=9.8)
+        out = _capture_rendering_at_width(cli._render_security_block, [f], width=160)
+        assert "9.8" in out
+
+    def test_security_block_cvss_none(self):
+        import cli
+        f = make_finding(service_version="Apache 2.4.49", cve_refs=["CVE-2021-41773"],
+                         cvss_score=None, risk_score=81.5)
+        row = _capture_rendering_at_width(cli._render_security_block, [f], width=160)
+        # Only CVSS max is absent: the em-dash must be the CVSS cell.
+        assert _row_containing(row, "tcp_scan").count("—") == 1
+        compact = _capture_rendering_at_width(cli._render_security_block, [f], width=80)
+        assert "CVSS max (external): —" in compact
+
+    def test_security_block_cvss_zero(self):
+        import cli
+        f = make_finding(cvss_score=0.0)
+        out = _capture_rendering_at_width(cli._render_security_block, [f], width=160)
+        assert "0.0" in out
+
+    def test_security_block_risk_score_numeric(self):
+        import cli
+        f = make_finding(risk_score=81.5)
+        out = _capture_rendering_at_width(cli._render_security_block, [f], width=160)
+        assert "81.5" in out
+
+    def test_security_block_risk_score_none(self):
+        import cli
+        f = make_finding(service_version="Apache 2.4.49", cve_refs=["CVE-2021-41773"],
+                         cvss_score=9.8, risk_score=None)
+        row = _capture_rendering_at_width(cli._render_security_block, [f], width=160)
+        # Only Score is absent: the em-dash must be the Score cell.
+        assert _row_containing(row, "tcp_scan").count("—") == 1
+        compact = _capture_rendering_at_width(cli._render_security_block, [f], width=80)
+        assert "Score (SentinelX): —" in compact
+
+    def test_security_block_risk_score_zero(self):
+        import cli
+        f = make_finding(risk_score=0.0)
+        out = _capture_rendering_at_width(cli._render_security_block, [f], width=160)
+        assert "0.0" in out
+
+    def test_security_block_escapes_cve_markup(self):
+        import cli
+        f = make_finding(cve_refs=["[red]X[/red]"])
+        for width in (80, 120, 160):
+            out = _capture_rendering_at_width(cli._render_security_block, [f], width=width)
+            # Literal markup must be displayed, not interpreted by Rich.
+            assert "[red]X[/red]" in out
+
+    def test_flat_table_escapes_cve_markup(self):
+        import cli
+        f = make_finding(cve_refs=["[red]X[/red]"])
+        for width in (80, 120, 160):
+            out = _capture_rendering_at_width(cli._render_findings_table, [f], width=width)
+            assert "[red]X[/red]" in out
+
+    # --- _render_findings_table -------------------------------------------
+
+    def test_flat_table_has_version_cve_cvss_columns(self):
+        import cli
+        f = _render_enriched_finding(service_version="OpenSSH 7.4",
+                                     cve_refs=["CVE-2018-15473"], cvss_score=5.3)
+        out = _capture_rendering_at_width(cli._render_findings_table, [f], width=160)
+        assert "Version" in out
+        assert "CVE(s)" in out
+        assert "CVSS max (external)" in out
+        assert "Score (SentinelX)" in out
+
+    def test_flat_table_version_present(self):
+        import cli
+        f = make_finding(service_version="OpenSSH 7.4")
+        out = _capture_rendering_at_width(cli._render_findings_table, [f], width=160)
+        assert "OpenSSH 7.4" in out
+
+    def test_flat_table_version_empty(self):
+        import cli
+        f = make_finding(service_version="", cve_refs=["CVE-2021-41773"], cvss_score=9.8,
+                         risk_score=81.5)
+        row = _capture_rendering_at_width(cli._render_findings_table, [f], width=160)
+        assert _row_containing(row, "tcp_scan").count("—") == 1
+        compact = _capture_rendering_at_width(cli._render_findings_table, [f], width=80)
+        assert "Version: —" in compact
+
+    def test_flat_table_multiple_cves(self):
+        import cli
+        f = make_finding(cve_refs=["CVE-2021-41773", "CVE-2021-42013"])
+        out = _capture_rendering_at_width(cli._render_findings_table, [f], width=160)
+        assert "CVE-2021-41773" in out
+        assert "CVE-2021-42013" in out
+
+    def test_flat_table_cvss_numeric(self):
+        import cli
+        f = make_finding(cvss_score=7.5)
+        out = _capture_rendering_at_width(cli._render_findings_table, [f], width=160)
+        assert "7.5" in out
+
+    def test_flat_table_cvss_none(self):
+        import cli
+        f = make_finding(service_version="OpenSSH 7.4", cve_refs=["CVE-2018-15473"],
+                         cvss_score=None, risk_score=81.5)
+        row = _capture_rendering_at_width(cli._render_findings_table, [f], width=160)
+        assert _row_containing(row, "tcp_scan").count("—") == 1
+        compact = _capture_rendering_at_width(cli._render_findings_table, [f], width=80)
+        assert "CVSS max (external): —" in compact
+
+    def test_flat_table_cvss_zero(self):
+        import cli
+        f = make_finding(cvss_score=0.0)
+        out = _capture_rendering_at_width(cli._render_findings_table, [f], width=160)
+        assert "0.0" in out
+
+    # --- Width readability: 80, 120 and 160 columns -----------------------
+
+    def test_security_block_readable_at_all_widths(self):
+        """Full ID and essential fields stay visible at 80, 120 and 160 columns."""
+        import cli
+        f = _render_enriched_finding()
+        for width in (80, 120, 160):
+            out = _capture_rendering_at_width(cli._render_security_block, [f], width=width)
+            _assert_enriched_fields_visible(out, f)
+            assert "Version" in out and "CVE(s)" in out
+            assert "CVSS max (external)" in out and "Score (SentinelX)" in out
+
+    def test_flat_table_readable_at_all_widths(self):
+        """Full ID and essential fields stay visible at 80, 120 and 160 columns."""
+        import cli
+        f = _render_enriched_finding()
+        for width in (80, 120, 160):
+            out = _capture_rendering_at_width(cli._render_findings_table, [f], width=width)
+            _assert_enriched_fields_visible(out, f)
+            assert f.target_ip in out
+            assert "Version" in out and "CVE(s)" in out
+            assert "CVSS max (external)" in out and "Score (SentinelX)" in out
+
+    def test_findings_list_cli_readable_at_80_and_120_columns(self):
+        """findings list grouped output keeps IDs and enriched fields at 80/120."""
+        import core.logger
+        f = _render_enriched_finding()
+        for width in (80, 120):
+            buffer = StringIO()
+            console = Console(file=buffer, width=width, color_system=None)
+            with patch.object(core.logger, "_console", console), \
+                 patch("core.database.get_findings", return_value=[f]):
+                result = runner.invoke(app, ["findings", "list", "--session", "session-001"])
+            assert result.exit_code == 0
+            out = buffer.getvalue()
+            _assert_enriched_fields_visible(out, f)
+            assert f.target_ip in out
+            assert "CVSS max (external):" in out
+            assert "Score (SentinelX):" in out
+
+    def test_findings_list_cli_readable_at_160_columns(self):
+        """findings list wide table keeps full IDs and enriched columns at 160."""
+        import core.logger
+        f = _render_enriched_finding()
+        buffer = StringIO()
+        console = Console(file=buffer, width=160, color_system=None)
+        with patch.object(core.logger, "_console", console), \
+             patch("core.database.get_findings", return_value=[f]):
+            result = runner.invoke(app, ["findings", "list", "--session", "session-001"])
+        assert result.exit_code == 0
+        out = buffer.getvalue()
+        _assert_enriched_fields_visible(out, f)
+        assert "CVSS max (external)" in out
+        assert "Score (SentinelX)" in out
+
+    def test_wide_tables_keep_multiple_cves_at_160_columns(self):
+        """At 160 columns a realistic service/version must not truncate CVEs."""
+        import cli
+        f = _render_enriched_finding(
+            target_service="Apache httpd",
+            service_version="Apache 2.4.49",
+        )
+        for renderer in (cli._render_findings_table, cli._render_security_block):
+            out = _capture_rendering_at_width(renderer, [f], width=160)
+            assert format_finding_id(f.id) in out
+            assert "CVE-2021-41773" in out
+            assert "CVE-2021-42013" in out
+            assert "…" not in out
+            assert "Apache" in out
+            assert "2.4.49" in out
+
+    # --- _render_finding_detail distinction CVSS vs Score -----------------
+
+    def test_detail_has_distinct_cvss_and_score_lines(self, tmp_path):
+        """findings show displays CVSS max (external) and Score (SentinelX) separately."""
+        import core.database as db
+
+        def mock_db_path(session_id: str) -> Path:
+            d = tmp_path / ".netlab" / "sessions"
+            d.mkdir(parents=True, exist_ok=True)
+            return d / f"{session_id}.db"
+
+        f = make_finding(cve_refs=["CVE-2021-41773"], cvss_score=9.8, risk_score=72.3)
+        with patch.object(db, "get_db_path", side_effect=mock_db_path):
+            db.init_db("session-001")
+            db.save_session("session-001", target="192.168.1.1")
+            db.save_finding(f)
+            result = runner.invoke(
+                app,
+                ["findings", "show", f.id, "--session", "session-001"],
+            )
+
+        assert result.exit_code == 0
+        out = result.output
+        lines = out.splitlines()
+        cvss_line = next((l for l in lines if "CVSS max (external):" in l), None)
+        score_line = next((l for l in lines if "Score (SentinelX):" in l), None)
+        assert cvss_line is not None, "CVSS max (external) line not found in detail output"
+        assert score_line is not None, "Score (SentinelX) line not found in detail output"
+        assert cvss_line != score_line
+        # Each value is attached to its own label.
+        assert "9.8" in cvss_line
+        assert "72.3" in score_line
+
+    def test_detail_escapes_cve_markup(self):
+        """findings show displays literal CVE text instead of Rich markup."""
+        import cli
+        f = make_finding(cve_refs=["[red]X[/red]"], cvss_score=9.8, risk_score=72.3)
+        out = _capture_rendering_at_width(cli._render_finding_detail, f, width=120)
+        assert "[red]X[/red]" in out
+
+    # --- Inventory Observations strictly unchanged ------------------------
+
+    def test_inventory_block_has_no_cve_cvss_score_columns(self):
+        """Inventory Observations must not show CVE, CVSS or Score columns."""
+        import cli
+        inv = make_finding(
+            module="device_fingerprint",
+            target_service="Linux 5.15",
+            service_version="kernel 5.15.0",
+            cve_refs=["CVE-2021-99999"],
+            cvss_score=9.9,
+            risk_score=90.0,
+        )
+        for width in (80, 120, 160):
+            out = _capture_rendering_at_width(cli._render_inventory_block, [inv], width=width)
+            assert "CVE" not in out
+            assert "CVSS" not in out
+            assert "Score" not in out
+            assert format_finding_id(inv.id) in out
+            assert "Linux 5.15" in out
 
 
 # ---------------------------------------------------------------------------
@@ -1539,7 +1922,7 @@ class TestStandaloneCommands:
         captured_save = {}
         def capture_save(findings):
             captured_save["findings"] = list(findings)
-        with patch("detect.smb_enum.run_smb_enum", return_value=[finding]) as smb,              patch("core.database.save_findings", side_effect=capture_save) as save,              patch("cli._render_smb_results"):
+        with patch("detect.smb_enum.run_smb_enum", return_value=[finding]) as smb,              patch("cli.typer.confirm", return_value=True),              patch("core.database.save_findings", side_effect=capture_save) as save,              patch("cli._render_smb_results"):
             result = runner.invoke(app, ["smb_enum", "--target", "192.168.1.50"])
         assert result.exit_code == 0
         smb.assert_called_once()
@@ -1687,6 +2070,7 @@ class TestSmbEnumScoring:
         def capture(findings):
             captured["findings"] = list(findings)
         with patch("detect.smb_enum.run_smb_enum", return_value=[finding]), \
+             patch("cli.typer.confirm", return_value=True), \
              patch("core.database.save_findings", side_effect=capture), \
              patch("cli._render_smb_results"):
             result = runner.invoke(app, ["smb_enum", "--target", "192.168.1.50"])
@@ -1834,7 +2218,7 @@ class TestSmbEnumCliOutcomes:
             return subprocess.CompletedProcess(command, rc, stdout="", stderr=stderr)
 
         with patch("detect.smb_enum._resolve_tool_path", return_value="/usr/bin/enum4linux-ng"), \
-             patch("detect.smb_enum.typer.confirm", return_value=True), \
+             patch("cli.typer.confirm", return_value=True), \
              patch("detect.smb_enum.subprocess.run", side_effect=fake_run), \
              patch("detect.smb_enum.display") as module_display, \
              patch("cli.display") as cli_display, \
@@ -1855,7 +2239,7 @@ class TestSmbEnumCliOutcomes:
             with open(base + ".json", "w") as fh:
                 fh.write(export)
             return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
-        with patch("detect.smb_enum._resolve_tool_path", return_value="/usr/bin/enum4linux-ng"),              patch("detect.smb_enum.typer.confirm", return_value=True),              patch("detect.smb_enum.subprocess.run", side_effect=fake_run),              patch("cli._render_smb_results") as render_smb,              patch("core.database.save_findings") as save:
+        with patch("detect.smb_enum._resolve_tool_path", return_value="/usr/bin/enum4linux-ng"),              patch("cli.typer.confirm", return_value=True),              patch("detect.smb_enum.subprocess.run", side_effect=fake_run),              patch("cli._render_smb_results") as render_smb,              patch("core.database.save_findings") as save:
             result = runner.invoke(app, ["smb_enum", "--target", "192.168.1.50"])
         assert result.exit_code == 0
         assert len(calls_e) == 1, "enum4linux-ng must be invoked exactly once"
@@ -1879,3 +2263,82 @@ class TestSmbEnumCliOutcomes:
         render.assert_not_called()
         assert any(m.startswith("[red]SMB enumeration FAILED") for m in messages)
         assert not any("No SMB findings" in m for m in messages)
+
+
+class TestSmbEnumCancellation:
+    """CLI-01 (option B): confirmation in CLI; cancellation distinct from empty result."""
+
+    def test_user_cancels_no_enumeration_runs(self):
+        """When the user declines, enum4linux-ng must never be invoked."""
+        with patch("detect.smb_enum._resolve_tool_path", return_value="/usr/bin/enum4linux-ng"), \
+             patch("cli.typer.confirm", return_value=False) as confirm, \
+             patch("detect.smb_enum.subprocess.run") as enum_run, \
+             patch("cli.display") as cli_display:
+            result = runner.invoke(app, ["smb_enum", "--target", "192.168.1.50"])
+        assert result.exit_code == 0
+        # The confirmation was asked
+        confirm.assert_called_once()
+        # enum4linux-ng was never launched
+        enum_run.assert_not_called()
+        # Cancellation message shown
+        messages = [str(c.args[0]) for c in cli_display.call_args_list]
+        assert any("cancelled" in m.lower() for m in messages)
+
+    def test_user_cancels_no_findings_message_shown(self):
+        """'No SMB findings' must never appear after a cancellation."""
+        with patch("detect.smb_enum._resolve_tool_path", return_value="/usr/bin/enum4linux-ng"), \
+             patch("cli.typer.confirm", return_value=False), \
+             patch("detect.smb_enum.subprocess.run"), \
+             patch("cli.display") as cli_display, \
+             patch("cli._render_smb_results") as render:
+            result = runner.invoke(app, ["smb_enum", "--target", "192.168.1.50"])
+        assert result.exit_code == 0
+        render.assert_not_called()
+        messages = [str(c.args[0]) for c in cli_display.call_args_list]
+        assert not any("No SMB findings" in m for m in messages)
+
+    def test_empty_enumeration_shows_no_findings_message(self):
+        """A successful enumeration that finds nothing must show 'No SMB findings'."""
+        import subprocess as _subprocess
+        calls = []
+
+        def fake_run(command, **kwargs):
+            calls.append(list(command))
+            base = command[command.index("-oJ") + 1]
+            with open(base + ".json", "w", encoding="utf-8") as fh:
+                fh.write("{}")
+            return _subprocess.CompletedProcess(command, 0, stdout="", stderr="")
+
+        with patch("detect.smb_enum._resolve_tool_path", return_value="/usr/bin/enum4linux-ng"), \
+             patch("cli.typer.confirm", return_value=True), \
+             patch("detect.smb_enum.subprocess.run", side_effect=fake_run), \
+             patch("cli.display") as cli_display, \
+             patch("detect.smb_enum.display"):
+            result = runner.invoke(app, ["smb_enum", "--target", "192.168.1.50"])
+        assert result.exit_code == 0
+        assert len(calls) == 1, "enum4linux-ng must run when confirmed"
+        messages = [str(c.args[0]) for c in cli_display.call_args_list]
+        assert any("No SMB findings" in m for m in messages)
+
+    def test_execution_error_distinct_from_empty_result(self):
+        """An execution failure must show a red error, not 'No SMB findings'."""
+        import subprocess as _subprocess
+
+        def fake_run(command, **kwargs):
+            return _subprocess.CompletedProcess(command, 1, stdout="", stderr="error")
+
+        with patch("detect.smb_enum._resolve_tool_path", return_value="/usr/bin/enum4linux-ng"), \
+             patch("cli.typer.confirm", return_value=True), \
+             patch("detect.smb_enum.subprocess.run", side_effect=fake_run), \
+             patch("cli.display") as cli_display, \
+             patch("detect.smb_enum.display") as smb_display:
+            result = runner.invoke(app, ["smb_enum", "--target", "192.168.1.50"])
+        assert result.exit_code == 0
+        all_messages = [str(c.args[0]) for c in
+                        cli_display.call_args_list + smb_display.call_args_list]
+        assert any("FAILED" in m or "[red]" in m for m in all_messages), (
+            "An execution error must produce an explicit red failure message"
+        )
+        assert not any("No SMB findings" in m for m in all_messages), (
+            "An execution failure must never be shown as 'No SMB findings'"
+        )

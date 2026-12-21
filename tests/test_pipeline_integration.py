@@ -59,7 +59,9 @@ TCP_XML = """\
 UDP_XML = """\
 <?xml version="1.0"?>
 <nmaprun>
+  <scaninfo type="udp-scan" protocol="udp" numservices="1" services="161"/>
   <host>
+    <status state="up"/>
     <address addr="192.0.2.10" addrtype="ipv4"/>
     <ports>
       <port protocol="udp" portid="161">
@@ -68,6 +70,10 @@ UDP_XML = """\
       </port>
     </ports>
   </host>
+  <runstats>
+    <finished time="1700000000" exit="success" elapsed="1.00"/>
+    <hosts up="1" down="0" total="1"/>
+  </runstats>
 </nmaprun>
 """
 

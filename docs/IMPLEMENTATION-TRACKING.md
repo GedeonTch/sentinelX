@@ -667,7 +667,7 @@ Aucune tâche non commencée dans ce périmètre.
 | VERIFY-01 | Findings `sentinel.*` en PARTIAL « Unsupported module » | P3 | Décision | — |
 | DOC-02 | Chemins et casse (`.cursor/rules/sentinelX.mdc`) | P3 | Proposition | — |
 | A2-02 | Nom de commande « rescan findings » (documentation) | P3 | Proposition | — |
-| SCAN-01 (provisoire) | Fiabilité des scans TCP/UDP et service/version detection — gestion des timeouts et résultats partiels | Haute / prioritaire (demande propriétaire) ; pas de niveau P1 attribué | **PRIORITAIRE — À ANALYSER AVANT TOUTE DÉCISION** ; position en fin de séquence, après A2-02 ; périmètre : scans réseau TCP, UDP et `-sV` (`detect/tcp_scan.py`, `detect/udp_scan.py`, `core/process_control.py`) ; **exclut Sentinel Monitor** (cycle, notifications, événements, lifecycle) ; constats préliminaires : timeout global par sous-processus (TCP 300 s, UDP 600 s, OS 60 s), aucun retry, TCP validé strictement (`_check_tcp_xml`), UDP sans validation de complétude (XML partiel/invalide traité comme `[]` puis « UDP scan complete — no confirmed open UDP ports ») ; analyse préalable requise ; **aucune autorisation d'implémentation** | Analyse préalable (aucune dépendance technique décidée) |
+| SCAN-01 | Fiabilité des scans TCP/UDP et service/version detection — gestion des timeouts et résultats partiels | Haute / prioritaire (demande propriétaire) ; pas de niveau P1 attribué | **LIVRÉ — ACCEPTÉ PAR LE PROPRIÉTAIRE AVEC RÉSERVES (2026-12-17)** : Lots 1 (`98179fb`, `c7489e6`), 2 (`98132c2`) et 3 (`aaad4a6`, rapport `0171226`) sur `scan-01/lot3` ; contre-revue indépendante GLM-5.3 : `PASS WITH RESERVATIONS`, aucune anomalie CRITICAL ; rapports : `agent-exchange/scan-01/SCAN-01-LOT-3-IMPLEMENTATION-REPORT.md` et `agent-exchange/scan-01/SCAN-01-GLOBAL-INDEPENDENT-REVIEW-GLM53.md` ; **réserves maintenues** : C26/C28 non tranchées, gate UDP indisponible (couverture UDP non certifiée), divergence Monitor R2 (1 observation VERIFY vs 2 Monitor), R-3/B09 dépend de la KB locale, `fcntl` POSIX uniquement (Linux-first) ; tests : 839 annoncés par l'implémenteur, 74 réexécutés par GLM-5.3 (tous PASS) ; détail : §« SCAN-01 — Livraison Lots 1–3 et acceptation propriétaire » | A2-02 (position de séquence historique ; livraison autonome sur `scan-01/lot3`) |
 | CLI-01 | Annulation confondue avec « aucun résultat » : après « SMB enumeration cancelled », la CLI affiche « No SMB findings » (`run_smb_enum` retourne `[]` dans les deux cas) | P3 | Proposition **non bloquante**, hors séquence §5.1 ; **non autorisée** ; contrat à décider (option A : troisième état ; option B : confirmation déplacée hors `run_smb_enum`) | SMB-01 (intégré `6274446`) ; décision de contrat |
 | CRED-02 | `--service ssh` sans candidat SSH | — | **Conforme à T22, sans ticket** | — |
 | NET-01 | Réseau `192.168.57.0/24` | — | **Non reproduite, sans ticket de code** | — |
@@ -692,6 +692,79 @@ Aucune tâche non commencée dans ce périmètre.
 **Spécification A1** : `docs/SENTINEL-TCP-STATES.md` (canonique, commité `187f3f5`) ; copie de travail du paquet V2.2 dans `docs/project-reference/roadmap-v2.2-final/docs-proposees/`.
 
 **État de SMB Enumeration** : **non déclarée terminée**. SMB-01 (acceptation à confirmer), SMB-02 clôturé, SMB-03/04/05 acceptés et poussés ; CLI-01 et TOOL-01 restent ouverts et non autorisés.
+
+### SCAN-01 — Livraison Lots 1–3 et acceptation propriétaire
+
+**Statut : `OWNER ACCEPTED WITH RESERVATIONS` (2026-12-17).** L'implémentation
+globale est acceptée par le propriétaire après contre-revue indépendante
+GLM-5.3 (`PASS WITH RESERVATIONS`, aucune anomalie CRITICAL). Les réserves
+ci-dessous sont **maintenues et assumées** : elles ne sont pas des défauts
+corrigés et ne sont pas closes artificiellement.
+
+| Lot | Commits | Contenu livré |
+|---|---|---|
+| Lot 1 | `98179fb`, `c7489e6` | D-5 : validation des cibles et durcissement des frontières de scan ; D-9 : codes de sortie stricts optionnels |
+| Lot 2 | `98132c2` | Certification TCP (`certify_tcp_run`), `ScanPhaseResult`, `scan_run_details` append-only, preuves de phase, états UDP explicites avec gate non certifié |
+| Lot 3 | `aaad4a6` ; rapport `0171226` | D-2 : fermeture VERIFY prudente ; D-6 : identité stable et réactualisation CVE ; D-13 : verrou interprocessus `fcntl.flock` |
+
+**Comportement fonctionnel livré :**
+
+- **Couverture TCP/UDP** : seule une exécution TCP `COMPLETE` certifiée par
+  `certify_tcp_run` peut fonder une conclusion négative. UDP reste non certifié
+  (`coverage_certified=False`, gate indisponible) ; le message exact
+  `UDP scan finished — SCAN-01 gate unavailable; coverage not certified.` est
+  conservé. Aucune couverture UDP n'est revendiquée.
+- **Fermeture prudente des Findings** : un Finding de port ne devient `VERIFIED`
+  que sur run TCP `COMPLETE`, état `CLOSED` explicite, attribution `ATTRIBUTED`,
+  origine `EXPLICIT_PORT_ELEMENT` et port dans le scope certifié. Une absence
+  non prouvée conserve le Finding `OPEN` et produit `PARTIAL` ; un Finding UDP
+  ne se ferme jamais. Les règles de misconfiguration exigent que tous les ports
+  de leur scope soient explicitement `OPEN` ou `CLOSED` sur un run certifié.
+- **Actualisation CVE et évaluations** : l'identité d'un Finding de port est
+  `(session, module, IP, port)` ; le service et la version sont des observations
+  mutables. Une observation fraîche met à jour le même Finding, puis recalcule
+  CVE, sévérité, CVSS et explication depuis la base de connaissances locale
+  avant `score_findings()`, sans créer de doublon.
+- **Persistance des preuves** : `scan_run_details` est append-only
+  (`INSERT OR IGNORE`, aucune mise à jour ni suppression) et porte `run_ref`,
+  argv expurgé, complétude, défauts et horodatages. La preuve fraîche reste en
+  tête de `Evidence.raw` ; l'observation précédente est conservée dans un bloc
+  délimité `[SCAN-01 VERIFY previous observation]`, les plus anciennes restant
+  accessibles via `scan_run_details`.
+- **Verrouillage interprocessus** : `fcntl.flock(LOCK_EX | LOCK_NB)` protège une
+  session ; un verrou déjà détenu produit `SESSION_BUSY` (`SessionBusyError`).
+  Le fichier `.lock` n'est jamais supprimé, le descripteur est fermé sur tous
+  les chemins de libération, et un `SIGKILL` laisse le noyau libérer le verrou.
+  Aucun PID ni heartbeat. `fcntl` étant POSIX, les autres plateformes reçoivent
+  une `RuntimeError` explicite ; les sessions doivent rester sur un système de
+  fichiers local (pas NFS/FUSE).
+- **Codes de sortie** : par défaut, seul un pipeline `FAILED` renvoie 1 ; les
+  autres cas renvoient 0. L'option `--strict-exit` de `scan` ajoute 2 pour une
+  découverte vide et 3 pour un pipeline partiel.
+
+**Tests.** L'implémenteur annonce **839 tests passés, aucun échec** sur les
+suites documentées. La contre-revue GLM-5.3 a **réexécuté 74 tests**, tous PASS :
+`test_verify.py` 28, `test_verify_lot3.py` 29, `test_session_lock.py` 17. Le
+chiffre de 839 n'a pas été rejoué intégralement par GLM ; il reste **annoncé par
+l'implémenteur**, tandis que les 74 tests réexécutés constituent la vérification
+indépendante bornée.
+
+**Réserves maintenues :**
+
+- C26/C28 : décisions propriétaire non tranchées ; `assess_verify_closure()`
+  n'est pas branché et `status_effect=NONE` est conservé.
+- Gate UDP indisponible : couverture UDP non certifiée, aucune fermeture UDP.
+- Divergence Monitor R2 : VERIFY accepte une observation certifiée, Monitor en
+  exige deux consécutives ; alignement futur documenté, non implémenté ici.
+- R-3/B09 : le recalcul CVE dépend de la base de connaissances locale ; une KB
+  incomplète peut sous-estimer une vulnérabilité.
+- `fcntl` : POSIX uniquement, accepté pour le périmètre Linux-first.
+
+**Références :** `agent-exchange/scan-01/SCAN-01-LOT-3-IMPLEMENTATION-REPORT.md`
+(statut `PASS` du lot 3) et
+`agent-exchange/scan-01/SCAN-01-GLOBAL-INDEPENDENT-REVIEW-GLM53.md` (contre-revue
+GLM-5.3, conservée telle que livrée ; son en-tête `IN_PROGRESS` est d'origine,
+son verdict §14 est `PASS WITH RESERVATIONS`).
 
 ### DEC-05 — Exécution privilégiée des commandes credentials (décision propriétaire 2026-11-21)
 

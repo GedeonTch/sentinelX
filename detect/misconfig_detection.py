@@ -37,7 +37,7 @@ Confidence:
 """
 
 import dataclasses
-from typing import List, Optional
+from typing import Dict, List, Optional, Set, Tuple
 
 from core.finding import (
     Finding,
@@ -63,6 +63,31 @@ RULE_WEAK_SSH = "ssh_weak_version"
 RULE_RDP_EXPOSED = "rdp_exposed"
 
 
+# A rule key is (target IP, protocol, port). A bare port number is never a
+# key: TCP/161 and UDP/161 are different services, and a Finding from another
+# host must never satisfy a rule for this host (INV-7).
+FindingKey = Tuple[str, str, int]
+
+
+def _protocol_of(finding: Finding) -> Optional[str]:
+    """Return the transport protocol a scan Finding was produced by."""
+    if finding.module == "udp_scan":
+        return "udp"
+    if finding.module == "tcp_scan":
+        return "tcp"
+    return None
+
+
+def _finding_key(finding: Finding) -> Optional[FindingKey]:
+    """Return the protocol-aware rule key for a Finding, or None."""
+    if finding.target_ip is None or finding.target_port is None:
+        return None
+    protocol = _protocol_of(finding)
+    if protocol is None:
+        return None
+    return (finding.target_ip, protocol, finding.target_port)
+
+
 # ---------------------------------------------------------------------------
 # Public entry point
 # ---------------------------------------------------------------------------
@@ -83,9 +108,15 @@ def detect_misconfigs(findings: List[Finding], session_id: str) -> List[Finding]
     """
     misconfigs: List[Finding] = []
 
-    # Index findings by port and service for fast lookup
-    ports_open = {f.target_port for f in findings if f.target_port is not None}
-    by_port = {f.target_port: f for f in findings if f.target_port is not None}
+    # Index findings by (IP, protocol, port). Keying by port alone made a
+    # TCP/161 observation satisfy the UDP SNMP rule and let another host's
+    # Finding answer a rule for this host.
+    by_port: Dict[FindingKey, Finding] = {}
+    for finding in findings:
+        key = _finding_key(finding)
+        if key is not None:
+            by_port[key] = finding
+    ports_open: Set[FindingKey] = set(by_port)
     host_ip = _get_host_ip(findings)
 
     if not host_ip:
@@ -122,19 +153,20 @@ def detect_misconfigs(findings: List[Finding], session_id: str) -> List[Finding]
 # ---------------------------------------------------------------------------
 
 def _check_telnet(
-    by_port: dict,
+    by_port: Dict[FindingKey, Finding],
     host_ip: str,
     session_id: str,
 ) -> Optional[Finding]:
-    """RULE_TELNET — Telnet service detected on port 23.
+    """RULE_TELNET — Telnet service detected on port 23/tcp.
 
     Telnet transmits credentials and data in cleartext. Any attacker
     on the same network segment can capture credentials with a simple
     packet sniffer.
     """
-    if 23 not in by_port:
+    key = (host_ip, "tcp", 23)
+    if key not in by_port:
         return None
-    original = by_port[23]
+    original = by_port[key]
     return _make_misconfig_finding(
         session_id=session_id,
         host_ip=host_ip,
@@ -152,18 +184,19 @@ def _check_telnet(
 
 
 def _check_ftp_plain(
-    by_port: dict,
+    by_port: Dict[FindingKey, Finding],
     host_ip: str,
     session_id: str,
 ) -> Optional[Finding]:
-    """RULE_FTP_PLAIN — FTP service detected on port 21.
+    """RULE_FTP_PLAIN — FTP service detected on port 21/tcp.
 
     FTP transmits credentials and data in cleartext (no encryption).
     Replace with SFTP or FTPS.
     """
-    if 21 not in by_port:
+    key = (host_ip, "tcp", 21)
+    if key not in by_port:
         return None
-    original = by_port[21]
+    original = by_port[key]
     return _make_misconfig_finding(
         session_id=session_id,
         host_ip=host_ip,
@@ -181,23 +214,25 @@ def _check_ftp_plain(
 
 
 def _check_http_no_https(
-    ports_open: set,
-    by_port: dict,
+    ports_open: Set[FindingKey],
+    by_port: Dict[FindingKey, Finding],
     host_ip: str,
     session_id: str,
 ) -> Optional[Finding]:
-    """RULE_HTTP_NO_HTTPS — HTTP on port 80 with no HTTPS on port 443.
+    """RULE_HTTP_NO_HTTPS — HTTP on 80/tcp with no HTTPS on 443/tcp.
 
     A web service running HTTP only exposes all traffic to interception.
     If HTTPS is also open, the rule does not fire — mixed config is
     a separate concern.
     """
-    if 80 not in ports_open:
+    http_key = (host_ip, "tcp", 80)
+    https_key = (host_ip, "tcp", 443)
+    if http_key not in ports_open:
         return None
-    if 443 in ports_open:
+    if https_key in ports_open:
         return None  # HTTPS also present — not a pure-HTTP service
 
-    original = by_port[80]
+    original = by_port[http_key]
     return _make_misconfig_finding(
         session_id=session_id,
         host_ip=host_ip,
@@ -215,17 +250,18 @@ def _check_http_no_https(
 
 
 def _check_snmp_exposed(
-    by_port: dict,
+    by_port: Dict[FindingKey, Finding],
     host_ip: str,
     session_id: str,
 ) -> Optional[Finding]:
-    """RULE_SNMP_EXPOSED — SNMP detected on port 161.
+    """RULE_SNMP_EXPOSED — SNMP detected on 161/udp.
 
     SNMP v1/v2c uses community strings (default: public/private) that
     are transmitted in cleartext. Exposed SNMP can leak full device
     configuration. Check default_creds (#013) for community string test.
+    A TCP/161 Finding is a different service and never satisfies this rule.
     """
-    if 161 not in by_port:
+    if (host_ip, "udp", 161) not in by_port:
         return None
     return _make_misconfig_finding(
         session_id=session_id,
@@ -245,17 +281,17 @@ def _check_snmp_exposed(
 
 
 def _check_smb_signing(
-    by_port: dict,
+    by_port: Dict[FindingKey, Finding],
     host_ip: str,
     session_id: str,
 ) -> Optional[Finding]:
-    """RULE_SMB_SIGNING — SMB port 445 open.
+    """RULE_SMB_SIGNING — SMB port 445/tcp open.
 
     SMB without signing enabled allows relay attacks (NTLM relay).
     An attacker can intercept SMB authentication and relay it to other
     services without knowing the password.
     """
-    if 445 not in by_port:
+    if (host_ip, "tcp", 445) not in by_port:
         return None
     return _make_misconfig_finding(
         session_id=session_id,
@@ -274,19 +310,20 @@ def _check_smb_signing(
 
 
 def _check_weak_ssh(
-    by_port: dict,
+    by_port: Dict[FindingKey, Finding],
     host_ip: str,
     session_id: str,
 ) -> Optional[Finding]:
-    """RULE_WEAK_SSH — SSH version older than 7.0 detected.
+    """RULE_WEAK_SSH — SSH version older than 7.0 on 22/tcp.
 
     Older OpenSSH versions support deprecated ciphers (3DES, RC4, MD5 HMAC)
     and have known vulnerabilities. Version inferred from service_version banner.
     """
-    if 22 not in by_port:
+    key = (host_ip, "tcp", 22)
+    if key not in by_port:
         return None
 
-    original = by_port[22]
+    original = by_port[key]
     version = _extract_ssh_major_version(original.service_version)
     if version is None or version >= 7.0:
         return None
@@ -308,17 +345,17 @@ def _check_weak_ssh(
 
 
 def _check_rdp_exposed(
-    by_port: dict,
+    by_port: Dict[FindingKey, Finding],
     host_ip: str,
     session_id: str,
 ) -> Optional[Finding]:
-    """RULE_RDP_EXPOSED — RDP detected on port 3389.
+    """RULE_RDP_EXPOSED — RDP detected on port 3389/tcp.
 
     RDP exposed on the network is a high-value target for brute-force
     and exploitation (BlueKeep, DejaBlue). Should be restricted to VPN
     or specific source IPs via firewall rules.
     """
-    if 3389 not in by_port:
+    if (host_ip, "tcp", 3389) not in by_port:
         return None
     return _make_misconfig_finding(
         session_id=session_id,

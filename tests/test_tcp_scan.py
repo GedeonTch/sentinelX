@@ -30,6 +30,7 @@ from detect.tcp_scan import (
     TcpScanFailed,
     tcp_scan,
     _parse_tcp_xml,
+    _parse_tcp_xml_with_states,
     _extract_service,
     _run_nmap_tcp,
     PROFILE_FLAGS,
@@ -528,9 +529,11 @@ class TestTcpFindingInvariants:
         findings = _parse_tcp_xml(TCP_XML_ONE_OPEN, "192.168.1.26", "session-test")
         assert all(f.evidence.raw != "" for f in findings)
 
-    def test_evidence_command_contains_nmap(self):
+    def test_evidence_command_not_fabricated_without_a_run(self):
+        """SCAN-01 D-7: a pure parse has no real argv, so command stays empty."""
         findings = _parse_tcp_xml(TCP_XML_ONE_OPEN, "192.168.1.26", "session-test")
-        assert all("nmap" in f.evidence.command for f in findings)
+        assert all(f.evidence.command == "" for f in findings)
+        assert all(f.evidence.run_ref == "" for f in findings)
 
     def test_session_id_set_on_all_findings(self):
         findings = _parse_tcp_xml(TCP_XML_MULTIPLE_OPEN, "192.168.1.1", "session-abc")
@@ -744,6 +747,32 @@ class TestTcpSuccessCriterion:
         )
         with pytest.raises(TcpScanFailed, match="TCP port 23 more than once"):
             self._scan(_up_host_xml(ports_inner, scaninfo=_tcp_scaninfo("2", "23")))
+
+    @pytest.mark.parametrize("portid", [
+        "0", "65536", "-1", "abc", "", "1.5", "23 ", "9" * 20,
+    ], ids=["zero", "above-max", "negative", "text", "empty", "float", "space", "overflow"])
+    def test_invalid_tcp_portid_is_not_a_success(self, portid):
+        # A missing or malformed portid must never be coerced to 0 or skipped.
+        xml = _up_host_xml(
+            f'<port protocol="tcp" portid="{portid}">'
+            '<state state="open" reason="syn-ack"/></port>',
+        )
+        with pytest.raises(TcpScanFailed, match="invalid TCP portid"):
+            self._scan(xml)
+
+    def test_standalone_parser_ignores_a_host_with_an_invalid_portid(self):
+        # _parse_tcp_xml_with_states has no error channel (VERIFY uses its state
+        # map). It must not invent port 0 nor crash: the whole host is ignored.
+        xml = _up_host_xml(
+            '<port protocol="tcp" portid="not-a-port">'
+            '<state state="open" reason="syn-ack"/></port>',
+        )
+        with patch("detect.tcp_scan.display"):
+            findings, states = _parse_tcp_xml_with_states(
+                xml, "192.168.1.1", "session-test"
+            )
+        assert findings == []
+        assert states == {}
 
     def test_zero_count_extraports_group_is_accepted_when_the_table_is_complete(self):
         # 0 is a valid extraports count: an explicit port plus an empty group still

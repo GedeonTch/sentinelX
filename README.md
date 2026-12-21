@@ -159,9 +159,27 @@ netlab sentinel whitelist remove-port 192.168.1.10 8080
 
 `netlab findings rescan --session <id>` vérifie les Findings de la session originale sans créer une nouvelle session. Le contrôle est ciblé selon le module : TCP et UDP rescannent le port concerné ; les misconfigurations utilisent la règle nécessaire, par exemple TCP 80 et 443 pour `http_no_https`, ou UDP 161 pour `snmp_exposed`.
 
-Une Finding encore observée reste `OPEN`. Une Finding absente devient `VERIFIED` uniquement si son contrôle s'est terminé correctement. Un contrôle échoué, annulé, incomplet ou non supporté conserve l'ancien statut et produit un résultat VERIFY `PARTIAL` ou `FAILED`. VERIFY ne crée jamais automatiquement `REMEDIATED`, et les Findings `ACCEPTED` sont exclues par défaut.
+### Certification de la couverture
+
+Une conclusion négative n'est acceptée que si le scan de contrôle est certifié complet. Pour TCP, `certify_tcp_run()` produit un `ScanPhaseResult` `COMPLETE` ; les runs `INCOMPLETE`, `FAILED`, `TIMEOUT`, `CANCELLED`, `UNKNOWN` ou `PARTIAL` ne prouvent aucune absence. Pour UDP, le gate de complétude reste indisponible : `coverage_certified=False` et le message `UDP scan finished — SCAN-01 gate unavailable; coverage not certified.` est conservé. Aucune couverture UDP n'est revendiquée.
+
+### Fermeture prudente des Findings
+
+Un Finding encore observé reste `OPEN`. Un Finding de port absent ne devient `VERIFIED` que si le run TCP est `COMPLETE`, si le port appartient au scope certifié et si l'état `CLOSED` est explicite, attribué et issu d'un élément `<port>` (`ATTRIBUTED`, `EXPLICIT_PORT_ELEMENT`). Pour un Finding de règle (misconfiguration), la fermeture exige en plus que tous les ports du scope du contrôle soient explicitement `OPEN` ou `CLOSED` sur ce run certifié. Une absence non prouvée conserve le Finding `OPEN` et produit `PARTIAL`. Un Finding UDP ne se ferme jamais tant que le gate est indisponible. Un contrôle échoué, annulé, incomplet ou non supporté conserve l'ancien statut et produit `PARTIAL` ou `FAILED`. VERIFY ne crée jamais automatiquement `REMEDIATED`, et les Findings `ACCEPTED` sont exclues par défaut.
+
+### Identité, CVE et preuves
+
+Un Finding de port est identifié par `(session, module, IP, port)` ; le service et la version sont des observations mutables. Une observation fraîche met à jour le même Finding, puis recalcule CVE, sévérité, CVSS et explication depuis la base de connaissances locale avant le scoring, sans créer de doublon. La preuve fraîche reste en tête de `Evidence.raw` ; l'observation précédente est conservée dans un bloc `[SCAN-01 VERIFY previous observation]`, et les observations plus anciennes restent dans `scan_run_details`, table append-only (`INSERT OR IGNORE`, aucune mise à jour ni suppression) portant `run_ref`, argv expurgé et complétude.
 
 Le matching utilise un fingerprint stable dérivé du contexte de session et de l'identité de la Finding ; l'UUID généré à la détection ne sert pas à reconnaître une Finding lors d'un rescan.
+
+### Verrouillage de session
+
+Un verrou interprocessus `fcntl.flock(LOCK_EX | LOCK_NB)` protège chaque session : scan et VERIFY partagent le même verrou, et une session déjà utilisée produit `SESSION_BUSY`. Le fichier `.lock` n'est jamais supprimé ; le descripteur est fermé sur tous les chemins de libération, et un `SIGKILL` laisse le noyau libérer le verrou (aucun PID ni heartbeat). `fcntl` étant POSIX, les autres plateformes reçoivent une `RuntimeError` explicite ; stocker les sessions sur un système de fichiers local (pas NFS/FUSE).
+
+### Codes de sortie
+
+Pour `netlab scan`, le comportement par défaut ne renvoie un code non nul qu'en cas d'échec (`FAILED` → 1). L'option `--strict-exit` active des codes distincts : `2` pour une découverte vide, `3` pour un pipeline partiel, `0` sinon. Ces codes sont opt-in pour préserver la compatibilité des automatisations existantes.
 
 ## Licence
 

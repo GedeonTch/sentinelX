@@ -14,12 +14,28 @@ from typer.testing import CliRunner
 import cli
 import core.database as db
 import recon.device_fingerprint as discovery
+from core import nmap_privileges
 from core.finding import Finding, Evidence, Severity, Confidence
 from detect.tcp_scan import TcpScanCancelled, TcpScanFailed
 from detect.udp_scan import UdpScanCancelled
 
 SID = "coherence-test"
 IPS = ["192.0.2.1", "192.0.2.2", "192.0.2.3"]
+
+
+@pytest.fixture(autouse=True)
+def sudo_available_for_os_detection(monkeypatch):
+    """Keep OS-detection tests independent of the host's sudo installation.
+
+    SCAN-SUDO-01 makes ``nmap -O`` go through sudo on Linux non-root. The
+    subprocess boundary is mocked here, so only the sudo lookup needs a stable
+    answer.
+    """
+    monkeypatch.setattr(
+        nmap_privileges.shutil,
+        "which",
+        lambda name: "/usr/bin/sudo" if name == "sudo" else None,
+    )
 
 
 def finding(ip=IPS[0], module="tcp_scan", **kw):
@@ -234,7 +250,12 @@ def test_os_timeout_keeps_all_hosts_and_continues(pipeline, monkeypatch):
     assert {f.target_ip for f in hosts} == set(ips)
     assert all(f.service_version == "" for f in hosts)
     assert fake.call_count == 5
-    assert result.overall_status == "SUCCESS"
+    # One host's OS scan timed out: the machine list is complete but the
+    # DISCOVER step must be partial, never fully successful.
+    assert result.overall_status == "PARTIAL"
+    discover = next(step for step in result.steps if step.name == "discover")
+    assert discover.status == "partial"
+    assert "OS detection unavailable for 1 host(s)" in discover.detail
     assert len(db.get_scan_outcomes(SID)) == 8
 
 
@@ -279,9 +300,29 @@ def test_os_environment_failure_keeps_hosts(pipeline, monkeypatch, error):
                             subprocess.CompletedProcess([], 0, OS, '')])
     monkeypatch.setattr(discovery.subprocess, "run", fake)
     result, _ = pipeline()
-    assert result.overall_status == "SUCCESS"
+    assert result.overall_status == "PARTIAL"
+    discover = next(step for step in result.steps if step.name == "discover")
+    assert discover.status == "partial"
+    assert "OS detection unavailable for 1 host(s)" in discover.detail
     assert len([f for f in db.get_findings(SID) if f.module == "device_fingerprint"]) == 3
     assert fake.call_count == 4
+
+
+def test_os_detection_failure_marks_discover_partial(pipeline, monkeypatch):
+    hosts = discovery.FingerprintFindings(
+        [finding(ip, "device_fingerprint") for ip in IPS],
+        os_detection_failures=1,
+    )
+    monkeypatch.setattr(discovery, "fingerprint", Mock(return_value=hosts))
+    result, _ = pipeline()
+    discover = next(step for step in result.steps if step.name == "discover")
+    assert discover.status == "partial"
+    assert "OS detection unavailable for 1 host(s)" in discover.detail
+    assert result.overall_status == "PARTIAL"
+    session = db.get_session(SID)
+    # The machine list is complete; only the OS fingerprint is partial.
+    assert session["discover_status"] == "OK"
+    assert session["status"] == "partial"
 
 
 def test_empty_current_scan_still_reports_old_session(pipeline, monkeypatch):
