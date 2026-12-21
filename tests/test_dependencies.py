@@ -407,6 +407,24 @@ class TestFunctionChecks:
         mock_external: MagicMock,
         mock_netlab: MagicMock,
     ):
+        from core.platform_runtime import CapabilitySnapshot
+
+        # T19: every hint is reported, and a file capability on the binary is
+        # never promoted to an effective capability of this process.
+        mock_priv.return_value = CapabilitySnapshot(
+            platform="linux",
+            uids=(1000, 1000, 1000, 1000),
+            uid=1000,
+            effective_uid=1000,
+            cap_eff=0,
+            cap_prm=0,
+            cap_bnd=int("a80425fb", 16),
+            cap_inh=0,
+            cap_amb=0,
+            no_new_privs=1,
+            ping_group_range=(1, 0),
+            nmap_file_capabilities=True,
+        )
         mock_external.side_effect = [
             DependencyCheck(name="nmap", present=True, version="7.94", probe_returncode=0),
             DependencyCheck(name="enum4linux-ng", present=False, version=None),
@@ -416,7 +434,15 @@ class TestFunctionChecks:
         functions = check_functions()
         nmap = [f for f in functions if f.name == "nmap"][0]
         assert nmap.status == FUNCTION_STATUS_DISPONIBLE
-        assert any("cap_eff" in d for d in nmap.details)
+        details = dict(
+            detail.split("=", 1) for detail in nmap.details if "=" in detail
+        )
+        assert details["file_capabilities"] == "True"
+        assert details["cap_eff"] == "0"  # not inferred from the file capability
+        assert details["cap_bnd"] == str(int("a80425fb", 16))
+        assert details["cap_inh"] == "0"
+        assert details["cap_amb"] == "0"
+        assert details["no_new_privs"] == "1"
         assert any(d.startswith("options=") for d in nmap.details)
 
     @patch("core.dependencies.check_netlab_dir", return_value=_netlab_ok())
