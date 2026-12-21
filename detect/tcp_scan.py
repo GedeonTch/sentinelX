@@ -366,20 +366,20 @@ def tcp_scan(
 
     if not auto_confirm:
         confirmed = typer.confirm(
-            f"[tcp_scan] Scan TCP ports {ports} on {target} (profile: {profile})?"
+            f"[tcp_scan] Analyser les ports TCP {ports} sur {target} (profil : {profile})?"
         )
         if not confirmed:
-            display("[yellow]TCP scan cancelled.[/yellow]")
+            display("[yellow]Analyse TCP annulée.[/yellow]")
             raise TcpScanCancelled(f"User cancelled TCP scan for {target}")
 
-    display(f"[cyan]Starting TCP scan on {target} (profile: {profile})...[/cyan]")
+    display(f"[cyan]Analyse des ports TCP en cours sur {target} (profil : {profile})...[/cyan]")
 
     with Progress(
         SpinnerColumn(),
         TextColumn("[cyan]{task.description}[/cyan]"),
         transient=True,
     ) as progress:
-        progress.add_task(f"nmap TCP scan → {target}", total=None)
+        progress.add_task(f"Analyse TCP en cours sur {target}", total=None)
         xml_output = _run_nmap_tcp(target, profile, ports, strict=True)
 
     if not xml_output:
@@ -422,9 +422,9 @@ def tcp_scan(
     )
 
     if findings:
-        display(f"[green]TCP scan complete — {len(findings)} open port(s) found.[/green]")
+        display(f"[green]Analyse TCP terminée — {len(findings)} port(s) ouvert(s) trouvé(s).[/green]")
     else:
-        display(f"[yellow]TCP scan complete — no open ports found on {target}.[/yellow]")
+        display(f"[yellow]Analyse TCP terminée — aucun port ouvert sur {target}.[/yellow]")
 
     return findings
 

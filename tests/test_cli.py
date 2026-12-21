@@ -771,9 +771,9 @@ class TestScan:
             ["scan", "--target", "192.168.1.1"],
             input="n\n",
         )
-        prompt = "[device_fingerprint] Start host discovery on 192.168.1.1? [y/N]"
+        prompt = "[device_fingerprint] Démarrer la découverte d'hôtes sur 192.168.1.1? [y/N]"
         assert prompt in result.output
-        assert result.output.index(prompt) < result.output.index("Host discovery cancelled.")
+        assert result.output.index(prompt) < result.output.index("Découverte des hôtes annulée.")
         assert result.exit_code == 0
         assert "Session:" not in result.output
 

@@ -142,7 +142,14 @@ def run_smb_enum(target_ip: str, session_id: str) -> Optional[List[Finding]]:
         display("[red]enum4linux-ng not found. Run 'netlab doctor'.[/red]")
         return None
 
-    display(f"[cyan]Starting enum4linux-ng on {target_ip}...[/cyan]")
+    confirmed = typer.confirm(
+        f"[smb_enum] Énumérer les partages SMB, utilisateurs et domaine sur {target_ip}?"
+    )
+    if not confirmed:
+        display("[yellow]Énumération SMB annulée.[/yellow]")
+        return []
+
+    display(f"[cyan]Analyse SMB en cours sur {target_ip}...[/cyan]")
     raw_output = _run_enum4linux_ng(target_ip)
     if raw_output is None:
         # The failure reason was already displayed by _run_enum4linux_ng.
@@ -151,11 +158,11 @@ def run_smb_enum(target_ip: str, session_id: str) -> Optional[List[Finding]]:
     findings = _parse_enum4linux_output(raw_output, target_ip, session_id)
     if findings:
         display(
-            f"[green]SMB enumeration complete — {len(findings)} finding(s).[/green]"
+            f"[green]Analyse SMB terminée — {len(findings)} résultat(s).[/green]"
         )
     else:
         display(
-            f"[yellow]SMB enumeration complete — no shares or domain info on {target_ip}.[/yellow]"
+            f"[yellow]Analyse SMB terminée — aucun partage ou information de domaine sur {target_ip}.[/yellow]"
         )
     return findings
 
