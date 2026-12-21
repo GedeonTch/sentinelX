@@ -907,7 +907,7 @@ def scan(
             display("[yellow]Découverte interrompue avant tout trafic : aucune session créée.[/yellow]")
             raise typer.Exit(code=130) from None
         if not confirmed:
-            display("[yellow]Host discovery cancelled.[/yellow]")
+            display("[yellow]Découverte des hôtes annulée.[/yellow]")
             raise typer.Exit(code=0)
 
     result = PipelineResult()
