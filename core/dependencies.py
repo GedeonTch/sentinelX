@@ -53,17 +53,101 @@ NETLAB_HOME_NAME: str = ".netlab"
 _VERSION_TIMEOUT_SECONDS: int = 5
 _VERSION_PATTERN = re.compile(r"(\d+\.\d+(?:\.\d+)?)")
 
-# enum4linux-ng is an external tool with its own venv — not installed inside
-# the SentinelX venv. SentinelX calls it as a subprocess via its own Python.
-# Override via environment variables if installed elsewhere.
-_ENUM4LINUX_NG_DEFAULT_PYTHON = "/home/anonymous/enum4linux-ng/venv/bin/python"
-_ENUM4LINUX_NG_DEFAULT_SCRIPT = "/home/anonymous/enum4linux-ng/enum4linux-ng"
-ENUM4LINUX_NG_PYTHON: str = os.environ.get(
-    "ENUM4LINUX_NG_PYTHON", _ENUM4LINUX_NG_DEFAULT_PYTHON
-)
-ENUM4LINUX_NG_SCRIPT: str = os.environ.get(
-    "ENUM4LINUX_NG_SCRIPT", _ENUM4LINUX_NG_DEFAULT_SCRIPT
-)
+# enum4linux-ng is an external tool that lives in its own environment (pipx,
+# venv, distribution package). SentinelX never hardcodes a personal path:
+#   1. the regular executable is looked up in PATH with shutil.which(), which
+#      covers a pipx/venv wrapper entrypoint as well as a distribution binary;
+#   2. ENUM4LINUX_NG_PYTHON + ENUM4LINUX_NG_SCRIPT remain explicit overrides
+#      for a custom installation that uses a separate interpreter and script.
+ENUM4LINUX_NG_TOOL_NAME: str = "enum4linux-ng"
+ENUM4LINUX_NG_PYTHON_VAR: str = "ENUM4LINUX_NG_PYTHON"
+ENUM4LINUX_NG_SCRIPT_VAR: str = "ENUM4LINUX_NG_SCRIPT"
+
+
+@dataclass(frozen=True)
+class Enum4linuxNgCommand:
+    """How to invoke enum4linux-ng, resolved once and shared by every caller.
+
+    ``argv`` is the executable prefix only: the caller appends its own
+    arguments (``-A -oJ <json-base> <target>``). ``source`` tells whether the
+    command comes from ``PATH`` or from the explicit environment override, so
+    a missing tool, a broken override and a real run failure stay distinct.
+    """
+
+    executable: str
+    leading_args: Tuple[str, ...] = ()
+    source: str = "path"
+
+    def __post_init__(self) -> None:
+        if not self.executable:
+            raise ValueError("executable must not be empty")
+        if self.source not in ("path", "override"):
+            raise ValueError(f"unsupported source: {self.source!r}")
+
+    @property
+    def argv(self) -> Tuple[str, ...]:
+        return (self.executable, *self.leading_args)
+
+    @property
+    def display_name(self) -> str:
+        """Stable, non-sensitive label used in diagnostics."""
+        return ENUM4LINUX_NG_TOOL_NAME
+
+
+def _is_executable_file(path: str) -> bool:
+    return os.path.isfile(path) and os.access(path, os.X_OK)
+
+
+def resolve_enum4linux_ng() -> Optional[Enum4linuxNgCommand]:
+    """Resolve the single way to run enum4linux-ng, or None when absent.
+
+    Resolution order:
+      1. explicit override — both ``ENUM4LINUX_NG_PYTHON`` and
+         ``ENUM4LINUX_NG_SCRIPT`` must be set, the interpreter must be
+         executable and the script must be a readable file;
+      2. ``shutil.which("enum4linux-ng")``, which accepts a pipx/venv wrapper
+         entrypoint, a distribution script, or any executable on PATH.
+
+    A partially configured override is never silently ignored: it is treated
+    as an unusable override and no PATH fallback is attempted, so the operator
+    sees the configuration error instead of a surprising different binary.
+
+    Returns:
+        Optional[Enum4linuxNgCommand]: the resolved command, or None.
+    """
+    python_override = os.environ.get(ENUM4LINUX_NG_PYTHON_VAR, "").strip()
+    script_override = os.environ.get(ENUM4LINUX_NG_SCRIPT_VAR, "").strip()
+    if python_override or script_override:
+        if not python_override or not script_override:
+            return None
+        if not _is_executable_file(python_override):
+            return None
+        if not os.path.isfile(script_override):
+            return None
+        return Enum4linuxNgCommand(
+            executable=python_override,
+            leading_args=(script_override,),
+            source="override",
+        )
+    found = shutil.which(ENUM4LINUX_NG_TOOL_NAME)
+    if found:
+        return Enum4linuxNgCommand(executable=found, source="path")
+    return None
+
+
+def enum4linux_ng_status_detail() -> Tuple[str, ...]:
+    """Non-sensitive diagnostic lines describing the enum4linux-ng resolution."""
+    command = resolve_enum4linux_ng()
+    if command is None:
+        return (
+            f"tool={ENUM4LINUX_NG_TOOL_NAME}",
+            "resolution=absent",
+        )
+    return (
+        f"tool={ENUM4LINUX_NG_TOOL_NAME}",
+        f"resolution={command.source}",
+        f"executable={command.executable}",
+    )
 
 
 @dataclass
@@ -129,11 +213,13 @@ def check_python() -> DependencyCheck:
 
 
 def _resolve_tool_path(name: str) -> Optional[str]:
-    """Return the absolute path for an external tool, or None if not found.
+    """Return the executable path for an external tool, or None if not found.
 
-    For ``enum4linux-ng``, checks ``ENUM4LINUX_NG_SCRIPT`` (env override or
-    default path) because it lives outside the SentinelX venv and is invoked
-    via ``ENUM4LINUX_NG_PYTHON ENUM4LINUX_NG_SCRIPT``.
+    For ``enum4linux-ng``, the shared resolver :func:`resolve_enum4linux_ng`
+    decides between a PATH entrypoint and the explicit
+    ``ENUM4LINUX_NG_PYTHON`` + ``ENUM4LINUX_NG_SCRIPT`` override. The value
+    returned here is the program actually launched, so ``doctor`` and
+    ``detect/smb_enum.py`` can never disagree about the tool.
 
     For all other tools, uses ``shutil.which`` against the system PATH.
 
@@ -143,12 +229,9 @@ def _resolve_tool_path(name: str) -> Optional[str]:
     Returns:
         Optional[str]: Absolute path of the script/binary, or None.
     """
-    if name == "enum4linux-ng":
-        script = Path(ENUM4LINUX_NG_SCRIPT)
-        python = Path(ENUM4LINUX_NG_PYTHON)
-        if script.is_file() and python.is_file():
-            return str(script)
-        return None
+    if name == ENUM4LINUX_NG_TOOL_NAME:
+        command = resolve_enum4linux_ng()
+        return None if command is None else command.executable
     return shutil.which(name)
 
 
@@ -159,9 +242,9 @@ def check_external_tool(name: str) -> DependencyCheck:
     detection still returns present=True with version=None. Never raises
     for a missing or broken tool.
 
-    For ``enum4linux-ng``, the tool is invoked via its own Python interpreter
-    (``ENUM4LINUX_NG_PYTHON ENUM4LINUX_NG_SCRIPT --help``) because it lives
-    in a separate venv with its own dependencies.
+    For ``enum4linux-ng``, the probe uses the resolved command, so a pipx
+    wrapper is probed directly and a custom interpreter/script pair is probed
+    as ``PYTHON SCRIPT --help``.
 
     Args:
         name: Executable name as it appears on PATH (e.g. "nmap").
@@ -169,12 +252,15 @@ def check_external_tool(name: str) -> DependencyCheck:
     Returns:
         DependencyCheck: Presence and optional version for this tool.
     """
-    executable_path = _resolve_tool_path(name)
-    if executable_path is None:
-        return DependencyCheck(name=name, present=False, version=None)
-    if name == "enum4linux-ng":
-        probe = _probe_version(ENUM4LINUX_NG_PYTHON, [ENUM4LINUX_NG_SCRIPT, "--help"])
+    if name == ENUM4LINUX_NG_TOOL_NAME:
+        command = resolve_enum4linux_ng()
+        if command is None:
+            return DependencyCheck(name=name, present=False, version=None)
+        probe = _probe_version(command.executable, [*command.leading_args, "--help"])
     else:
+        executable_path = _resolve_tool_path(name)
+        if executable_path is None:
+            return DependencyCheck(name=name, present=False, version=None)
         probe = _probe_version(executable_path, ["--version"])
     version = _version_from_probe(probe)
     return DependencyCheck(
@@ -264,15 +350,16 @@ def _version_error(probe: VersionProbe) -> str:
 
 
 def _detect_ng_version() -> Optional[str]:
-    """Run enum4linux-ng via its own Python and extract a version from stdout.
+    """Probe enum4linux-ng through the shared resolver and read its version.
 
     enum4linux-ng prints its version in the first line of --help output:
     ``ENUM4LINUX - next generation (v1.3.10)``. A non-zero return code or a
     version-like string found only on stderr never yields a version.
     """
-    probe = _probe_version(
-        ENUM4LINUX_NG_PYTHON, [ENUM4LINUX_NG_SCRIPT, "--help"]
-    )
+    command = resolve_enum4linux_ng()
+    if command is None:
+        return None
+    probe = _probe_version(command.executable, [*command.leading_args, "--help"])
     return _version_from_probe(probe)
 
 
@@ -548,14 +635,25 @@ def check_functions() -> List[FunctionCheck]:
             ),
         ))
 
-    smb_check = check_external_tool("enum4linux-ng")
+    smb_check = check_external_tool(ENUM4LINUX_NG_TOOL_NAME)
+    smb_command = resolve_enum4linux_ng()
     if not smb_check.present:
         # TOOL-01 D-06: absence of enum4linux-ng means SMB is INDISPONIBLE only.
         checks.append(FunctionCheck(
             name="smb_enum",
             status=FUNCTION_STATUS_INDISPONIBLE,
             reason="enum4linux-ng absent: SMB indisponible (D-06)",
-            details=(f"script={ENUM4LINUX_NG_SCRIPT}", f"version={smb_check.version}"),
+            details=(
+                f"resolution={'absent' if smb_command is None else smb_command.source}",
+                f"version={smb_check.version}",
+            ),
+        ))
+    elif smb_command is None:
+        checks.append(FunctionCheck(
+            name="smb_enum",
+            status=FUNCTION_STATUS_INDISPONIBLE,
+            reason="enum4linux-ng unresolvable: check ENUM4LINUX_NG_PYTHON/ENUM4LINUX_NG_SCRIPT",
+            details=enum4linux_ng_status_detail(),
         ))
     elif smb_check.version is None or (
         smb_check.probe_returncode is not None and smb_check.probe_returncode != 0
@@ -564,10 +662,15 @@ def check_functions() -> List[FunctionCheck]:
             name="smb_enum",
             status=FUNCTION_STATUS_INDISPONIBLE,
             reason=f"enum4linux-ng present but unusable: {smb_check.version_error or 'version probe failed'}",
-            details=(f"script={ENUM4LINUX_NG_SCRIPT}", f"version={smb_check.version}"),
+            details=(
+                f"executable={smb_command.executable}",
+                f"version={smb_check.version}",
+            ),
         ))
     else:
-        enum_probe = _probe_version(ENUM4LINUX_NG_PYTHON, [ENUM4LINUX_NG_SCRIPT, "--help"])
+        enum_probe = _probe_version(
+            smb_command.executable, [*smb_command.leading_args, "--help"]
+        )
         enum_options = (
             parse_help_options(enum_probe.stdout)
             if not enum_probe.timed_out and enum_probe.returncode == 0
@@ -590,7 +693,8 @@ def check_functions() -> List[FunctionCheck]:
                 )
             ),
             details=(
-                f"script={ENUM4LINUX_NG_SCRIPT}",
+                f"executable={smb_command.executable}",
+                f"resolution={smb_command.source}",
                 f"version={smb_check.version}",
                 f"options={','.join(sorted(enum_options)) if enum_options is not None else 'unknown'}",
             ),

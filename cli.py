@@ -1977,6 +1977,44 @@ def _record_verify_run_detail(session_id: str, phase_result) -> None:
         )
 
 
+def _control_technique(target_ip: str, profile: str, ports: str) -> "object":
+    """Return the technique the VERIFY control's own argv states, or None.
+
+    Read from the exact command the control will run, never from the session
+    profile: a profile name is not a proof of the technique on the wire.
+    """
+    from core.scan_adapters import technique_from_argv
+    from detect.tcp_scan import build_tcp_command
+
+    return technique_from_argv(build_tcp_command(target_ip, profile, ports))
+
+
+def _d07_refuses_automatic_closure(
+    original_technique: "object",
+    control_technique: "object",
+) -> "tuple[bool, str]":
+    """D-07 guard: a CONNECT→SYN upgrade never closes a Finding on its own.
+
+    A historical Finding carries no recorded production technique, so
+    ``original_technique is None`` leaves the direction unestablished and this
+    guard stays inert: the existing VERIFY status behaviour is unchanged until a
+    persisted context (L4) supplies the original observation. When both
+    techniques are known and the control is the privileged SYN upgrade of a
+    CONNECT observation, closure requires an explicit owner decision (D-07 /
+    C28); this control must not take it.
+    """
+    from core.scan_context import Technique
+
+    if original_technique is None or control_technique is None:
+        return False, ""
+    if (
+        original_technique is Technique.TCP_CONNECT
+        and control_technique is Technique.TCP_SYN
+    ):
+        return True, "D-07: CONNECT→SYN upgrade cannot close a Finding automatically"
+    return False, ""
+
+
 def _verify_control(finding: Finding, session: dict) -> dict:
     """Run the smallest real control capable of verifying one Finding."""
     from detect.tcp_scan import (
@@ -1998,6 +2036,12 @@ def _verify_control(finding: Finding, session: dict) -> dict:
             ports=ports, auto_confirm=True,
         )
         state = result.states.get(finding.target_port, "unknown")
+        refused, refusal_detail = _d07_refuses_automatic_closure(
+            None,
+            _control_technique(target_ip, profile, ports),
+        )
+        if refused:
+            return {"state": "PARTIAL", "findings": [], "detail": refusal_detail}
         if state == "filtered":
             return {
                 "state": "PARTIAL",

@@ -869,6 +869,21 @@ footer .highlight { color: var(--text2); }
             <div class="fv">{{ m.inventory_count }}</div>
           </div>
         </div>
+        {% if m.technique %}
+        <div class="m-technique">
+          <div class="fk">Technical coverage</div>
+          {% for module, t in m.technique.items() %}
+          <div class="m-technique-row">
+            <span class="m-technique-module">{{ module }}</span>
+            <span>{{ t.technique or 'technique inconnue' }}</span>
+            {% if t.protocol %}<span>· {{ t.protocol }}</span>{% endif %}
+            {% if t.scope %}<span>· {{ t.scope }}</span>{% endif %}
+            <span class="m-technique-completeness state-{{ t.completeness }}">· {{ t.completeness_label }}</span>
+            {% if t.degraded %}<span class="m-technique-reason">({{ t.degradation_reason }})</span>{% endif %}
+          </div>
+          {% endfor %}
+        </div>
+        {% endif %}
       </article>
       {% endfor %}
     </div>

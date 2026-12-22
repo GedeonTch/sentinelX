@@ -16,6 +16,7 @@ from unittest.mock import MagicMock, patch
 import core.storage_paths as storage_paths
 from core.dependencies import (
     DependencyCheck,
+    Enum4linuxNgCommand,
     FunctionCheck,
     check_environment,
     check_external_tool,
@@ -27,6 +28,8 @@ from core.dependencies import (
     parse_help_options,
     probe_help_options,
     python_version_ok,
+    resolve_enum4linux_ng,
+    _resolve_tool_path,
 )
 from core.dependencies import (
     FUNCTION_STATUS_DISPONIBLE,
@@ -34,6 +37,12 @@ from core.dependencies import (
     FUNCTION_STATUS_INDISPONIBLE,
     FUNCTION_STATUS_LIMITE,
 )
+
+
+def _enum_command() -> Enum4linuxNgCommand:
+    return Enum4linuxNgCommand(executable="/opt/enum4linux-ng/venv/bin/python",
+                               leading_args=("/opt/enum4linux-ng/enum4linux-ng",),
+                               source="override")
 
 
 def _nmap_ok() -> DependencyCheck:
@@ -252,7 +261,7 @@ class TestVersionDetectionErrors:
         assert run.call_args.kwargs["env"] == {"PATH": "/usr/bin"}
 
     @patch("core.dependencies.build_tool_env", return_value={"PATH": "/usr/bin"})
-    @patch("core.dependencies._resolve_tool_path", return_value="/opt/enum4linux-ng")
+    @patch("core.dependencies.resolve_enum4linux_ng", return_value=_enum_command())
     def test_enum4linux_ng_version_from_stdout(
         self, _mock_path: MagicMock, _env: MagicMock
     ):
@@ -267,7 +276,7 @@ class TestVersionDetectionErrors:
         assert check.probe_returncode == 0
 
     @patch("core.dependencies.build_tool_env", return_value={"PATH": "/usr/bin"})
-    @patch("core.dependencies._resolve_tool_path", return_value="/opt/enum4linux-ng")
+    @patch("core.dependencies.resolve_enum4linux_ng", return_value=_enum_command())
     def test_enum4linux_ng_failure_after_startup_is_not_a_version(
         self, _mock_path: MagicMock, _env: MagicMock
     ):
@@ -398,6 +407,24 @@ class TestFunctionChecks:
         mock_external: MagicMock,
         mock_netlab: MagicMock,
     ):
+        from core.platform_runtime import CapabilitySnapshot
+
+        # T19: every hint is reported, and a file capability on the binary is
+        # never promoted to an effective capability of this process.
+        mock_priv.return_value = CapabilitySnapshot(
+            platform="linux",
+            uids=(1000, 1000, 1000, 1000),
+            uid=1000,
+            effective_uid=1000,
+            cap_eff=0,
+            cap_prm=0,
+            cap_bnd=int("a80425fb", 16),
+            cap_inh=0,
+            cap_amb=0,
+            no_new_privs=1,
+            ping_group_range=(1, 0),
+            nmap_file_capabilities=True,
+        )
         mock_external.side_effect = [
             DependencyCheck(name="nmap", present=True, version="7.94", probe_returncode=0),
             DependencyCheck(name="enum4linux-ng", present=False, version=None),
@@ -407,7 +434,15 @@ class TestFunctionChecks:
         functions = check_functions()
         nmap = [f for f in functions if f.name == "nmap"][0]
         assert nmap.status == FUNCTION_STATUS_DISPONIBLE
-        assert any("cap_eff" in d for d in nmap.details)
+        details = dict(
+            detail.split("=", 1) for detail in nmap.details if "=" in detail
+        )
+        assert details["file_capabilities"] == "True"
+        assert details["cap_eff"] == "0"  # not inferred from the file capability
+        assert details["cap_bnd"] == str(int("a80425fb", 16))
+        assert details["cap_inh"] == "0"
+        assert details["cap_amb"] == "0"
+        assert details["no_new_privs"] == "1"
         assert any(d.startswith("options=") for d in nmap.details)
 
     @patch("core.dependencies.check_netlab_dir", return_value=_netlab_ok())
@@ -686,3 +721,110 @@ class TestNetlabDir:
         assert check.present is False
         assert "répertoire sûr" in (check.version or "")
 
+
+
+# ---------------------------------------------------------------------------
+# TOOL-01 — Portabilité enum4linux-ng : aucun chemin personnel codé en dur
+# ---------------------------------------------------------------------------
+
+class TestEnum4linuxNgResolution:
+    """The single resolver shared by `netlab doctor` and detect/smb_enum.py."""
+
+    def test_path_installation_is_found_with_shutil_which(self, monkeypatch):
+        """A pipx/venv wrapper entrypoint on PATH is the resolved command."""
+        monkeypatch.delenv("ENUM4LINUX_NG_PYTHON", raising=False)
+        monkeypatch.delenv("ENUM4LINUX_NG_SCRIPT", raising=False)
+        monkeypatch.setattr(
+            "core.dependencies.shutil.which",
+            lambda name: "/home/user/.local/bin/enum4linux-ng" if name == "enum4linux-ng" else None,
+        )
+        command = resolve_enum4linux_ng()
+        assert command is not None
+        assert command.executable == "/home/user/.local/bin/enum4linux-ng"
+        assert command.leading_args == ()
+        assert command.source == "path"
+        assert command.argv == ("/home/user/.local/bin/enum4linux-ng",)
+
+    def test_custom_installation_uses_explicit_overrides(self, tmp_path: Path, monkeypatch):
+        """ENUM4LINUX_NG_PYTHON + ENUM4LINUX_NG_SCRIPT remain explicit overrides."""
+        interpreter = tmp_path / "venv" / "bin" / "python"
+        interpreter.parent.mkdir(parents=True)
+        interpreter.write_text("#!/bin/sh\n")
+        interpreter.chmod(0o755)
+        script = tmp_path / "enum4linux-ng"
+        script.write_text("# enum4linux-ng\n")
+
+        monkeypatch.setenv("ENUM4LINUX_NG_PYTHON", str(interpreter))
+        monkeypatch.setenv("ENUM4LINUX_NG_SCRIPT", str(script))
+        monkeypatch.setattr(
+            "core.dependencies.shutil.which",
+            lambda name: "/usr/bin/enum4linux-ng",
+        )
+
+        command = resolve_enum4linux_ng()
+        assert command is not None
+        assert command.source == "override"
+        assert command.executable == str(interpreter)
+        assert command.leading_args == (str(script),)
+        assert command.argv == (str(interpreter), str(script))
+
+    def test_partial_override_is_unusable_and_not_silently_ignored(self, monkeypatch):
+        """A half-configured override never falls back to an unexpected binary."""
+        monkeypatch.setenv("ENUM4LINUX_NG_PYTHON", "/usr/bin/python3")
+        monkeypatch.delenv("ENUM4LINUX_NG_SCRIPT", raising=False)
+        monkeypatch.setattr(
+            "core.dependencies.shutil.which",
+            lambda name: "/usr/bin/enum4linux-ng",
+        )
+        assert resolve_enum4linux_ng() is None
+
+    def test_missing_override_paths_are_unusable(self, tmp_path: Path, monkeypatch):
+        monkeypatch.setenv("ENUM4LINUX_NG_PYTHON", str(tmp_path / "absent-python"))
+        monkeypatch.setenv("ENUM4LINUX_NG_SCRIPT", str(tmp_path / "absent-script"))
+        assert resolve_enum4linux_ng() is None
+
+    def test_absent_tool_is_reported_absent(self, monkeypatch):
+        monkeypatch.delenv("ENUM4LINUX_NG_PYTHON", raising=False)
+        monkeypatch.delenv("ENUM4LINUX_NG_SCRIPT", raising=False)
+        monkeypatch.setattr("core.dependencies.shutil.which", lambda name: None)
+        assert resolve_enum4linux_ng() is None
+        check = check_external_tool("enum4linux-ng")
+        assert check.present is False
+
+    def test_no_personal_path_is_hardcoded_in_the_module(self):
+        """Regression guard: the module must not embed a personal home path."""
+        source = Path(__file__).resolve().parents[1] / "core" / "dependencies.py"
+        text = source.read_text(encoding="utf-8")
+        assert "/home/anonymous" not in text
+        assert "/home/" not in text.replace("/home/user", "")
+
+
+class TestEnum4linuxNgSharedResolver:
+    """doctor and the SMB scanner must resolve the tool identically."""
+
+    def test_doctor_and_scanner_use_the_same_resolver(self, monkeypatch):
+        monkeypatch.delenv("ENUM4LINUX_NG_PYTHON", raising=False)
+        monkeypatch.delenv("ENUM4LINUX_NG_SCRIPT", raising=False)
+        monkeypatch.setattr(
+            "core.dependencies.shutil.which",
+            lambda name: "/opt/bin/enum4linux-ng" if name == "enum4linux-ng" else None,
+        )
+        import detect.smb_enum as smb_enum
+
+        doctor_path = _resolve_tool_path("enum4linux-ng")
+        scanner_command = smb_enum._enum4linux_command()
+        assert doctor_path == "/opt/bin/enum4linux-ng"
+        assert scanner_command is not None
+        assert scanner_command.executable == doctor_path
+        assert smb_enum.resolve_enum4linux_ng is resolve_enum4linux_ng
+
+    def test_doctor_status_does_not_depend_on_nmap_or_global_readiness(self, monkeypatch):
+        """D-06: an absent enum4linux-ng keeps SMB INDISPONIBLE only."""
+        monkeypatch.setattr(
+            "core.dependencies.check_external_tool",
+            lambda name: DependencyCheck(name=name, present=False),
+        )
+        monkeypatch.setattr("core.dependencies.resolve_enum4linux_ng", lambda: None)
+        functions = check_functions()
+        smb = next(item for item in functions if item.name == "smb_enum")
+        assert smb.status == FUNCTION_STATUS_INDISPONIBLE
