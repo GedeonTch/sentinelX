@@ -166,13 +166,23 @@ def _role_trace(
     report_preparer_session_ref: str | None = None,
     manifest_author_provenance: str | None = None,
 ) -> dict:
-    trace = _registry_assignment(
+    assignment = _registry_assignment(
         actor_ref,
         manifest_author_ref=manifest_author_ref,
         report_preparer_ref=report_preparer_ref,
         reviewer_ref=reviewer_ref,
         owner_ref=owner_ref,
     )
+    # Forme attendue par c11_roles.verify_review() et la liaison Lot 6 :
+    # identites des cinq roles sous leurs cles normatives.
+    trace = {
+        "actor_ref": assignment["implementer"],
+        "manifest_author_ref": assignment["manifest_author"],
+        "report_preparer_ref": assignment["report_preparer"],
+        "reviewer_ref": assignment["reviewer"],
+        "owner_ref": assignment["owner"],
+        "declared_overlaps": assignment["declared_overlaps"],
+    }
     if actor_session_ref:
         trace["actor_session_ref"] = actor_session_ref
     if report_preparer_session_ref:

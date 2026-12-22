@@ -988,6 +988,44 @@ def test_functional_identity_is_version_neutral_and_records_observed_versions(tm
     assert other_cli["cli_version_matches_backend"] is False
 
 
+def test_functional_role_trace_uses_c11_normative_keys():
+    from sxag.harness import functional
+    from sxag.harness.controls.c11_roles import ROLE_MEMBERS
+    from sxag.registry.roles import validate_assignment
+
+    trace = functional._role_trace(
+        "agent:deepseek",
+        manifest_author_ref="agent:deepseek:lot5-implementation",
+        report_preparer_ref="agent:deepseek",
+        owner_ref="owner:gedeon-tch",
+        actor_session_ref="opencode:ses_new-mission",
+        report_preparer_session_ref="opencode:ses_new-mission",
+        manifest_author_provenance="handoff:295252a9 session_id=lot5-implementation",
+    )
+    assert set(ROLE_MEMBERS) <= set(trace)
+    assert trace["actor_ref"] == "agent:deepseek"
+    assert trace["manifest_author_ref"] == "agent:deepseek:lot5-implementation"
+    assert trace["report_preparer_ref"] == "agent:deepseek"
+    assert trace["owner_ref"] == "owner:gedeon-tch"
+    assert trace["reviewer_ref"] == "NOT VERIFIED:REVIEWER"
+    assert trace["review_ref"] is None
+    assert trace["review_date"] is None
+    assert trace["actor_session_ref"] == "opencode:ses_new-mission"
+    assert trace["report_preparer_session_ref"] == "opencode:ses_new-mission"
+    assert "295252a9" in trace["manifest_author_provenance"]
+    normalized = validate_assignment(
+        {
+            "implementer": trace["actor_ref"],
+            "manifest_author": trace["manifest_author_ref"],
+            "report_preparer": trace["report_preparer_ref"],
+            "reviewer": trace["reviewer_ref"],
+            "owner": trace["owner_ref"],
+            "declared_overlaps": trace["declared_overlaps"],
+        }
+    )
+    assert normalized["declared_overlaps"] == ["implementer=report_preparer"]
+
+
 def test_functional_invariants_are_preserved():
     from sxag.harness import functional
     from sxag.harness.result import CONTROL_IDS, REFUSAL_IDS
