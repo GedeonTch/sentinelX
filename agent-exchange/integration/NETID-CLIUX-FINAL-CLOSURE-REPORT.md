@@ -1,10 +1,12 @@
 # NETID-CLIUX — Rapport de clôture finale
 
 **Branche cible :** `a4-arena`  
-**SHA final publié :** `d9ef6f9b6276c6164ac66b5ba3cdc300bdc6a20c`  
+**SHA final publié (HEAD distant courant) :** `8e006e42bebee64ecaa8240df42e201c7c869ac5`  
 **SHA du code intégré :** `87f42bcb53ada0e341ce1cb42df59e5362b58606`  
 **SHA du rapport d'intégration :** `1ea72af986cdbcbf734b0ebe621d811d39206ffc`  
-**Push distant :** fast-forward confirmé, `origin/a4-arena` = `d9ef6f9`  
+**SHA du rapport de clôture précédente :** `ae19db78cd9fe1a66435667c1e142dee38011e8a`  
+**SHA des corrections métadonnées + suivi :** `d9ef6f9b6276c6164ac66b5ba3cdc300bdc6a20c`  
+**Push distant :** fast-forward confirmé, `origin/a4-arena` = `8e006e42bebee64ecaa8240df42e201c7c869ac5`  
 **main :** inchangée (`8366722f742fcab0c76881b3b74629025b84eb44`, local = distant)  
 **Branches sources :** conservées (`sentinel-netid-01/impl` = `301c134`, `cli-ux-01/closure-fix` = `241a5e5`)
 
@@ -21,6 +23,9 @@ Commits supplémentaires sur `a4-arena` :
 - `87f42bc` — correctif post-merge CLI-UX-01-B (import `typer` dans `detect/smb_enum.py`, mocking `typer.confirm` dans `tests/test_smb_enum.py`)
 - `1ea72af` — rapport d'intégration `A4-ARENA-NETID-CLIUX-INTEGRATION-REPORT.md`
 - `d9ef6f9` — corrections métadonnées SHA + enregistrement NETID/CLI-UX dans `docs/IMPLEMENTATION-TRACKING.md`
+- `ae19db7` — rapport de clôture finale NETID + CLI-UX (`NETID-CLIUX-FINAL-CLOSURE-REPORT.md`)
+- `08d88f0` — mise à jour de l'entrée NETID dans `docs/IMPLEMENTATION-TRACKING.md` (statut livré avec réserves)
+- `8e006e4` — clarification des SHA et HEAD de référence dans le rapport d'intégration (présent commit)
 
 ---
 
@@ -77,7 +82,7 @@ Tous les critères de clôture sont remplis.
 | Réserves acceptées documentées | ✅ 3 réserves NETID, 2 réserves Rich CLI-UX préexistantes |
 | Branches sources non modifiées | ✅ `sentinel-netid-01/impl` et `cli-ux-01/closure-fix` intactes sur `origin` |
 | Aucun ticket clôturé sans preuve | ✅ CLI-UX-01-B clos avec preuves ; NETID intégré avec réserves, pas requalifié PASS |
-| HEAD local = HEAD distant | ✅ `d9ef6f9` = `d9ef6f9` |
+| HEAD local = HEAD distant | ✅ `8e006e42bebee64ecaa8240df42e201c7c869ac5` = `8e006e42bebee64ecaa8240df42e201c7c869ac5` |
 | `main` inchangée | ✅ `8366722` (local = distant) |
 | Aucun push forcé | ✅ fast-forward uniquement |
 | Aucune suppression de branche | ✅ branches sources conservées |
