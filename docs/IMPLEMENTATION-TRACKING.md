@@ -195,7 +195,7 @@ périmètre   : core/scan_adapters.py, core/scan_coordinator.py (nouveaux),
               sentinel/baseline.py, sentinel/baseline_evidence.py (nouveau),
               reports/generator.py, reports/templates/report.html,
               reports/technique_projection.py (nouveau), docs/NMAP-CAPABILITIES.md
-implémenté  : oui — lots livrés sur la branche, non fusionnés dans a4-arena
+implémenté  : oui — lots livrés sur la branche source, puis intégrés dans a4-arena (voir « Intégration finale » ci-dessous)
 tests       : L5 baseline evidence 19 passed ; reliability 77 passed ;
               baseline+manager+context store 134 passed ;
               groupe Sentinel (baseline/reliability/manager/persistence/monitor) 270 passed ;
@@ -206,10 +206,11 @@ tests       : L5 baseline evidence 19 passed ; reliability 77 passed ;
               (détail et réserves : agent-exchange/tool-01/TOOL-01-COMPLETION-REPORT.md)
 écarts      : (1) fichiers des lots 4-5 hors whitelist §6.6 du plan L3
               (core/scan_adapters.py, core/scan_coordinator.py et leurs tests) —
-              décision propriétaire requise ;
+              ratifié A ACCEPTÉ (propriétaire, 2026-12-22) ;
               (2) colonne additive observation_json dans sentinel_observations —
-              à ratifier ;
-              (3) deux tests legacy de purge/retrait L5 réécrits selon D-11/T16.
+              ratifié B ACCEPTÉ AVEC RÉSERVE (propriétaire, 2026-12-22) ;
+              (3) trois tests legacy renommés + assertion du 4e test selon D-11/T16 —
+              ratifié C ACCEPTÉ (propriétaire, 2026-12-22).
 réserve     : D1 et Windows non validés en laboratoire ([LAB]/[DEFERRED]) ;
               C26/C28 OWNER_DECISION_REQUIRED ; réserve DTD lot 2 maintenue.
 revue       : PR #6 ouverte vers a4-arena (https://github.com/GedeonTch/sentinelX/pull/6) ;
@@ -224,7 +225,39 @@ checkpoints : CP-TOOL-01-COMPLETION — START a574949a-2259-4ce0-851c-c09283ca3e
 
 Préparation d'intégration (2026-12-22) : branche candidate `tool-01/integration-candidate` créée depuis `origin/a4-arena` = `961bcbf` ; merge normal de `tool-01/completion` = `9f3e411` (commit `483387c`), puis mise à jour de base sur `origin/a4-arena` courant = `8e006e4` (NETID + CLI-UX-01-B, commit de merge `0af12ab`) ; conflits résolus en préservant SCAN-01, SCAN-SUDO-01, CLI-01 (confirmation SMB unique côté CLI), REP-01, T20, SXAG et les messages français CLI-UX-01-B ; `opencode.json` non suivi et non commité. Tests ciblés exécutés sur la candidate (voir rapport). Aucune fusion vers `a4-arena` ou `main` ; les trois écarts restent soumis à ratification propriétaire ; revue Copilot et revue GLM/DeepSeek non réalisées dans cette mission ; revue technique alternative Freebuff avec réserves. Rapport : `agent-exchange/tool-01/TOOL-01-INTEGRATION-PREPARATION-REPORT.md`.
 
-Prochain arrêt : revue de la PR #6, puis décision du propriétaire sur les écarts ci-dessus (whitelist L3 lots 4-5, colonne additive `observation_json`, sémantique D-11/T16 des tests legacy) et sur la fusion éventuelle. C26/C28 et le mandat L3 restent hors de cette branche.
+**TOOL-01 — Intégration finale dans `a4-arena` (2026-12-22)**
+```
+statut      : intégré dans a4-arena — merge normal a76d9e8 (parents ea1d2ae, 29adbb7) ;
+              poussé sur origin/a4-arena ; sous réserves explicites ci-dessous
+source      : tool-01/completion = 9f3e411 ; candidate = 29adbb7 ; cible avant = ea1d2ae
+lots        : L0 43fea29 · L1 095f023 · L2 f0baff3 · L3 lot 1 db3c25a · L3 lot 2 98f6992 ·
+              L3 lot 3 22f6b7a · L3 lots 4-5 528c95f · L4 449a635 ·
+              L5 a3bf636 et 162173c · L6 23a772f · L7 9670041 · portabilité 79ef193
+ratifications : A ACCEPTÉ (scan_adapters/scan_coordinator hors whitelist et tests) ;
+              B ACCEPTÉ AVEC RÉSERVE (observation_json additif ; fallback absent non implémenté) ;
+              C ACCEPTÉ (trois tests renommés + assertion du 4e test, D-11/T16) ;
+              R-1 CORRECTION AUTORISÉE et appliquée
+autres      : D-07 (garde additive), D-11/T16, T20 (JSON inchangé), SCAN-01 (gate),
+              SCAN-SUDO-01, CLI-01 (confirmation SMB unique côté CLI), REP-01, SXAG,
+              NETID, CLI-UX-01-B préservés
+correction  : R-1 (commit 58db5e4) — build_udp_command et udp_scan_with_context
+              utilisent build_nmap_command(privileged=True) ; SudoUnavailable -> FAILED ;
+              preuve argv réel conservée ; aucun COMPLETE sans gate SCAN-01 ;
+              chemin historique udp_scan() inchangé ; tests dédiés ajoutés
+validation  : tests ciblés 2026-12-22 : 1441 passed, 1 failed préexistant prouvé sur
+              origin/a4-arena ea1d2ae (test_cli.py::TestScan::
+              test_scan_cancelled_by_user_exits_zero, message français CLI-UX-01-B) ;
+              groupes : 212 + 421 + (298 passed + 1 failed préexistant) + 510 passed ;
+              aucun échec imputable à TOOL-01 ou R-1 ; suite complète non exécutée
+réserves    : DTD lot 2 NON PROUVÉ maintenu ; C26/C28 OWNER_DECISION_REQUIRED maintenus ;
+              D1 et Windows non validés en laboratoire [LAB]/[DEFERRED] maintenus ;
+              écart B : pas de migration défensive observation_json ;
+              revue indépendante externe non réalisée (Copilot reviewRequests=[] /
+              latestReviews=[] ; GLM/DeepSeek indisponibles) ; aucun scan réseau réel
+rapport     : agent-exchange/integration/TOOL-01-FINAL-INTEGRATION-REPORT.md
+```
+
+Prochain arrêt : revue de la PR #6 (revue externe indépendante toujours non réalisée) et suivi des réserves ci-dessus. C26/C28 et le mandat L3 restent ouverts et ne sont pas déclarés conformes.
 
 Prochain arrêt (historique L3) : décision propriétaire explicite sur le mandat L3 (R2.2 et six précisions de `TOOL-01-L3-IMPLEMENTATION-DECISIONS.md`, C26-C28, portée VERIFY et conditions de preuve DTD). Le NON PROUVÉ DTD accepté pour le lot 2 ne décide pas de l'exigence de preuve pour les lots suivants ; préciser si une preuve DTD ou une dérogation explicite est exigée avant leur autorisation.
 
