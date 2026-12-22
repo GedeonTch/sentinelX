@@ -127,7 +127,7 @@ Preuve sur la base cible : dans un worktree détaché sur `origin/a4-arena` = `e
 
 ## 6. Revue indépendante
 
-- **Copilot Code Review — NON RÉALISÉE.** Nouvelle tentative pendant cette mission : `gh pr view 6` indique `reviewRequests=[]`, `latestReviews=[]`, `reviews=[]` ; `gh pr edit 6 --add-reviewer copilot-pull-request-reviewer` n'ajoute aucun reviewer (`reviewRequests=[]` après la commande, PR #6 toujours `OPEN`, tête `9f3e411`). Le blocage historique `422 Reviews may only be requested from collaborators` reste la cause documentée. Aucune revue Copilot n'est présentée comme `PASS`.
+- **Copilot Code Review — NON RÉALISÉE.** Nouvelle tentative pendant cette mission : `gh pr view 6` indique `reviewRequests=[]`, `latestReviews=[]`, `reviews=[]` ; `gh pr edit 6 --add-reviewer copilot-pull-request-reviewer` n'ajoute aucun reviewer (`reviewRequests=[]` après la commande, tête `9f3e411`). Le blocage historique `422 Reviews may only be requested from collaborators` reste la cause documentée. État GitHub après l'intégration : PR #6 `state=MERGED`, `mergedAt=2026-12-22T00:49:10Z`, tête source `9f3e411` ; aucun merge manuel de PR n'a été demandé par cet agent. Aucune revue Copilot n'est présentée comme `PASS`.
 - **GLM-5.4 / DeepSeek V4.1 Flash — NON RÉALISÉE** (aucun accès API/CLI de revue disponible dans cet environnement).
 - **Revue technique Freebuff — réalisée séparément**, sans verdict externe inventé : le diff final, les résolutions de conflits, R-1 et les résultats de tests ont été vérifiés par l'agent d'intégration. Constat technique : `CONFORME AVEC RÉSERVES` (réserves §7). Cette revue interne ne remplace pas une revue indépendante externe.
 
@@ -141,7 +141,7 @@ Preuve sur la base cible : dans un worktree détaché sur `origin/a4-arena` = `e
 4. **C26 / C28** : `OWNER_DECISION_REQUIRED`, maintenus ouverts ; aucune décision inventée.
 5. **D1 et Windows** : non validés en laboratoire, maintenus `[LAB]` / `[DEFERRED]` ; non déclarés conformes.
 6. **Validation** : suite complète du dépôt non exécutée ; tests ciblés seulement, sans scan réseau réel. Un échec préexistant sur `origin/a4-arena` (`test_scan_cancelled_by_user_exits_zero`) subsiste et est hors périmètre TOOL-01/R-1 (prouvé sur la base).
-7. **PR #6** : toujours ouverte ; aucune clôture de PR ni de TOOL-01 global n'est prononcée par ce rapport au-delà de l'intégration technique autorisée.
+7. **PR #6** : GitHub la signale désormais `MERGED` après l'intégration (tête source `9f3e411`, `mergedAt` `2026-12-22T00:49:10Z`) ; aucun merge manuel de PR ni clôture de TOOL-01 global n'est prononcé par ce rapport au-delà de l'intégration technique autorisée dans `a4-arena`.
 8. **Conflit CLI-UX-01-B sur `detect/smb_enum.py`** : la base `a4-arena` `8e006e4` contenait une confirmation module réintroduite ; la candidate et le merge conservent CLI-01 (confirmation unique dans `cli.smb_enum_cmd`) et les messages français CLI-UX-01-B. Point à vérifier lors de la revue de la PR #6.
 
 ---
@@ -149,8 +149,9 @@ Preuve sur la base cible : dans un worktree détaché sur `origin/a4-arena` = `e
 ## 8. HEAD final exact et vérification du push
 
 - **HEAD d'intégration (merge normal sur `a4-arena`)** : `a76d9e83630be617e7a314c118e14f6f399d7944`.
-- **HEAD final de `a4-arena` après publication** : commit de documentation contenant ce rapport et `docs/IMPLEMENTATION-TRACKING.md` (hash exact vérifié après `git push` : `git rev-parse HEAD` local = `git ls-remote origin refs/heads/a4-arena` ; rapport et suivi sont dans ce commit, donc le hash final est celui du commit de publication).
-- **Push** : `a4-arena` poussée en **fast-forward** depuis `ea1d2ae`; vérification prévue : `HEAD local == origin/a4-arena`, `main` inchangée (`8366722`), `tool-01/completion` inchangée (`9f3e411`), candidate conservée (`29adbb7`).
+- **HEAD final exact vérifié après le push initial de `a4-arena`** : `9e99109e1c52fe7b7262327a16a769dfd6eea06f` (commit de documentation contenant ce rapport et `docs/IMPLEMENTATION-TRACKING.md` ; `git rev-parse HEAD` local = `git ls-remote origin refs/heads/a4-arena` = `9e99109e1c52fe7b7262327a16a769dfd6eea06f`).
+- **Mise à jour factuelle PR #6** : un commit documentaire ultérieur ajoute l'état GitHub `MERGED` de la PR #6 ; le HEAD final courant est vérifié par `git rev-parse HEAD` / `git ls-remote origin refs/heads/a4-arena` lors de la livraison.
+- **Push** : `a4-arena` poussée en **fast-forward** depuis `ea1d2ae`; vérification observée : `HEAD local == origin/a4-arena`, `main` inchangée (`8366722`), `tool-01/completion` inchangée (`9f3e411`), candidate conservée (`29adbb7`).
 - **Aucun merge vers `main`**, aucun push forcé, aucune suppression de branche source.
 
 **Verdict final : `PASS WITH RESERVATIONS`**
