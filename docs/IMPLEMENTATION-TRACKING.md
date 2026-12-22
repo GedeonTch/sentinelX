@@ -305,16 +305,20 @@ Prochain arrêt (historique L3) : décision propriétaire explicite sur le manda
 **Objectif :** Remplacer la dépendance gelée à `opencode-desktop-2.5.1` par un contrat fonctionnel version-neutre sur le backend OpenCode Desktop actif, sans réécrire le gel historique ni les preuves d'époque.
 **Branche :** `sxag/final-unblock-activation-02` (mission `SXAG-FINAL-UNBLOCK-AND-ACTIVATION-02`)
 **Documents :** `agent-exchange/ecc-core-editor-adapters/D3-DESKTOP-FREEZE-2.5.1.md` (inchangé) ; `agent-exchange/ecc-core-editor-adapters/D3-DESKTOP-FREEZE-2.5.1-ADDENDUM-2026-12-22.md`
-**Statut :** `[~]` EN COURS — avenant propriétaire 2026-12-22 enregistré ; preuves et revue à finaliser dans la mission
+**Statut :** `[x]` CONTRAT D3 RÉVISÉ ET PREUVES RÉELLES PRODUITES (2026-12-22) — C11 externe `PASS` avec réserves ; C06 `BLOCKED` ; activation `BLOCKED`, `activation_authorization_ref` null
 
 - [x] Avenant propriétaire daté ajouté ; gel historique `D3-DESKTOP-FREEZE-2.5.1.md` conservé intact
   - Proof: ✓ `D3-DESKTOP-FREEZE-2.5.1-ADDENDUM-2026-12-22.md` ; `git diff` vide sur le gel historique
 - [x] `runtime_id` stable `opencode-desktop` ; versions observées service/API/CLI et empreinte CLI inscrites dans chaque tuple
-  - Proof: ✓ harnais version-neutre (`desktop.py`, `functional.py`, `operational.py`, `native_skills.py`, `task_router.py`), manifeste recalé, tuple RunResult
+  - Proof: ✓ harnais version-neutre (`desktop.py`, `functional.py`, `operational.py`, `native_skills.py`, `task_router.py`), manifeste recalé (`adapter_release_id` `cb286ec8…`), RunResult fonctionnel `e3893945-1826-474d-9d83-c66d4d29333d` tuple `tuple:9d6c63ad…` (service/API/CLI observés `2.6.6`, CLI SHA-256 `5328c434…`, `cli_version_matches_backend=true`)
 - [x] Anciennes preuves `sxag/evidence/lot-5/desktop-2.5.1/` préservées ; nouvelles preuves distinctes sous `sxag/evidence/lot-5/opencode-desktop/`
-  - Proof: ✓ à compléter par les preuves réelles de la mission
+  - Proof: ✓ preuves réelles 2.6.6 : opérationnelle `operational-2c66cf23-fa74-4426-9cf3-bd5174e1db5d` (`C03/C04/C05/C07/C08/R04 PASS`, `C06/C11 BLOCKED`), fonctionnelle `functional/e3893945-1826-474d-9d83-c66d4d29333d`, native-skills `1791ec75-9ed1-4cfc-8949-550899ed1261`, task-router `9dc65e39-a1b6-485b-8d68-97725da507c8` (`FUNCTIONAL`) ; preuves historiques inchangées
+- [x] C11 : cinq rôles attribués et documentés, RunResult immuable (`PARTIAL`, `reviewer_ref=NOT VERIFIED`, `C06/C11 BLOCKED`), revue indépendante externe `1703f508-4d73-496a-9e87-6a3e3423b578` (session Copilot CLI `108b7982-6c8f-4297-b8fd-467b48cbb37f`, verdict `CONFORME AVEC RÉSERVES`) liée par attestation `independent_review`, `verify_review()` et `verify_c11_evidence()` `PASS`
+  - Proof: ✓ `SXAG-FINAL-UNBLOCK-AND-ACTIVATION-02-ROLE-ATTRIBUTION.md`, `c11-independent-review.json`, `c11-role-trace.json`, `c11-verification.json` ; identité de modèle `NOT ESTABLISHED`
+- [ ] C06 privilégié réel `--execute` : `BLOCKED` (mot de passe sudo interactif propriétaire requis, jamais lu ni contourné) ; bundle historique `48bcecae-f9b8-4c55-822e-222ee68bc996` `FAIL` conservé intact, jamais converti en `PASS`
+  - Proof: ✓ `sudo -n -v` code 1 ; aucun nouveau bundle C06 `PASS`
 - [x] Aucune activation, aucune extension de permissions, aucun downgrade/install/uninstall OpenCode
-  - Proof: ✓ `activation_authorization_ref` null, `lifecycle` PENDING, permissions inchangées
+  - Proof: ✓ `activation_authorization_ref` null, `lifecycle` PENDING, `render --check` courant, permissions inchangées ; Registry réel non muté
 
 ---
 

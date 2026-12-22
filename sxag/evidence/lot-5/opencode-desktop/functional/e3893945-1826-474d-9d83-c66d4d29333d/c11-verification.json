@@ -1,0 +1,37 @@
+{
+  "attestation_verdict": "CONFORME AVEC RÉSERVES",
+  "binding": {
+    "evidence_level_matches": true,
+    "manifest_author_attributable_in_run_result": false,
+    "owner_attributable_in_run_result": false,
+    "reviewer_distinct_from_actor": true,
+    "run_id_matches": true,
+    "run_result_sha256_matches": true,
+    "scope_commit": "7e1e71043a777b6539a33bcdab1cb7b3fdfdd4ac",
+    "tuple_ref_matches": true
+  },
+  "control_id": "C11",
+  "note": "verify_review=PASS et verify_c11_evidence=PASS pour l'attestation externe independante (session Copilot CLI 108b7982-6c8f-4297-b8fd-467b48cbb37f, review 1703f508-4d73-496a-9e87-6a3e3423b578) et sa liaison exacte au RunResult. Ce verdict ne reecrit pas C11=BLOCKED dans le RunResult, ne constitue ni acceptation proprietaire ni activation ; C06 reste BLOCKED et activation_authorization_ref reste null.",
+  "review_id": "1703f508-4d73-496a-9e87-6a3e3423b578",
+  "reviewer_ref": "agent:copilot-cli:108b7982-6c8f-4297-b8fd-467b48cbb37f",
+  "run_result_status": "BLOCKED",
+  "verify_c11_evidence": {
+    "result": "PASS",
+    "reasons": [
+      "revue independante attribuable et liee a ce RunResult"
+    ],
+    "run_id": "e3893945-1826-474d-9d83-c66d4d29333d",
+    "run_result_sha256": "293fd2875186d403fc43d9e737980182ec5799ea8b8507d1262cf52992054571",
+    "review_id": "1703f508-4d73-496a-9e87-6a3e3423b578",
+    "review_verdict": "CONFORME AVEC RÉSERVES",
+    "reviewer_ref": "agent:copilot-cli:108b7982-6c8f-4297-b8fd-467b48cbb37f"
+  },
+  "verify_review": {
+    "reasons": [
+      "revue independante attribuable et liee a ce RunResult"
+    ],
+    "result": "PASS",
+    "run_id": "e3893945-1826-474d-9d83-c66d4d29333d",
+    "run_result_sha256": "293fd2875186d403fc43d9e737980182ec5799ea8b8507d1262cf52992054571"
+  }
+}
