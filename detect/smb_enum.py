@@ -36,7 +36,11 @@ from typing import Any, List, Optional, Tuple
 
 from rich.markup import escape
 
-from core.dependencies import ENUM4LINUX_NG_PYTHON, ENUM4LINUX_NG_SCRIPT, _resolve_tool_path
+from core.dependencies import (
+    ENUM4LINUX_NG_TOOL_NAME,
+    Enum4linuxNgCommand,
+    resolve_enum4linux_ng,
+)
 from core.finding import (
     Category,
     Confidence,
@@ -121,6 +125,16 @@ def smb_enum(target_ip: str, session_id: str) -> List[Finding]:
     return run_smb_enum(target_ip, session_id) or []
 
 
+def _enum4linux_command() -> Optional[Enum4linuxNgCommand]:
+    """Return the resolved enum4linux-ng command, or None when it is absent.
+
+    Thin indirection over :func:`core.dependencies.resolve_enum4linux_ng`: the
+    doctor and this scanner therefore share exactly one resolution rule
+    (PATH entrypoint, or the explicit interpreter/script override).
+    """
+    return resolve_enum4linux_ng()
+
+
 def run_smb_enum(target_ip: str, session_id: str) -> Optional[List[Finding]]:
     """Run the SMB enumeration once and report its outcome without ambiguity.
 
@@ -140,19 +154,15 @@ def run_smb_enum(target_ip: str, session_id: str) -> Optional[List[Finding]]:
 
     Never raises for those cases.
     """
-    if _resolve_tool_path("enum4linux-ng") is None:
-        display("[red]enum4linux-ng not found. Run 'netlab doctor'.[/red]")
+    command = _enum4linux_command()
+    if command is None:
+        display(
+            f"[red]{ENUM4LINUX_NG_TOOL_NAME} not found. Run 'netlab doctor'.[/red]"
+        )
         return None
 
-    confirmed = typer.confirm(
-        f"[smb_enum] Énumérer les partages SMB, utilisateurs et domaine sur {target_ip}?"
-    )
-    if not confirmed:
-        display("[yellow]Énumération SMB annulée.[/yellow]")
-        return []
-
     display(f"[cyan]Analyse SMB en cours sur {target_ip}...[/cyan]")
-    raw_output = _run_enum4linux_ng(target_ip)
+    raw_output = _run_enum4linux_ng(target_ip, command=command)
     if raw_output is None:
         # The failure reason was already displayed by _run_enum4linux_ng.
         return None
@@ -201,13 +211,19 @@ def _stderr_excerpt(stderr: str) -> str:
     return excerpt
 
 
-def _run_enum4linux_ng(target_ip: str) -> Optional[str]:
+def _run_enum4linux_ng(
+    target_ip: str,
+    command: Optional[Enum4linuxNgCommand] = None,
+) -> Optional[str]:
     """Run enum4linux-ng in JSON-export mode and return the text to analyse.
 
-    Invokes ``ENUM4LINUX_NG_PYTHON ENUM4LINUX_NG_SCRIPT -A -oJ <base> <ip>``
-    in a private temporary directory (0700). The export is read from
-    ``<base>.json``. The directory is removed on every path, including
-    failures.
+    Invokes ``<resolved argv> -A -oJ <base> <ip>`` in a private temporary
+    directory (0700), where ``<resolved argv>`` is either the PATH entrypoint
+    (pipx/venv wrapper or distribution script) or ``PYTHON SCRIPT`` when the
+    explicit override is configured. The tool therefore keeps running inside
+    its own environment: SentinelX never imports it and never re-executes it
+    with another interpreter. The export is read from ``<base>.json``. The
+    directory is removed on every path, including failures.
 
     Decision rules (approved):
       - non-zero return code          -> explicit failure, no fallback;
@@ -218,24 +234,38 @@ def _run_enum4linux_ng(target_ip: str) -> Optional[str]:
 
     Args:
         target_ip: IPv4 address of the Windows host.
+        command:   The resolved command from run_smb_enum(); resolved here when
+                   omitted, so a direct call keeps the same rule.
 
     Returns:
         Optional[str]: Text to analyse, or None on failure. Every failure is
         displayed explicitly before None is returned.
     """
+    if command is None:
+        command = _enum4linux_command()
+    if command is None:
+        _report_failure(
+            target_ip,
+            f"{ENUM4LINUX_NG_TOOL_NAME} not found (run 'netlab doctor')",
+        )
+        return None
+
     with tempfile.TemporaryDirectory(prefix="smb_enum_") as export_dir:
         base = os.path.join(export_dir, "enum4linux")
-        command = [ENUM4LINUX_NG_PYTHON, ENUM4LINUX_NG_SCRIPT, "-A", "-oJ", base, target_ip]
+        argv = [*command.argv, "-A", "-oJ", base, target_ip]
         try:
             result = subprocess.run(
-                command,
+                argv,
                 capture_output=True,
                 text=True,
                 timeout=ENUM4LINUX_TIMEOUT_SECONDS,
                 check=False,
             )
         except FileNotFoundError:
-            _report_failure(target_ip, "enum4linux-ng not found (run 'netlab doctor')")
+            _report_failure(
+                target_ip,
+                f"{ENUM4LINUX_NG_TOOL_NAME} not found (run 'netlab doctor')",
+            )
             return None
         except subprocess.TimeoutExpired:
             _report_failure(target_ip, f"timed out after {ENUM4LINUX_TIMEOUT_SECONDS} s")

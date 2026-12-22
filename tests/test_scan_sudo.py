@@ -19,7 +19,13 @@ from core.nmap_privileges import (
     flags_require_privileges,
 )
 from detect.tcp_scan import TcpScanFailed, _run_nmap_tcp, tcp_scan
-from detect.udp_scan import UdpScanFailed, _run_nmap_udp, udp_scan
+from detect.udp_scan import (
+    UdpScanFailed,
+    _run_nmap_udp,
+    build_udp_command,
+    udp_scan,
+    udp_scan_with_context,
+)
 from recon.device_fingerprint import _run_nmap_os, _run_nmap_ping
 
 EMPTY_XML = '<?xml version="1.0"?><nmaprun></nmaprun>'
@@ -299,6 +305,151 @@ class TestPoliciesUnchanged:
         monkeypatch.setattr(user_paths, "is_effective_root", lambda: True)
         with pytest.raises(user_paths.CredentialPrivilegeError):
             user_paths.require_unprivileged_credentials()
+
+
+# ---------------------------------------------------------------------------
+# R-1 — targeted privilege in the UDP context adapter path
+# ---------------------------------------------------------------------------
+
+UDP_CONTEXT_XML = '<nmaprun><host><address addr="192.0.2.10" addrtype="ipv4"/><ports><port protocol="udp" portid="161"><state state="open|filtered" reason="no-response"/></port></ports></host></nmaprun>'
+
+
+class TestUdpContextPrivilege:
+    def test_build_udp_command_uses_targeted_privilege_and_keeps_udp_args(
+        self, linux_non_root
+    ):
+        cmd = build_udp_command("192.0.2.10", "normal", "161,500")
+        assert cmd == [
+            "/usr/bin/sudo",
+            "nmap", "-sU", "-T3", "-oX", "-", "-p", "161,500", "192.0.2.10",
+        ]
+        assert "-E" not in cmd
+
+    def test_udp_context_runs_through_targeted_privilege_and_keeps_real_argv(
+        self, linux_non_root, monkeypatch
+    ):
+        from core import process_control
+        from core.platform_runtime import redact_argv
+        from core.process_control import RawNmapResult
+        from core.scan_context import Completeness, PortProtocol, Technique
+
+        seen = []
+
+        def fake_run_raw(argv, timeout, **kwargs):
+            seen.append(list(argv))
+            return RawNmapResult(
+                argv_redacted=redact_argv(argv),
+                returncode=0,
+                stdout=UDP_CONTEXT_XML,
+                stderr_redacted="",
+                timed_out=False,
+                cancelled=False,
+                launch_error=None,
+                duration=0.01,
+            )
+
+        monkeypatch.setattr(process_control, "run_process_raw", fake_run_raw)
+        evidence = udp_scan_with_context(
+            "192.0.2.10", "session-test", "normal", "161",
+            context_id="ctx-udp-priv", auto_confirm=True,
+        )
+        assert seen == [[
+            "/usr/bin/sudo",
+            "nmap", "-sU", "-T3", "-oX", "-", "-p", "161", "192.0.2.10",
+        ]]
+        assert evidence.run.raw.argv_redacted[0] == "/usr/bin/sudo"
+        assert evidence.run.invocation.technique is Technique.UDP
+        assert evidence.context.protocol is PortProtocol.UDP
+        assert evidence.context.completeness is Completeness.INCOMPLETE
+        assert evidence.coverage_certified is False
+        assert "SCAN01_GATE_UNAVAILABLE" in evidence.context.degradation_reasons
+        assert evidence.findings == []
+
+    def test_udp_context_without_privilege_is_failed_and_never_runs(
+        self, no_sudo, monkeypatch
+    ):
+        from core import process_control
+        from core.scan_context import Completeness, Technique
+
+        monkeypatch.setattr(
+            process_control,
+            "run_process_raw",
+            lambda *a, **k: pytest.fail("nmap must not run without targeted privilege"),
+        )
+        evidence = udp_scan_with_context(
+            "192.0.2.10", "session-test", "normal", "161",
+            context_id="ctx-udp-no-sudo", auto_confirm=True,
+        )
+        assert evidence.context.completeness is Completeness.FAILED
+        assert evidence.coverage_certified is False
+        assert evidence.findings == []
+        assert evidence.observations == ()
+        assert evidence.run.raw.launch_error == "SudoUnavailable"
+        assert evidence.run.invocation.technique is Technique.UDP
+        assert "-sU" in evidence.run.raw.argv_redacted
+        assert "-p" in evidence.run.raw.argv_redacted
+        assert "/usr/bin/sudo" not in evidence.run.raw.argv_redacted
+
+    def test_privilege_refusal_is_distinct_from_no_network_response(
+        self, linux_non_root, monkeypatch
+    ):
+        """A silent UDP port (open|filtered) stays INCOMPLETE, not FAILED."""
+        from core import process_control
+        from core.platform_runtime import redact_argv
+        from core.process_control import RawNmapResult
+        from core.scan_context import Completeness
+
+        def fake_run_raw(argv, timeout, **kwargs):
+            return RawNmapResult(
+                argv_redacted=redact_argv(argv),
+                returncode=0,
+                stdout=UDP_CONTEXT_XML,
+                stderr_redacted="",
+                timed_out=False,
+                cancelled=False,
+                launch_error=None,
+                duration=0.01,
+            )
+
+        monkeypatch.setattr(process_control, "run_process_raw", fake_run_raw)
+        evidence = udp_scan_with_context(
+            "192.0.2.10", "session-test", "normal", "161",
+            context_id="ctx-udp-silent", auto_confirm=True,
+        )
+        assert evidence.context.completeness is Completeness.INCOMPLETE
+        assert evidence.context.completeness is not Completeness.FAILED
+        assert evidence.coverage_certified is False
+        assert "SCAN01_GATE_UNAVAILABLE" in evidence.context.degradation_reasons
+
+    def test_privileged_exit_failure_is_failed_not_an_empty_network_result(
+        self, linux_non_root, monkeypatch
+    ):
+        from core import process_control
+        from core.platform_runtime import redact_argv
+        from core.process_control import RawNmapResult
+        from core.scan_context import Completeness
+
+        def fake_run_raw(argv, timeout, **kwargs):
+            return RawNmapResult(
+                argv_redacted=redact_argv(argv),
+                returncode=1,
+                stdout="",
+                stderr_redacted="authentication failed",
+                timed_out=False,
+                cancelled=False,
+                launch_error=None,
+                duration=0.01,
+            )
+
+        monkeypatch.setattr(process_control, "run_process_raw", fake_run_raw)
+        evidence = udp_scan_with_context(
+            "192.0.2.10", "session-test", "normal", "161",
+            context_id="ctx-udp-denied", auto_confirm=True,
+        )
+        assert evidence.context.completeness is Completeness.FAILED
+        assert evidence.coverage_certified is False
+        assert evidence.findings == []
+        assert evidence.observations == ()
 
 
 # ---------------------------------------------------------------------------

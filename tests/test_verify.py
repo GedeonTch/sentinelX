@@ -567,3 +567,66 @@ def test_cli_renders_verify_summary():
     assert "VERIFY: PARTIAL" in result.output
     assert "Findings VERIFIED: 2" in result.output
     assert "Findings non concluantes: 3" in result.output
+
+
+# ---------------------------------------------------------------------------
+# TOOL-01 L3 — D-07 guard surface (additive; historical behaviour untouched)
+# ---------------------------------------------------------------------------
+
+class TestD07Guard:
+    """`_d07_refuses_automatic_closure` is the only VERIFY status gate added."""
+
+    def test_historical_finding_has_no_established_direction(self):
+        """No recorded technique => the guard cannot fire (existing behaviour)."""
+        from cli import _d07_refuses_automatic_closure
+        from core.scan_context import Technique
+
+        for control in (Technique.TCP_CONNECT, Technique.TCP_SYN, Technique.UNKNOWN):
+            refused, detail = _d07_refuses_automatic_closure(None, control)
+            assert refused is False
+            assert detail == ""
+
+    def test_connect_to_syn_upgrade_is_refused(self):
+        from cli import _d07_refuses_automatic_closure
+        from core.scan_context import Technique
+
+        refused, detail = _d07_refuses_automatic_closure(
+            Technique.TCP_CONNECT, Technique.TCP_SYN
+        )
+        assert refused is True
+        assert "D-07" in detail
+        assert "CONNECT" in detail and "SYN" in detail
+
+    def test_same_or_downgrade_technique_is_not_refused(self):
+        from cli import _d07_refuses_automatic_closure
+        from core.scan_context import Technique
+
+        assert _d07_refuses_automatic_closure(
+            Technique.TCP_CONNECT, Technique.TCP_CONNECT
+        )[0] is False
+        assert _d07_refuses_automatic_closure(
+            Technique.TCP_SYN, Technique.TCP_CONNECT
+        )[0] is False
+
+    def test_control_technique_reads_the_executed_argv(self):
+        """The technique comes from the command line, never from the profile name."""
+        from cli import _control_technique
+        from core.scan_context import Technique
+
+        assert _control_technique("10.0.0.5", "normal", "443") is Technique.TCP_CONNECT
+        assert _control_technique("10.0.0.5", "stealth", "443") is Technique.TCP_SYN
+
+    def test_guard_is_inert_for_a_real_control(self):
+        """A real historical control never becomes PARTIAL because of D-07."""
+        original = make_finding()
+        db.save_findings([original])
+        with patch(
+            "detect.tcp_scan.tcp_scan_port_state",
+            return_value=_tcp_result(
+                [], {23: "closed"}, phase_result=_certified_tcp_phase(23),
+            ),
+        ):
+            result = _run_verify(SESSION, original.id)
+        assert result["status"] == "SUCCESS"
+        stored = next(f for f in db.get_findings(SESSION) if f.id == original.id)
+        assert stored.status == FindingStatus.VERIFIED
