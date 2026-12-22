@@ -1,0 +1,15 @@
+{
+  "actor_ref": "agent:deepseek",
+  "actor_session_ref": "opencode:ses_d6f3c5f48ffeUVsdUFHYo05DLB",
+  "declared_overlaps": [
+    "implementer=report_preparer"
+  ],
+  "manifest_author_provenance": "handoff:sxag/memory/handoffs/sentinelx/295252a9-e89c-4956-8d8d-aeb4677602b7.md session=lot5-implementation sender=deepseek commit=af97123916561df46ee599b9667b56f2b5e68377; verifiable authoring provenance, not Git committer; release manifest revised in SXAG-FINAL-UNBLOCK-AND-ACTIVATION-02 under implementer",
+  "manifest_author_ref": "agent:deepseek:lot5-implementation",
+  "owner_ref": "owner:gedeon-tch",
+  "report_preparer_ref": "agent:deepseek",
+  "report_preparer_session_ref": "opencode:ses_d6f3c5f48ffeUVsdUFHYo05DLB",
+  "review_date": null,
+  "review_ref": null,
+  "reviewer_ref": "NOT VERIFIED:REVIEWER"
+}
