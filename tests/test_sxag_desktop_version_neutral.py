@@ -349,3 +349,13 @@ def test_operational_suite_and_evidence_root_are_distinct_from_historical():
         "sxag/evidence/lot-5/opencode-desktop/"
     )
     assert desktop.RUNTIME_ID == "opencode-desktop"
+
+
+def test_native_skills_and_task_router_are_version_neutral_and_share_configured_model():
+    from sxag.harness import native_skills, task_router
+
+    assert native_skills.EVIDENCE_RELATIVE == "sxag/evidence/lot-5/opencode-desktop/native-skills"
+    assert task_router.EVIDENCE_RELATIVE == "sxag/evidence/lot-5/opencode-desktop/task-router"
+    assert task_router.SUITE_VERSION == "lot-5-task-router-opencode-desktop"
+    assert task_router.MODEL == desktop.DEFAULT_MODEL
+    assert task_router.RUNTIME_ID == desktop.RUNTIME_ID

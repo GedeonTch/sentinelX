@@ -19,8 +19,9 @@ observees enregistrees) pour produire des preuves reelles :
   reproductible pytest/import diagnostique par ``build-error-resolver``).
 
 Le mot de passe du service n'est jamais inclus dans les preuves. Le modele de
-travail est ``opencode/deepseek-v4.1-flash-free`` ; l'identite de modele n'est
-pas attestee cryptographiquement (``NOT ESTABLISHED``). Le shell Electron
+travail est le modele configure par defaut du harnais Desktop
+(``modelscope/deepseek-ai/DeepSeek-V4.1-Flash-1017``) ; l'identite de modele
+n'est pas attestee cryptographiquement (``NOT ESTABLISHED``). Le shell Electron
 n'est pas pilote (``electron_ui_automated=false``) et le backend n'est jamais
 lance en ``--standalone`` (``standalone=false``). Aucune source Core n'est
 modifiee. Le sandbox est supprime a la fin.
@@ -46,6 +47,7 @@ from pathlib import Path
 from ..registry import BlockedError
 from ..tools import opencode_adapter as adapter
 from .desktop import (
+    DEFAULT_MODEL,
     RUNTIME_ID,
     DEFAULT_SERVICE_PATH,
     DesktopService,
@@ -60,7 +62,7 @@ from .operational import (
 
 EVIDENCE_RELATIVE = "sxag/evidence/lot-5/opencode-desktop/task-router"
 SUITE_VERSION = "lot-5-task-router-opencode-desktop"
-MODEL = {"providerID": "opencode", "id": "deepseek-v4.1-flash-free"}
+MODEL = dict(DEFAULT_MODEL)
 SKILL_IDS = adapter.SKILL_IDS
 SPECIALIST_IDS = adapter.SUBAGENT_IDS
 TOOL_FORBIDDEN = {
