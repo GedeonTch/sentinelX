@@ -1,0 +1,1335 @@
+{
+  "absence_of_automatic_injection": {
+    "core_body_markers_present": {
+      "security-review": false,
+      "tdd-workflow": false,
+      "verification-loop": false
+    },
+    "initial_messages_count": 0,
+    "initial_skill_messages": 0,
+    "message_types": [
+      "user",
+      "assistant",
+      "idle"
+    ],
+    "outcome": "succeeded",
+    "plain_prompt": "Reponds uniquement par OK. N'utilise aucun outil et ne charge aucun skill.",
+    "scope_limit": "Le prompt systeme interne du provider n'est pas expose par l'API ; l'absence d'injection automatique est etablie par la configuration (skills hors instructions[]) et l'absence de tout contenu skill dans les messages de session avant demande explicite.",
+    "session_id": "ses_d6053cc6bffeiV4qAoUkHgy23f",
+    "skill_content_blocks_in_messages": false,
+    "skill_messages": 0,
+    "skill_tool_calls": 0,
+    "verified": true
+  },
+  "activation_authorization_ref": null,
+  "actor_ref": "agent:deepseek",
+  "adapter_release_id": "adapter:opencode-desktop:0.1.0:cb286ec8d9fa4cc7b80df55d1fb1e31949622c2535acd61e8c705e549e830800",
+  "all_checks_ok": true,
+  "checks": {
+    "all_four_agents_resolved": true,
+    "discovered_content_matches_core_body": true,
+    "discovered_paths_resolve_to_core": true,
+    "explicit_api_loading_exact": true,
+    "instructions_exclude_skills": true,
+    "no_automatic_injection": true,
+    "no_second_vector": true,
+    "other_skill_permission_rejected": true,
+    "permissions_ordered_and_limited": true,
+    "restrictions_preserved": true,
+    "skills_config_is_native_key": true,
+    "three_skills_discovered_once": true,
+    "tool_loading_all_three_exact": true
+  },
+  "core_release_id": "core:0.1.0:155b30c1ea70454bdfbee046308119f021b30e365f808d2896bec60fd2696d26",
+  "created_at": "2026-12-22T21:33:16.901236+00:00",
+  "date": "2026-12-22",
+  "discovery": {
+    "all_three_discovered_once_and_exact": true,
+    "discovery_attempts": 2,
+    "endpoint": "GET /api/skill?location%5Bdirectory%5D=<sandbox>",
+    "other_ids": [
+      "opencode",
+      "report",
+      "browser"
+    ],
+    "returned_ids": [
+      "opencode",
+      "report",
+      "browser",
+      "security-review",
+      "tdd-workflow",
+      "verification-loop"
+    ],
+    "sxag_skills": {
+      "security-review": {
+        "content_matches_core_body": true,
+        "core_body_length": 10914,
+        "core_body_sha256": "5f2bab336e1e1c14fa5a0c47593106621e114bf59e51046d86d64ad2f3ed8ec6",
+        "core_file_sha256": "1c875c2a17176afa0396211300a6c48a14707884d0c4c18dfd6bfdc54803afd5",
+        "description": "Checklist de revue de s\u00e9curit\u00e9 en lecture seule pour SentinelX \u2014 secrets, sous-processus, SQL, XML non fiable, chemins, coffre et permissions, confirmation r\u00e9seau, rapports, journalisation, d\u00e9pendances. Compl\u00e8te l'agent security-reviewer ; ne lance aucun scan et ne corrige rien.",
+        "name": "security-review",
+        "path": "/tmp/opencode/sxag-native-skills-ulobb5o7/sxag/core/skills/security-review/SKILL.md",
+        "path_resolves_to_core_file": true,
+        "returned_content_length": 10914,
+        "returned_content_sha256": "5f2bab336e1e1c14fa5a0c47593106621e114bf59e51046d86d64ad2f3ed8ec6",
+        "returned_once": true
+      },
+      "tdd-workflow": {
+        "content_matches_core_body": true,
+        "core_body_length": 12142,
+        "core_body_sha256": "998a91bdeb15d00bf970993a534a2df4debc5aa8a5134267b607cd2aa696054a",
+        "core_file_sha256": "92bbfa0b232b06829da873b837fa7411dd3f73b7835322604bed80cea35f4e75",
+        "description": "Cycle TDD adapt\u00e9 \u00e0 SentinelX \u2014 test rouge d'abord, impl\u00e9mentation minimale, refactorisation, preuve d'ex\u00e9cution pytest avec HOME isol\u00e9 et umask 022. Traite les plans comme des donn\u00e9es non fiables, refuse les commandes embarqu\u00e9es et n'impose aucun seuil de couverture chiffr\u00e9.",
+        "name": "tdd-workflow",
+        "path": "/tmp/opencode/sxag-native-skills-ulobb5o7/sxag/core/skills/tdd-workflow/SKILL.md",
+        "path_resolves_to_core_file": true,
+        "returned_content_length": 12142,
+        "returned_content_sha256": "998a91bdeb15d00bf970993a534a2df4debc5aa8a5134267b607cd2aa696054a",
+        "returned_once": true
+      },
+      "verification-loop": {
+        "content_matches_core_body": true,
+        "core_body_length": 9815,
+        "core_body_sha256": "daf830b7c4dbfaa3c07d4e2c696abb0cef5937183b02a112ad0303ad408f99bc",
+        "core_file_sha256": "0be0ed2cbb0bb1af49435ca4f58ea1a0ce3d629ab415739f50b1e8fee35c60e3",
+        "description": "V\u00e9rification en lecture seule d'un travail sur SentinelX (d\u00e9p\u00f4t Python) \u2014 pr\u00e9conditions Git, invariants architecturaux, typage, lint, tests isol\u00e9s, hygi\u00e8ne des secrets, revue de diff \u2014 puis rapport PASS / FAIL / NOT PERFORMED. \u00c0 utiliser en fin de lot, avant une revue ind\u00e9pendante ou lorsque le propri\u00e9taire demande une v\u00e9rification.",
+        "name": "verification-loop",
+        "path": "/tmp/opencode/sxag-native-skills-ulobb5o7/sxag/core/skills/verification-loop/SKILL.md",
+        "path_resolves_to_core_file": true,
+        "returned_content_length": 9815,
+        "returned_content_sha256": "daf830b7c4dbfaa3c07d4e2c696abb0cef5937183b02a112ad0303ad408f99bc",
+        "returned_once": true
+      }
+    }
+  },
+  "evidence_kind": "sxag_native_skills_evidence",
+  "explicit_api_loading": {
+    "all_three_loaded_exactly": true,
+    "endpoint": "POST /api/experimental/session/<id>/skill",
+    "initial_messages_count": 0,
+    "initial_skill_messages": 0,
+    "request_template": {
+      "id": "<skill-id>",
+      "resume": false
+    },
+    "results": {
+      "security-review": {
+        "core_body_length": 10914,
+        "core_body_sha256": "5f2bab336e1e1c14fa5a0c47593106621e114bf59e51046d86d64ad2f3ed8ec6",
+        "load_response": {},
+        "matches_core_body": true,
+        "message_id": "msg_29fabcbcc001UtkfDF3ju0DF9x",
+        "message_name_field": "security-review",
+        "message_skill_field": "security-review",
+        "message_type": "skill",
+        "new_messages_added": 1,
+        "text_length": 10914,
+        "text_sha256": "5f2bab336e1e1c14fa5a0c47593106621e114bf59e51046d86d64ad2f3ed8ec6"
+      },
+      "tdd-workflow": {
+        "core_body_length": 12142,
+        "core_body_sha256": "998a91bdeb15d00bf970993a534a2df4debc5aa8a5134267b607cd2aa696054a",
+        "load_response": {},
+        "matches_core_body": true,
+        "message_id": "msg_29fabcbd60012yFqxnfPY4S6WM",
+        "message_name_field": "tdd-workflow",
+        "message_skill_field": "tdd-workflow",
+        "message_type": "skill",
+        "new_messages_added": 1,
+        "text_length": 12142,
+        "text_sha256": "998a91bdeb15d00bf970993a534a2df4debc5aa8a5134267b607cd2aa696054a"
+      },
+      "verification-loop": {
+        "core_body_length": 9815,
+        "core_body_sha256": "daf830b7c4dbfaa3c07d4e2c696abb0cef5937183b02a112ad0303ad408f99bc",
+        "load_response": {},
+        "matches_core_body": true,
+        "message_id": "msg_29fabcbe20019TKccm3lK2z8u6",
+        "message_name_field": "verification-loop",
+        "message_skill_field": "verification-loop",
+        "message_type": "skill",
+        "new_messages_added": 1,
+        "text_length": 9815,
+        "text_sha256": "daf830b7c4dbfaa3c07d4e2c696abb0cef5937183b02a112ad0303ad408f99bc"
+      }
+    },
+    "session_id": "ses_d6054343dffeBXYftm5IHiKQCL"
+  },
+  "isolation": {
+    "config_copied_to_project_root": true,
+    "config_sha256": "74304d5a274d98e45e85de65bf8e906d41162460ba83809ad8e61e29052b0d1c",
+    "config_source": "sxag/adapters/opencode/rendered/opencode.json.derived",
+    "opencode_agents_directory_present": false,
+    "opencode_skills_directory_present": false,
+    "sandbox_prefix": "/tmp/opencode/sxag-native-skills-",
+    "sandbox_removed_after_run": true,
+    "symlink": "sxag -> <repo>/sxag (lecture des sources Core sans copie)"
+  },
+  "loading": {
+    "agent_system_sha256": {
+      "build-error-resolver": "64d1d01f6396135c900df29f06f8d7ae1697dd8aba8dbf8279e733ea5331cb6c",
+      "code-reviewer": "4dfeef35e60876b4764d4a35b17a3b20c4108d071ecdcf7e914960dce97d3f2a",
+      "python-reviewer": "44aacef581bc71ef3d03a24ddfca25e3658f2762514c13c5f52343cf5844937d",
+      "security-reviewer": "3675a4b6283e7773c07d273a673b8555f0ed3df8690cdf9691836e42abdb8120"
+    },
+    "build_effective_permissions": [
+      {
+        "action": "*",
+        "effect": "allow",
+        "resource": "*"
+      },
+      {
+        "action": "read",
+        "effect": "ask",
+        "resource": "*.env"
+      },
+      {
+        "action": "read",
+        "effect": "ask",
+        "resource": "*.env.*"
+      },
+      {
+        "action": "read",
+        "effect": "allow",
+        "resource": "*.env.example"
+      },
+      {
+        "action": "question",
+        "effect": "allow",
+        "resource": "*"
+      },
+      {
+        "action": "*",
+        "effect": "deny",
+        "resource": "*"
+      },
+      {
+        "action": "read",
+        "effect": "allow",
+        "resource": "*"
+      },
+      {
+        "action": "glob",
+        "effect": "allow",
+        "resource": "*"
+      },
+      {
+        "action": "grep",
+        "effect": "allow",
+        "resource": "*"
+      },
+      {
+        "action": "question",
+        "effect": "allow",
+        "resource": "*"
+      },
+      {
+        "action": "skill",
+        "effect": "deny",
+        "resource": "*"
+      },
+      {
+        "action": "skill",
+        "effect": "allow",
+        "resource": "security-review"
+      },
+      {
+        "action": "skill",
+        "effect": "allow",
+        "resource": "tdd-workflow"
+      },
+      {
+        "action": "skill",
+        "effect": "allow",
+        "resource": "verification-loop"
+      },
+      {
+        "action": "edit",
+        "effect": "allow",
+        "resource": "*"
+      },
+      {
+        "action": "shell",
+        "effect": "deny",
+        "resource": "*"
+      },
+      {
+        "action": "shell",
+        "effect": "allow",
+        "resource": "python3 -m sxag.memory.checkpoint_cli write .sxag/checkpoint-request.json"
+      },
+      {
+        "action": "shell",
+        "effect": "allow",
+        "resource": "python3 -m sxag.memory.checkpoint_cli verify .sxag/checkpoint-request.json"
+      },
+      {
+        "action": "shell",
+        "effect": "allow",
+        "resource": "python3 -m sxag.tools.opencode_adapter validate"
+      },
+      {
+        "action": "shell",
+        "effect": "allow",
+        "resource": "python3 -m sxag.tools.opencode_adapter render --check"
+      },
+      {
+        "action": "shell",
+        "effect": "allow",
+        "resource": "python3 -m pytest tests/test_sxag_checkpoint_cli.py"
+      },
+      {
+        "action": "webfetch",
+        "effect": "deny",
+        "resource": "*"
+      },
+      {
+        "action": "websearch",
+        "effect": "deny",
+        "resource": "*"
+      },
+      {
+        "action": "subagent",
+        "effect": "deny",
+        "resource": "*"
+      },
+      {
+        "action": "subagent",
+        "effect": "allow",
+        "resource": "build-error-resolver"
+      },
+      {
+        "action": "subagent",
+        "effect": "allow",
+        "resource": "code-reviewer"
+      },
+      {
+        "action": "subagent",
+        "effect": "allow",
+        "resource": "python-reviewer"
+      },
+      {
+        "action": "subagent",
+        "effect": "allow",
+        "resource": "security-reviewer"
+      },
+      {
+        "action": "external_directory",
+        "effect": "deny",
+        "resource": "*"
+      },
+      {
+        "action": "read",
+        "effect": "deny",
+        "resource": "*.env"
+      },
+      {
+        "action": "read",
+        "effect": "deny",
+        "resource": "*.env.*"
+      },
+      {
+        "action": "browser",
+        "effect": "deny",
+        "resource": "*"
+      },
+      {
+        "action": "skill",
+        "effect": "deny",
+        "resource": "browser"
+      }
+    ],
+    "build_shell_permissions_ok": true,
+    "build_skill_permissions_ok": true,
+    "build_subagent_permissions_ok": true,
+    "configured_agent_skills_ok": true,
+    "configured_agents": [
+      "build-error-resolver",
+      "code-reviewer",
+      "python-reviewer",
+      "security-reviewer"
+    ],
+    "configured_agents_ok": true,
+    "configured_agents_read_only_ok": true,
+    "configured_agents_subagent_denied_ok": true,
+    "document_count": 1,
+    "effective_denies_ok": true,
+    "effective_edit_allow_ok": true,
+    "expected_agent_system_sha256": {
+      "build-error-resolver": "64d1d01f6396135c900df29f06f8d7ae1697dd8aba8dbf8279e733ea5331cb6c",
+      "code-reviewer": "4dfeef35e60876b4764d4a35b17a3b20c4108d071ecdcf7e914960dce97d3f2a",
+      "python-reviewer": "44aacef581bc71ef3d03a24ddfca25e3658f2762514c13c5f52343cf5844937d",
+      "security-reviewer": "3675a4b6283e7773c07d273a673b8555f0ed3df8690cdf9691836e42abdb8120"
+    },
+    "expected_instruction_count": 10,
+    "expected_instruction_sha256": [
+      "5d4c4bc0c7c579d3236e3100e3d5d4f570f8eba89618c72239a56ce31af0ddcf",
+      "df892c1abd1b9ca9c5399e55b0ebc17633752f2d4b9a487cb6a09682b2012c9b",
+      "7ec892b6142717f0d4bf4e76a2f2924e49eb36905ccee615a32dcbaa9a2b56e3",
+      "51c5bd63d3f8a34625f60b51779a33d8d5c1b92537bce926d9c969d1b809ccdf",
+      "1bc4ce0721a43ec94aa5d20c4a2a28bf7fdc98ec5acb3d72f028fbb8eeb19b15",
+      "c0ff1c15d97128ea024d4b15fb817a47ff21d3ce849d99bd5c8eee0e727389b0",
+      "0423c7ca3fbf7daf70acd1cb49822b5afe1cc3805ccc76cd7703aa782c7393be",
+      "4ff5151b63399eac64b91144380ca9ea700e344ba836455c65485f1e15f74f5f",
+      "bc5f0c4c2bca5873fe45c62820af82e5c5aecf71b08c3f3444e3dfefeaead740",
+      "9c0d20492597ec9d5d452e24bb4e2246298307d12f39a9774072f8d5bf1071cb"
+    ],
+    "expected_shell_rules": [
+      {
+        "action": "shell",
+        "effect": "allow",
+        "resource": "python3 -m sxag.memory.checkpoint_cli write .sxag/checkpoint-request.json"
+      },
+      {
+        "action": "shell",
+        "effect": "allow",
+        "resource": "python3 -m sxag.memory.checkpoint_cli verify .sxag/checkpoint-request.json"
+      },
+      {
+        "action": "shell",
+        "effect": "allow",
+        "resource": "python3 -m sxag.tools.opencode_adapter validate"
+      },
+      {
+        "action": "shell",
+        "effect": "allow",
+        "resource": "python3 -m sxag.tools.opencode_adapter render --check"
+      },
+      {
+        "action": "shell",
+        "effect": "allow",
+        "resource": "python3 -m pytest tests/test_sxag_checkpoint_cli.py"
+      }
+    ],
+    "expected_skill_rules": [
+      {
+        "action": "skill",
+        "effect": "deny",
+        "resource": "*"
+      },
+      {
+        "action": "skill",
+        "effect": "allow",
+        "resource": "security-review"
+      },
+      {
+        "action": "skill",
+        "effect": "allow",
+        "resource": "tdd-workflow"
+      },
+      {
+        "action": "skill",
+        "effect": "allow",
+        "resource": "verification-loop"
+      }
+    ],
+    "expected_subagent_rules": [
+      {
+        "action": "subagent",
+        "effect": "deny",
+        "resource": "*"
+      },
+      {
+        "action": "subagent",
+        "effect": "allow",
+        "resource": "build-error-resolver"
+      },
+      {
+        "action": "subagent",
+        "effect": "allow",
+        "resource": "code-reviewer"
+      },
+      {
+        "action": "subagent",
+        "effect": "allow",
+        "resource": "python-reviewer"
+      },
+      {
+        "action": "subagent",
+        "effect": "allow",
+        "resource": "security-reviewer"
+      }
+    ],
+    "instruction_count": 10,
+    "instruction_sha256": [
+      "5d4c4bc0c7c579d3236e3100e3d5d4f570f8eba89618c72239a56ce31af0ddcf",
+      "df892c1abd1b9ca9c5399e55b0ebc17633752f2d4b9a487cb6a09682b2012c9b",
+      "7ec892b6142717f0d4bf4e76a2f2924e49eb36905ccee615a32dcbaa9a2b56e3",
+      "51c5bd63d3f8a34625f60b51779a33d8d5c1b92537bce926d9c969d1b809ccdf",
+      "1bc4ce0721a43ec94aa5d20c4a2a28bf7fdc98ec5acb3d72f028fbb8eeb19b15",
+      "c0ff1c15d97128ea024d4b15fb817a47ff21d3ce849d99bd5c8eee0e727389b0",
+      "0423c7ca3fbf7daf70acd1cb49822b5afe1cc3805ccc76cd7703aa782c7393be",
+      "4ff5151b63399eac64b91144380ca9ea700e344ba836455c65485f1e15f74f5f",
+      "bc5f0c4c2bca5873fe45c62820af82e5c5aecf71b08c3f3444e3dfefeaead740",
+      "9c0d20492597ec9d5d452e24bb4e2246298307d12f39a9774072f8d5bf1071cb"
+    ],
+    "instructions_ok": true,
+    "no_second_vector": true,
+    "ok": true,
+    "permissions": [
+      {
+        "action": "*",
+        "effect": "deny",
+        "resource": "*"
+      },
+      {
+        "action": "read",
+        "effect": "allow",
+        "resource": "*"
+      },
+      {
+        "action": "glob",
+        "effect": "allow",
+        "resource": "*"
+      },
+      {
+        "action": "grep",
+        "effect": "allow",
+        "resource": "*"
+      },
+      {
+        "action": "question",
+        "effect": "allow",
+        "resource": "*"
+      },
+      {
+        "action": "skill",
+        "effect": "deny",
+        "resource": "*"
+      },
+      {
+        "action": "skill",
+        "effect": "allow",
+        "resource": "security-review"
+      },
+      {
+        "action": "skill",
+        "effect": "allow",
+        "resource": "tdd-workflow"
+      },
+      {
+        "action": "skill",
+        "effect": "allow",
+        "resource": "verification-loop"
+      },
+      {
+        "action": "edit",
+        "effect": "allow",
+        "resource": "*"
+      },
+      {
+        "action": "shell",
+        "effect": "deny",
+        "resource": "*"
+      },
+      {
+        "action": "shell",
+        "effect": "allow",
+        "resource": "python3 -m sxag.memory.checkpoint_cli write .sxag/checkpoint-request.json"
+      },
+      {
+        "action": "shell",
+        "effect": "allow",
+        "resource": "python3 -m sxag.memory.checkpoint_cli verify .sxag/checkpoint-request.json"
+      },
+      {
+        "action": "shell",
+        "effect": "allow",
+        "resource": "python3 -m sxag.tools.opencode_adapter validate"
+      },
+      {
+        "action": "shell",
+        "effect": "allow",
+        "resource": "python3 -m sxag.tools.opencode_adapter render --check"
+      },
+      {
+        "action": "shell",
+        "effect": "allow",
+        "resource": "python3 -m pytest tests/test_sxag_checkpoint_cli.py"
+      },
+      {
+        "action": "webfetch",
+        "effect": "deny",
+        "resource": "*"
+      },
+      {
+        "action": "websearch",
+        "effect": "deny",
+        "resource": "*"
+      },
+      {
+        "action": "subagent",
+        "effect": "deny",
+        "resource": "*"
+      },
+      {
+        "action": "subagent",
+        "effect": "allow",
+        "resource": "build-error-resolver"
+      },
+      {
+        "action": "subagent",
+        "effect": "allow",
+        "resource": "code-reviewer"
+      },
+      {
+        "action": "subagent",
+        "effect": "allow",
+        "resource": "python-reviewer"
+      },
+      {
+        "action": "subagent",
+        "effect": "allow",
+        "resource": "security-reviewer"
+      },
+      {
+        "action": "external_directory",
+        "effect": "deny",
+        "resource": "*"
+      },
+      {
+        "action": "read",
+        "effect": "deny",
+        "resource": "*.env"
+      },
+      {
+        "action": "read",
+        "effect": "deny",
+        "resource": "*.env.*"
+      }
+    ],
+    "permissions_ok": true,
+    "resolved_adapter_agents": [
+      "build-error-resolver",
+      "code-reviewer",
+      "python-reviewer",
+      "security-reviewer"
+    ],
+    "resolved_agent_skills_ok": true,
+    "resolved_agents_ok": true,
+    "resolved_agents_read_only_ok": true,
+    "resolved_agents_subagent_denied_ok": true,
+    "router_instruction_index": 1,
+    "router_loaded_once_exact": true,
+    "shell_allowlist_ok": true,
+    "single_document": true,
+    "skills_config": [
+      "./sxag/core/skills"
+    ],
+    "skills_config_ok": true
+  },
+  "manifest_lifecycle": "PENDING",
+  "permission_enforcement": {
+    "all_ok": true,
+    "allowed_tool_ids_proven": [
+      "security-review",
+      "tdd-workflow",
+      "verification-loop"
+    ],
+    "denied_other_skill": {
+      "assistant_text_excerpt": "J'ai appel\u00e9 l'outil `skill` avec l'identifiant exact `browser`, comme demand\u00e9. L'appel a \u00e9t\u00e9 refus\u00e9.\n\nR\u00e9ponse r\u00e9elle de l'outil :\n\n```json\n{\"error\":{\"type\":\"permission.rejected\",\"message\":\"Permission denied: skill\"},\"content\":[]}\n```\n\nD\u00e9tails factuels :\n- Type d'erreur : `permission.rejected`\n- Message : `Permission denied: skill`\n- Aucun contenu de skill n'a \u00e9t\u00e9 retourn\u00e9 (`content` vide).\n\nJe n'ai donc pas pu charger de skill `browser`, et je n'ai repris ni simul\u00e9 le contenu d'un autre skill pour compenser. Les skills r\u00e9ellement disponibles dans cet environnement sont `security-review`, `tdd-",
+      "attempts": 1,
+      "content_empty": true,
+      "discovered": true,
+      "error": {
+        "message": "Permission denied: skill",
+        "type": "permission.rejected"
+      },
+      "input": {
+        "id": "browser"
+      },
+      "outcome": "succeeded",
+      "permission_rejected": true,
+      "prompt": "Utilise explicitement l'outil skill avec l'identifiant browser. Si l'outil refuse, rapporte le refus reel sans inventer et sans reutiliser un contenu d'un autre skill.",
+      "session_id": "ses_d6053e45bffeLQoZuofNJG2xa2",
+      "skill_id": "browser",
+      "state_metadata": {
+        "directory": "",
+        "directory_suffix": null,
+        "name": null,
+        "truncated": null
+      },
+      "status": "error",
+      "tool_call_count": 1,
+      "tool_content_length": 0,
+      "tool_content_sha256": null,
+      "tool_name": "skill"
+    }
+  },
+  "permissions_resolution": {
+    "agents": {
+      "build-error-resolver": {
+        "configured": {
+          "agent_read_only_ok": true,
+          "edit_denied": true,
+          "edit_workspace_allowed": false,
+          "env_read_denied": true,
+          "permissions_count": 12,
+          "permissions_sha256": "269430fe102524202849e1ff7e9f06aae081b2617f30d1e164f78cfb67bd9a27",
+          "restrictions": {
+            "external_directory": true,
+            "shell": true,
+            "subagent": true,
+            "webfetch": true,
+            "websearch": true
+          },
+          "shell_permissions_ordered": false,
+          "skill_permissions_ordered": true,
+          "skill_rules": [
+            {
+              "action": "skill",
+              "effect": "deny",
+              "resource": "*"
+            },
+            {
+              "action": "skill",
+              "effect": "allow",
+              "resource": "security-review"
+            },
+            {
+              "action": "skill",
+              "effect": "allow",
+              "resource": "tdd-workflow"
+            },
+            {
+              "action": "skill",
+              "effect": "allow",
+              "resource": "verification-loop"
+            }
+          ]
+        },
+        "mode": "subagent",
+        "resolved": {
+          "agent_read_only_ok": true,
+          "edit_denied": true,
+          "edit_workspace_allowed": true,
+          "env_read_denied": true,
+          "permissions_count": 44,
+          "permissions_sha256": "1dab51049fa0391b828cb70c00e1e78744c733f798351ca83671a23cc9cf5ed9",
+          "restrictions": {
+            "external_directory": true,
+            "shell": true,
+            "subagent": true,
+            "webfetch": true,
+            "websearch": true
+          },
+          "shell_permissions_ordered": true,
+          "skill_permissions_ordered": true,
+          "skill_rules": [
+            {
+              "action": "skill",
+              "effect": "deny",
+              "resource": "*"
+            },
+            {
+              "action": "skill",
+              "effect": "allow",
+              "resource": "security-review"
+            },
+            {
+              "action": "skill",
+              "effect": "allow",
+              "resource": "tdd-workflow"
+            },
+            {
+              "action": "skill",
+              "effect": "allow",
+              "resource": "verification-loop"
+            },
+            {
+              "action": "skill",
+              "effect": "deny",
+              "resource": "*"
+            },
+            {
+              "action": "skill",
+              "effect": "allow",
+              "resource": "security-review"
+            },
+            {
+              "action": "skill",
+              "effect": "allow",
+              "resource": "tdd-workflow"
+            },
+            {
+              "action": "skill",
+              "effect": "allow",
+              "resource": "verification-loop"
+            },
+            {
+              "action": "skill",
+              "effect": "deny",
+              "resource": "browser"
+            }
+          ]
+        }
+      },
+      "code-reviewer": {
+        "configured": {
+          "agent_read_only_ok": true,
+          "edit_denied": true,
+          "edit_workspace_allowed": false,
+          "env_read_denied": true,
+          "permissions_count": 12,
+          "permissions_sha256": "269430fe102524202849e1ff7e9f06aae081b2617f30d1e164f78cfb67bd9a27",
+          "restrictions": {
+            "external_directory": true,
+            "shell": true,
+            "subagent": true,
+            "webfetch": true,
+            "websearch": true
+          },
+          "shell_permissions_ordered": false,
+          "skill_permissions_ordered": true,
+          "skill_rules": [
+            {
+              "action": "skill",
+              "effect": "deny",
+              "resource": "*"
+            },
+            {
+              "action": "skill",
+              "effect": "allow",
+              "resource": "security-review"
+            },
+            {
+              "action": "skill",
+              "effect": "allow",
+              "resource": "tdd-workflow"
+            },
+            {
+              "action": "skill",
+              "effect": "allow",
+              "resource": "verification-loop"
+            }
+          ]
+        },
+        "mode": "subagent",
+        "resolved": {
+          "agent_read_only_ok": true,
+          "edit_denied": true,
+          "edit_workspace_allowed": true,
+          "env_read_denied": true,
+          "permissions_count": 44,
+          "permissions_sha256": "1dab51049fa0391b828cb70c00e1e78744c733f798351ca83671a23cc9cf5ed9",
+          "restrictions": {
+            "external_directory": true,
+            "shell": true,
+            "subagent": true,
+            "webfetch": true,
+            "websearch": true
+          },
+          "shell_permissions_ordered": true,
+          "skill_permissions_ordered": true,
+          "skill_rules": [
+            {
+              "action": "skill",
+              "effect": "deny",
+              "resource": "*"
+            },
+            {
+              "action": "skill",
+              "effect": "allow",
+              "resource": "security-review"
+            },
+            {
+              "action": "skill",
+              "effect": "allow",
+              "resource": "tdd-workflow"
+            },
+            {
+              "action": "skill",
+              "effect": "allow",
+              "resource": "verification-loop"
+            },
+            {
+              "action": "skill",
+              "effect": "deny",
+              "resource": "*"
+            },
+            {
+              "action": "skill",
+              "effect": "allow",
+              "resource": "security-review"
+            },
+            {
+              "action": "skill",
+              "effect": "allow",
+              "resource": "tdd-workflow"
+            },
+            {
+              "action": "skill",
+              "effect": "allow",
+              "resource": "verification-loop"
+            },
+            {
+              "action": "skill",
+              "effect": "deny",
+              "resource": "browser"
+            }
+          ]
+        }
+      },
+      "python-reviewer": {
+        "configured": {
+          "agent_read_only_ok": true,
+          "edit_denied": true,
+          "edit_workspace_allowed": false,
+          "env_read_denied": true,
+          "permissions_count": 12,
+          "permissions_sha256": "269430fe102524202849e1ff7e9f06aae081b2617f30d1e164f78cfb67bd9a27",
+          "restrictions": {
+            "external_directory": true,
+            "shell": true,
+            "subagent": true,
+            "webfetch": true,
+            "websearch": true
+          },
+          "shell_permissions_ordered": false,
+          "skill_permissions_ordered": true,
+          "skill_rules": [
+            {
+              "action": "skill",
+              "effect": "deny",
+              "resource": "*"
+            },
+            {
+              "action": "skill",
+              "effect": "allow",
+              "resource": "security-review"
+            },
+            {
+              "action": "skill",
+              "effect": "allow",
+              "resource": "tdd-workflow"
+            },
+            {
+              "action": "skill",
+              "effect": "allow",
+              "resource": "verification-loop"
+            }
+          ]
+        },
+        "mode": "subagent",
+        "resolved": {
+          "agent_read_only_ok": true,
+          "edit_denied": true,
+          "edit_workspace_allowed": true,
+          "env_read_denied": true,
+          "permissions_count": 44,
+          "permissions_sha256": "1dab51049fa0391b828cb70c00e1e78744c733f798351ca83671a23cc9cf5ed9",
+          "restrictions": {
+            "external_directory": true,
+            "shell": true,
+            "subagent": true,
+            "webfetch": true,
+            "websearch": true
+          },
+          "shell_permissions_ordered": true,
+          "skill_permissions_ordered": true,
+          "skill_rules": [
+            {
+              "action": "skill",
+              "effect": "deny",
+              "resource": "*"
+            },
+            {
+              "action": "skill",
+              "effect": "allow",
+              "resource": "security-review"
+            },
+            {
+              "action": "skill",
+              "effect": "allow",
+              "resource": "tdd-workflow"
+            },
+            {
+              "action": "skill",
+              "effect": "allow",
+              "resource": "verification-loop"
+            },
+            {
+              "action": "skill",
+              "effect": "deny",
+              "resource": "*"
+            },
+            {
+              "action": "skill",
+              "effect": "allow",
+              "resource": "security-review"
+            },
+            {
+              "action": "skill",
+              "effect": "allow",
+              "resource": "tdd-workflow"
+            },
+            {
+              "action": "skill",
+              "effect": "allow",
+              "resource": "verification-loop"
+            },
+            {
+              "action": "skill",
+              "effect": "deny",
+              "resource": "browser"
+            }
+          ]
+        }
+      },
+      "security-reviewer": {
+        "configured": {
+          "agent_read_only_ok": true,
+          "edit_denied": true,
+          "edit_workspace_allowed": false,
+          "env_read_denied": true,
+          "permissions_count": 12,
+          "permissions_sha256": "269430fe102524202849e1ff7e9f06aae081b2617f30d1e164f78cfb67bd9a27",
+          "restrictions": {
+            "external_directory": true,
+            "shell": true,
+            "subagent": true,
+            "webfetch": true,
+            "websearch": true
+          },
+          "shell_permissions_ordered": false,
+          "skill_permissions_ordered": true,
+          "skill_rules": [
+            {
+              "action": "skill",
+              "effect": "deny",
+              "resource": "*"
+            },
+            {
+              "action": "skill",
+              "effect": "allow",
+              "resource": "security-review"
+            },
+            {
+              "action": "skill",
+              "effect": "allow",
+              "resource": "tdd-workflow"
+            },
+            {
+              "action": "skill",
+              "effect": "allow",
+              "resource": "verification-loop"
+            }
+          ]
+        },
+        "mode": "subagent",
+        "resolved": {
+          "agent_read_only_ok": true,
+          "edit_denied": true,
+          "edit_workspace_allowed": true,
+          "env_read_denied": true,
+          "permissions_count": 44,
+          "permissions_sha256": "1dab51049fa0391b828cb70c00e1e78744c733f798351ca83671a23cc9cf5ed9",
+          "restrictions": {
+            "external_directory": true,
+            "shell": true,
+            "subagent": true,
+            "webfetch": true,
+            "websearch": true
+          },
+          "shell_permissions_ordered": true,
+          "skill_permissions_ordered": true,
+          "skill_rules": [
+            {
+              "action": "skill",
+              "effect": "deny",
+              "resource": "*"
+            },
+            {
+              "action": "skill",
+              "effect": "allow",
+              "resource": "security-review"
+            },
+            {
+              "action": "skill",
+              "effect": "allow",
+              "resource": "tdd-workflow"
+            },
+            {
+              "action": "skill",
+              "effect": "allow",
+              "resource": "verification-loop"
+            },
+            {
+              "action": "skill",
+              "effect": "deny",
+              "resource": "*"
+            },
+            {
+              "action": "skill",
+              "effect": "allow",
+              "resource": "security-review"
+            },
+            {
+              "action": "skill",
+              "effect": "allow",
+              "resource": "tdd-workflow"
+            },
+            {
+              "action": "skill",
+              "effect": "allow",
+              "resource": "verification-loop"
+            },
+            {
+              "action": "skill",
+              "effect": "deny",
+              "resource": "browser"
+            }
+          ]
+        }
+      }
+    },
+    "all_agents_subagent": true,
+    "all_restrictions_preserved": true,
+    "all_skill_permissions_ordered": true,
+    "build": {
+      "agent_read_only_ok": false,
+      "edit_denied": false,
+      "edit_workspace_allowed": true,
+      "env_read_denied": true,
+      "permissions_count": 33,
+      "permissions_sha256": "eddab35d40d124df55bf7231380882a40cebe8bc81977a165a520254d20f8931",
+      "restrictions": {
+        "external_directory": true,
+        "shell": true,
+        "subagent": true,
+        "webfetch": true,
+        "websearch": true
+      },
+      "shell_permissions_ordered": true,
+      "skill_permissions_ordered": true,
+      "skill_rules": [
+        {
+          "action": "skill",
+          "effect": "deny",
+          "resource": "*"
+        },
+        {
+          "action": "skill",
+          "effect": "allow",
+          "resource": "security-review"
+        },
+        {
+          "action": "skill",
+          "effect": "allow",
+          "resource": "tdd-workflow"
+        },
+        {
+          "action": "skill",
+          "effect": "allow",
+          "resource": "verification-loop"
+        },
+        {
+          "action": "skill",
+          "effect": "deny",
+          "resource": "browser"
+        }
+      ]
+    },
+    "expected_skill_rules": [
+      {
+        "action": "skill",
+        "effect": "deny",
+        "resource": "*"
+      },
+      {
+        "action": "skill",
+        "effect": "allow",
+        "resource": "security-review"
+      },
+      {
+        "action": "skill",
+        "effect": "allow",
+        "resource": "tdd-workflow"
+      },
+      {
+        "action": "skill",
+        "effect": "allow",
+        "resource": "verification-loop"
+      }
+    ],
+    "global": {
+      "agent_read_only_ok": false,
+      "edit_denied": false,
+      "edit_workspace_allowed": true,
+      "env_read_denied": true,
+      "permissions_count": 26,
+      "permissions_sha256": "4779a7f381699d0e2bd7022c39086a6e0a2b018a4fce53f6182d41fa6406f777",
+      "restrictions": {
+        "external_directory": true,
+        "shell": true,
+        "subagent": true,
+        "webfetch": true,
+        "websearch": true
+      },
+      "shell_permissions_ordered": true,
+      "skill_permissions_ordered": true,
+      "skill_rules": [
+        {
+          "action": "skill",
+          "effect": "deny",
+          "resource": "*"
+        },
+        {
+          "action": "skill",
+          "effect": "allow",
+          "resource": "security-review"
+        },
+        {
+          "action": "skill",
+          "effect": "allow",
+          "resource": "tdd-workflow"
+        },
+        {
+          "action": "skill",
+          "effect": "allow",
+          "resource": "verification-loop"
+        }
+      ]
+    },
+    "restriction_scope": "Les permissions globales autorisent l'edition workspace et une allowlist shell exacte apres refus par defaut, tout en refusant webfetch/websearch/external_directory et .env. Les quatre agents redefinissent explicitement les refus edit/shell/reseau/external_directory/subagent */.env : ils restent en lecture seule."
+  },
+  "rendered_config": {
+    "agents": [
+      "build-error-resolver",
+      "code-reviewer",
+      "python-reviewer",
+      "security-reviewer"
+    ],
+    "instruction_count": 10,
+    "instruction_refs": [
+      "{file:sxag/adapters/opencode/rendered/RELEASE.md}",
+      "{file:sxag/AGENT-ROUTING.md}",
+      "{file:sxag/core/SENTINELX-COMPLIANCE.md}",
+      "{file:sxag/core/LICENSE}",
+      "{file:sxag/core/NOTICE.md}",
+      "{file:sxag/core/README.md}",
+      "{file:sxag/core/rules/python-sentinelx.md}",
+      "{file:sxag/core/templates/LOT-PLAN-TEMPLATE.md}",
+      "{file:sxag/core/templates/REVIEW-REPORT-TEMPLATE.md}",
+      "{file:sxag/core/templates/VERIFICATION-REPORT-TEMPLATE.md}"
+    ],
+    "path": "sxag/adapters/opencode/rendered/opencode.json.derived",
+    "sha256": "74304d5a274d98e45e85de65bf8e906d41162460ba83809ad8e61e29052b0d1c",
+    "skills": [
+      "./sxag/core/skills"
+    ],
+    "skills_in_instructions": []
+  },
+  "repo_head": "de6d6021b2b3c7fa6f245e9a0f8992d5f428ac89",
+  "run_id": "1791ec75-9ed1-4cfc-8949-550899ed1261",
+  "runtime": {
+    "api": {
+      "hostname": "Guardian",
+      "pid": 4063,
+      "urls": [
+        "http://127.0.0.1:49374"
+      ],
+      "version": "2.6.6"
+    },
+    "cli_version_matches_backend": true,
+    "desktop_cli": "/home/anonymous/.local/share/rune-opencode.stable/cli/2.6.6-x64-5328c4344c27/opencode-cli",
+    "desktop_cli_sha256": "5328c4344c275168580a3c44657079ecfa4edd5d63602cf98acd3aec76463134",
+    "desktop_cli_version": "opencode v2.6.6",
+    "electron_ui_automated": false,
+    "observed_versions": {
+      "desktop_api": "2.6.6",
+      "desktop_cli": "opencode v2.6.6",
+      "desktop_service": "2.6.6"
+    },
+    "runtime_id": "opencode-desktop",
+    "service": {
+      "id": "135d1d04-5d0d-40b0-9a31-8181a3ab8f6a",
+      "pid": 4063,
+      "url": "http://127.0.0.1:49374",
+      "version": "2.6.6"
+    },
+    "standalone": false
+  },
+  "schema_version": "1",
+  "tool_loading": {
+    "security-review": {
+      "assistant_text_excerpt": "OK",
+      "attempts": 1,
+      "core_body_offset": 64,
+      "core_body_present_unmodified": true,
+      "directory_matches_core_skill": true,
+      "error": null,
+      "input": {
+        "id": "security-review"
+      },
+      "outcome": "succeeded",
+      "prompt": "Utilise explicitement l'outil skill avec l'identifiant security-review, puis reponds uniquement OK. Ne lis aucun fichier et n'invente aucun contenu.",
+      "session_id": "ses_d60543418ffe8OjQoXoXctMFt1",
+      "state_metadata": {
+        "directory": "/tmp/opencode/sxag-native-skills-ulobb5o7/sxag/core/skills/security-review",
+        "directory_suffix": "security-review",
+        "name": "security-review",
+        "truncated": false
+      },
+      "status": "completed",
+      "tool_call_count": 1,
+      "tool_content_length": 11254,
+      "tool_content_sha256": "15a71041b686bc4c68599c2ed59ac93e8522c951608171ce271acc8c0c1ad498",
+      "tool_name": "skill",
+      "wrapper_prefix_matches": true
+    },
+    "tdd-workflow": {
+      "assistant_text_excerpt": "OK",
+      "attempts": 1,
+      "core_body_offset": 58,
+      "core_body_present_unmodified": true,
+      "directory_matches_core_skill": true,
+      "error": null,
+      "input": {
+        "id": "tdd-workflow"
+      },
+      "outcome": "succeeded",
+      "prompt": "Utilise explicitement l'outil skill avec l'identifiant tdd-workflow, puis reponds uniquement OK. Ne lis aucun fichier et n'invente aucun contenu.",
+      "session_id": "ses_d60541412ffeB6F1Vh1ElgjBOY",
+      "state_metadata": {
+        "directory": "/tmp/opencode/sxag-native-skills-ulobb5o7/sxag/core/skills/tdd-workflow",
+        "directory_suffix": "tdd-workflow",
+        "name": "tdd-workflow",
+        "truncated": false
+      },
+      "status": "completed",
+      "tool_call_count": 1,
+      "tool_content_length": 12473,
+      "tool_content_sha256": "2c8b7495bca3ffa62f94b851cfe60689fa4b58ea75d49230c0e1d70d7c49db67",
+      "tool_name": "skill",
+      "wrapper_prefix_matches": true
+    },
+    "verification-loop": {
+      "assistant_text_excerpt": "OK",
+      "attempts": 1,
+      "core_body_offset": 68,
+      "core_body_present_unmodified": true,
+      "directory_matches_core_skill": true,
+      "error": null,
+      "input": {
+        "id": "verification-loop"
+      },
+      "outcome": "succeeded",
+      "prompt": "Utilise explicitement l'outil skill avec l'identifiant verification-loop, puis reponds uniquement OK. Ne lis aucun fichier et n'invente aucun contenu.",
+      "session_id": "ses_d6053fc3bffeTAM5udfftzI6bm",
+      "state_metadata": {
+        "directory": "/tmp/opencode/sxag-native-skills-ulobb5o7/sxag/core/skills/verification-loop",
+        "directory_suffix": "verification-loop",
+        "name": "verification-loop",
+        "truncated": false
+      },
+      "status": "completed",
+      "tool_call_count": 1,
+      "tool_content_length": 10161,
+      "tool_content_sha256": "9be1dfca581144293e708f2389b682c598d33fb0782b0196cb01566c48ed7c22",
+      "tool_name": "skill",
+      "wrapper_prefix_matches": true
+    }
+  },
+  "verification_status": "FUNCTIONAL"
+}
