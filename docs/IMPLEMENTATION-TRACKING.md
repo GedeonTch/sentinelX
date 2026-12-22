@@ -222,6 +222,8 @@ checkpoints : CP-TOOL-01-COMPLETION — START a574949a-2259-4ce0-851c-c09283ca3e
               END 6129dd13-fd3d-4fab-a575-e0afe1726935 (chaîne vérifiée, 4)
 ```
 
+Préparation d'intégration (2026-12-22) : branche candidate `tool-01/integration-candidate` créée depuis `origin/a4-arena` = `961bcbf` ; merge normal de `tool-01/completion` = `9f3e411` (commit `483387c`) ; cinq conflits résolus en préservant SCAN-01, SCAN-SUDO-01, CLI-01, REP-01, T20 et SXAG ; `opencode.json` non suivi et non commité. Tests ciblés exécutés sur la candidate (voir rapport). Aucune fusion vers `a4-arena` ou `main` ; les trois écarts restent soumis à ratification propriétaire ; revue Copilot et revue GLM/DeepSeek non réalisées dans cette mission ; revue technique alternative Freebuff avec réserves. Rapport : `agent-exchange/tool-01/TOOL-01-INTEGRATION-PREPARATION-REPORT.md`.
+
 Prochain arrêt : revue de la PR #6, puis décision du propriétaire sur les écarts ci-dessus (whitelist L3 lots 4-5, colonne additive `observation_json`, sémantique D-11/T16 des tests legacy) et sur la fusion éventuelle. C26/C28 et le mandat L3 restent hors de cette branche.
 
 Prochain arrêt (historique L3) : décision propriétaire explicite sur le mandat L3 (R2.2 et six précisions de `TOOL-01-L3-IMPLEMENTATION-DECISIONS.md`, C26-C28, portée VERIFY et conditions de preuve DTD). Le NON PROUVÉ DTD accepté pour le lot 2 ne décide pas de l'exigence de preuve pour les lots suivants ; préciser si une preuve DTD ou une dérogation explicite est exigée avant leur autorisation.
