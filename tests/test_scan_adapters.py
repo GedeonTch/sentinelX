@@ -379,6 +379,11 @@ UDP_DOCUMENT = """<?xml version="1.0"?>
 
 class TestUdpProductionPath:
     def test_udp_is_never_complete(self, tmp_path, monkeypatch):
+        # Simulate an already-privileged process so the fake nmap runs without
+        # an interactive sudo prompt; targeted sudo has dedicated tests.
+        from core import nmap_privileges
+
+        monkeypatch.setattr(nmap_privileges, "effective_uid", lambda: 0)
         fake_nmap.install(tmp_path, monkeypatch, "xml-by-ip")
         (tmp_path / f"{TARGET}.xml").write_text(UDP_DOCUMENT, encoding="utf-8")
         evidence = udp_scan.udp_scan_with_context(

@@ -263,14 +263,29 @@ UDP_GATE_MESSAGE = (
 )
 
 
+def _udp_base_command(
+    target: str,
+    profile: str = "normal",
+    ports: str = DEFAULT_UDP_PORTS,
+) -> List[str]:
+    """Build the unprivileged nmap argv of one UDP scan."""
+    flags = list(PROFILE_FLAGS.get(profile, PROFILE_FLAGS["normal"]))
+    return ["nmap"] + flags + ["-oX", "-", "-p", ports, target]
+
+
 def build_udp_command(
     target: str,
     profile: str = "normal",
     ports: str = DEFAULT_UDP_PORTS,
 ) -> List[str]:
-    """Build the exact nmap argv of one UDP scan (``-sU`` is always present)."""
-    flags = list(PROFILE_FLAGS.get(profile, PROFILE_FLAGS["normal"]))
-    return ["nmap"] + flags + ["-oX", "-", "-p", ports, target]
+    """Build the exact nmap argv of one UDP scan (``-sU`` is always present).
+
+    Uses the SCAN-SUDO-01 targeted privilege mechanism: on Linux, when the
+    process is not root, ``sudo`` prefixes only this Nmap command. Raises
+    :class:`SudoUnavailable` when targeted privilege is required but cannot
+    be obtained; no unprivileged UDP command is returned.
+    """
+    return build_nmap_command(_udp_base_command(target, profile, ports), privileged=True)
 
 
 def udp_scan_with_context(
@@ -342,11 +357,52 @@ def udp_scan_with_context(
     if requested_scope is None:
         raise UdpScanFailed(f"invalid port specification: {ports!r}")
 
-    argv = build_udp_command(target, profile, ports)
+    started_at = datetime.now(timezone.utc)
+    try:
+        argv = build_udp_command(target, profile, ports)
+    except SudoUnavailable as exc:
+        # No process was started: return an explicit FAILED evidence object,
+        # never a successful/complete scan or an empty network conclusion.
+        display(f"[red]{exc}[/red]")
+        planned_argv = _udp_base_command(target, profile, ports)
+        invocation = invocation_from_argv(
+            planned_argv, targets=(target,), requested_scope=requested_scope
+        )
+        finished_at = datetime.now(timezone.utc)
+        raw = RawNmapResult(
+            argv_redacted=redact_argv(planned_argv),
+            returncode=None,
+            stdout="",
+            stderr_redacted="",
+            timed_out=False,
+            cancelled=False,
+            launch_error="SudoUnavailable",
+            duration=0.0,
+        )
+        run = ScanRun(invocation=invocation, raw=raw)
+        identity = ContextIdentity(
+            context_id=context_id,
+            module=module,
+            started_at=started_at,
+            finished_at=finished_at,
+            session_id=session_id,
+        )
+        context = build_audit_context(
+            run,
+            identity,
+            completeness=Completeness.FAILED,
+            degradation_reasons=("SCAN01_GATE_UNAVAILABLE", "SUDO_UNAVAILABLE"),
+        )
+        return UdpScanEvidence(
+            findings=[],
+            run=run,
+            context=context,
+            observations=(),
+        )
+
     invocation = invocation_from_argv(
         argv, targets=(target,), requested_scope=requested_scope
     )
-    started_at = datetime.now(timezone.utc)
     raw = run_process_raw(argv, timeout)
     finished_at = datetime.now(timezone.utc)
     run = ScanRun(invocation=invocation, raw=raw)
@@ -373,7 +429,10 @@ def udp_scan_with_context(
         completeness=completeness,
         degradation_reasons=("SCAN01_GATE_UNAVAILABLE",),
     )
-    findings = _parse_udp_xml(raw.stdout or "", target, session_id)
+    if completeness in (Completeness.FAILED, Completeness.TIMEOUT):
+        findings = []
+    else:
+        findings = _parse_udp_xml(raw.stdout or "", target, session_id)
     observations = project_port_observations(run, context, timestamp=finished_at)
     return UdpScanEvidence(
         findings=findings,
