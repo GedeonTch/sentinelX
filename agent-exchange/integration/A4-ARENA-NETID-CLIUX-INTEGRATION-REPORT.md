@@ -3,13 +3,13 @@
 **Branche cible :** `a4-arena`  
 **SHA cible (avant intégration) :** `961bcbf91f160e75552270a3aece9829525640c3`  
 **SHA du code après intégration :** `87f42bcb53ada0e341ce1cb42df59e5362b58606`  
-**SHA final publié de a4-arena (après ajout du rapport) :** `1ea72af986cdbcbf734b0ebe621d811d39206ffc`  
-**Merge commits :** `c2f6f4b` (NETID), `6d051a4` (CLI-UX-01-B)  
-**Commit de correctif post-merge :** `87f42bc` (import typer + mocking tests smb_enum)  
-**Commit documentaire (rapport) :** `1ea72af`  
-**Push distant :** fast-forward confirmé, `origin/a4-arena` = `1ea72af`  
-**main :** inchangée (`8366722f742fcab0c76881b3b74629025b84eb44`, local = distant)  
-**Branches sources :** conservées (`sentinel-netid-01/impl` = `301c134`, `cli-ux-01/closure-fix` = `241a5e5`)
+**Commit du présent rapport d'intégration :** `1ea72af986cdbcbf734b0ebe621d811d39206ffc`  
+**Commits de merge :** `c2f6f4b` (NETID), `6d051a4` (CLI-UX-01-B)  
+**Correctif post-merge :** `87f42bc` (import typer + mocking tests smb_enum)  
+**Historique documentaire ultérieur :** `d9ef6f9` (métadonnées + suivi), `ae19db7` (rapport de clôture), `08d88f0` (harmonisation de l'entrée historique NETID dans le suivi).  
+**HEAD de référence au début de l'harmonisation actuelle :** `08d88f03fa47afe315f29c773150846b2eca1e14`. Les commits documentaires suivants sont vérifiables dans l'historique de `origin/a4-arena` ; ne pas confondre le SHA du code intégré avec le HEAD courant de la branche.  
+**main :** inchangée (`8366722f742fcab0c76881b3b74629025b84eb44`).  
+**Branches sources :** conservées (`sentinel-netid-01/impl` = `301c134`, `cli-ux-01/closure-fix` = `241a5e5`).
 
 ---
 
