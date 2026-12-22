@@ -31,6 +31,9 @@ class Clock:
 @pytest.fixture
 def store(tmp_path, monkeypatch):
     monkeypatch.setattr(db, '_real_user_home', lambda: tmp_path)
+    # SENTINEL-NETID-01: lock/control paths go through storage_paths.resolve_home();
+    # isolate the shared fixture too so start() never touches the real user home.
+    monkeypatch.setattr('core.storage_paths.resolve_home', lambda: tmp_path)
     monkeypatch.setattr(socket, 'socket', Mock(side_effect=AssertionError('No network')))
     monkeypatch.setattr(subprocess, 'Popen', Mock(side_effect=AssertionError('No scanner')))
     monkeypatch.setattr(logger, '_console', Console(file=io.StringIO(), width=90))

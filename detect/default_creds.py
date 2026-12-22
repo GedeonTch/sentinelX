@@ -766,8 +766,8 @@ def check_default_creds(target_ip: str, session_id: str, *,
                 result.reason = 'GLOBAL_STOP'
                 result.skipped['GLOBAL_STOP'] += len(pool)
                 continue
-            if not typer.confirm(f'[default_creds] Test {result.service.upper()} on {target_ip} '
-                                 f'({len(pool)} candidates; maximum 3 attempts; lockout risk)?'):
+            if not typer.confirm(f'[default_creds] Tester {result.service.upper()} sur {target_ip} '
+                                 f'({len(pool)} candidats; maximum 3 tentatives; risque de verrouillage)?'):
                 result.state, result.reason = 'cancelled', 'USER_REFUSED'
                 result.skipped['USER_REFUSED'] += len(pool)
                 continue

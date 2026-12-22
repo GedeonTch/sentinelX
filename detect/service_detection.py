@@ -200,9 +200,9 @@ def enrich_findings(
             enriched.append(finding)
 
     if matched:
-        display(f"[green]Service detection: {matched}/{len(findings)} finding(s) matched CVE entries.[/green]")
+        display(f"[green]Détection de services : {matched}/{len(findings)} résultat(s) avec correspondance CVE.[/green]")
     else:
-        display(f"[dim]Service detection: no CVE matches found for {len(findings)} finding(s).[/dim]")
+        display(f"[dim]Détection de services : aucune correspondance CVE pour {len(findings)} résultat(s).[/dim]")
 
     return enriched
 

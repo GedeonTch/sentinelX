@@ -640,6 +640,57 @@ Aucune tâche en cours. La dernière tâche clôturée est `T20` (voir ci-dessou
 
 ---
 
+### SENTINEL-NETID-01 — Stabiliser l'identité réseau Sentinel Monitor
+
+**Objectif :** Résoudre l'identité réseau avant toute création persistante quand la MAC de la passerelle est temporairement indisponible.
+**Branche source :** `sentinel-netid-01/impl`
+**Branche intégration :** `a4-arena`
+**Commit de merge :** `c2f6f4b`
+**Statut :** `[x]` Terminé — INTEGRATED WITH OWNER-ACCEPTED RESERVATIONS
+
+- [x] Merge `sentinel-netid-01/impl` (`301c134e6868ea2a0e7ebdf53189ea7aef1c3511`) dans `a4-arena`
+  - Proof: ✓ commit `c2f6f4b`, présent dans `origin/a4-arena` (`git merge-base --is-ancestor c2f6f4b origin/a4-arena`)
+- [x] 23 tests `tests/test_sentinel_netid.py` passés
+  - Proof: ✓ 23 passed dans le rapport d'intégration
+- [x] Tests de compatibilité ciblés (baseline, notifications, persistence-fix, database_paths, storage_paths, persistence, présentation ciblés, lifecycle ciblés)
+  - Proof: ✓ tous passés (23 + 38 + 77 + 16 + 72 + 11 + 4 + 19 = 260 tests)
+- [x] Trois réserves acceptées et conservées, non requalifiées en PASS
+  - Proof: ✓ documentées dans `agent-exchange/integration/A4-ARENA-NETID-CLIUX-INTEGRATION-REPORT.md` et `agent-exchange/sentinel-netid-01/SENTINEL-NETID-01-IMPLEMENTATION-REPORT.md`
+
+**Réserves acceptées (ne bloquent pas la clôture) :**
+- R1 : l'observation sans MAC suffisamment fiable reste UNKNOWN ; pas de réutilisation conjecturale sur CIDR+IP uniquement
+- R2 : le résolveur n'émet pas CHANGED automatiquement ; une MAC différente sur une seule observation ARP reste UNKNOWN
+- R3 : les bases SQLite parasites ou incohérentes ne sont pas supprimées automatiquement ; peuvent bloquer la résolution
+
+---
+
+### CLI-UX-01-B — Localisation du refus de découverte et alignement des tests CLI
+
+**Objectif :** Remplacer le message d'annulation anglais par le message opérationnel français dans `cli.py` et aligner les assertions de prompt dans `tests/test_cli.py`.
+**Branche source :** `cli-ux-01/closure-fix`
+**Branche intégration :** `a4-arena`
+**Commit de merge :** `6d051a4`
+**Commit de correctif post-merge :** `87f42bc` (import `typer` + mocking `tests/test_smb_enum.py`)
+**Statut :** `[x]` Terminé — CLOSED
+
+- [x] Merge `cli-ux-01/closure-fix` (`241a5e519563befbefa65ceead7a9aeca86c8d55`) dans `a4-arena`
+  - Proof: ✓ commit `6d051a4`, présent dans `origin/a4-arena` (`git merge-base --is-ancestor 6d051a4 origin/a4-arena`)
+- [x] Correction A : message d'annulation français dans `cli.py` (`"Découverte des hôtes annulée."`)
+  - Proof: ✓ `cli.py:965`, remplace `"Host discovery cancelled."`
+- [x] Correction B : assertion de prompt français dans `tests/test_cli.py`
+  - Proof: ✓ `tests/test_cli.py:774-776`, prompt `"[device_fingerprint] Démarrer la découverte d'hôtes sur 192.168.1.1? [y/N]"`
+- [x] Alignement `tests/test_scan_confirmations.py` sur le nouveau message français
+  - Proof: ✓ `"Découverte des hôtes annulée."` au lieu de `"Host discovery cancelled."`
+- [x] Tests ciblés : 777 suites métier + 9 tests CLI filtrés + 203 tests smb_enum
+  - Proof: ✓ tous passés, documentés dans le rapport d'intégration
+- [x] Conflits de merge résolus dans `detect/smb_enum.py`, `detect/udp_scan.py`, `recon/device_fingerprint.py` sans suppression de fonctionnalité
+  - Proof: ✓ messages français de closure-fix conservés + comportement a4-arena préservé
+
+**Réserves restantes (préexistantes, non liées aux corrections) :**
+- 2 tests de progression (`test_pass_one_progress_label_is_operational`, `test_pass_two_progress_label_is_operational`) échouent sous Rich 15.0.0, prouvé sur baseline `7525cdf`, indépendamment des corrections CLI-UX-01-B
+
+---
+
 ## Tâches non commencées
 
 ---
@@ -1090,56 +1141,69 @@ Ces limitations de durcissement des chemins sont consciemment différées ; aucu
 
 ---
 
-### SENTINEL-NETID-01 — Stabiliser l'identité réseau Sentinel Monitor lorsque la MAC de la passerelle est temporairement indisponible
+### SENTINEL-NETID-01 — Spécification initiale (entrée historique, implémentation intégrée)
 
-**Objectif :** empêcher qu'une indisponibilité temporaire de la MAC de passerelle produise un `network_id` différent pour le même réseau physique, sans confondre absence d'information et changement réel de passerelle, et sans migration ni altération des bases existantes.
+**Objectif initial :** empêcher qu'une indisponibilité temporaire de la MAC de passerelle produise un `network_id` différent pour le même réseau physique, sans confondre absence d'information et changement réel de passerelle.
 
-**Branche :** `a4-arena` | **Base commit :** `163a73c` | **Statut :** `[ ]` **Accepté par le propriétaire pour inscription documentaire — non commencé — implémentation non autorisée**
-**Priorité :** non attribuée — à décider par le propriétaire.
-**Dépendances :** aucune dépendance technique décidée ; la solution exacte reste à concevoir.
-**Fichiers :** `sentinel/baseline.py`, `core/database.py`, les consommateurs de `network_id` dans Sentinel Monitor, et les tests associés. Liste indicative et non contractuelle : les futurs implémenteurs devront confirmer les fichiers réellement concernés.
+**Base de spécification :** `163a73c` (historique).  
+**Branche source livrée :** `sentinel-netid-01/impl` — HEAD `301c134e6868ea2a0e7ebdf53189ea7aef1c3511`.  
+**Branche d'intégration :** `a4-arena`.  
+**Commit de merge :** `c2f6f4b`.  
+**Statut courant :** `[x]` **Intégré avec réserves acceptées par le propriétaire** — voir l'entrée définitive « Tâches terminées » plus haut et le rapport `agent-exchange/integration/A4-ARENA-NETID-CLIUX-INTEGRATION-REPORT.md`.  
+**Rapport d'implémentation :** `agent-exchange/sentinel-netid-01/SENTINEL-NETID-01-IMPLEMENTATION-REPORT.md` (verdict technique initial `PARTIAL`, préservé).
 
-**Contexte établi (audit Arena en lecture seule, 2026-11-26) :** voir `agent-exchange/tool-01/TOOL-01-NETWORK-ID-STABILITY-ADDENDUM.md` et son rapport parent `agent-exchange/tool-01/TOOL-01-PRIVILEGE-LAUNCH-AUDIT.md` (non modifiés).
+> Cette entrée conserve la spécification et le contexte initiaux. Elle ne constitue plus une tâche à implémenter. Le statut opérationnel courant est celui enregistré dans « Tâches terminées » : intégration effectuée, avec trois réserves explicites. Les réserves ne sont pas considérées comme résolues par le merge.
 
-1. `detect_network_identity` récupère la MAC de passerelle depuis le cache ARP (`sentinel/baseline.py`).
-2. Si la MAC est temporairement indisponible, `gateway_mac` devient une chaîne vide.
-3. `compute_network_id` utilise cette valeur dans son calcul (`SHA-256("<CIDR>|<gateway_ip>|<gateway_mac>")[:12]`).
-4. La MAC vide peut donc produire un nouvel identifiant pour le même réseau.
-5. Sentinel Monitor peut alors créer une seconde base sous `~/.netlab/sentinel/<network_id>.db` ; l'historique et la baseline se retrouvent fragmentés entre deux bases.
+**Contexte initial (audit Arena en lecture seule, 2026-11-26) :** voir `agent-exchange/tool-01/TOOL-01-NETWORK-ID-STABILITY-ADDENDUM.md` et son rapport parent `agent-exchange/tool-01/TOOL-01-PRIVILEGE-LAUNCH-AUDIT.md`.
 
-Les tests existants couvrent déjà ce comportement (`test_empty_mac_produces_different_id_from_known_mac`, `test_empty_mac_does_not_match_known_mac`) : ils entérinent le comportement actuel et ne valident donc pas le comportement cible de ce ticket.
+1. `detect_network_identity` récupérait la MAC de passerelle depuis le cache ARP (`sentinel/baseline.py`).
+2. Si la MAC était temporairement indisponible, `gateway_mac` devenait une chaîne vide.
+3. `compute_network_id` utilisait cette valeur dans son calcul (`SHA-256("<CIDR>|<gateway_ip>|<gateway_mac>")[:12]`).
+4. La MAC vide pouvait donc produire un nouvel identifiant pour le même réseau.
+5. Sentinel Monitor risquait alors de créer une seconde base sous `~/.netlab/sentinel/<network_id>.db`, fragmentant l'historique et la baseline.
 
-**Périmètre :** Sentinel Monitor et les consommateurs de `network_id` qu'il utilise. Le scanner d'audit, les rapports et VERIFY utilisent `session_id` : leur identité de session n'est pas concernée.
+**Périmètre livré :** Sentinel Monitor et les consommateurs de `network_id` qu'il utilise. L'identité des sessions du scanner d'audit reste basée sur `session_id` et n'a pas été modifiée.
 
-**Hors périmètre :** modification de l'identité des sessions du scanner ; refonte de `Finding` ; évolution générale de Sentinel Monitor ; modification des privilèges Nmap de TOOL-01 ; modification de SCAN-01.
+**Hors périmètre conservé :** identité des sessions du scanner ; refonte de `Finding` ; évolution générale de Sentinel Monitor ; privilèges Nmap de TOOL-01 ; SCAN-01.
 
-#### Règles de comportement approuvées
+#### Règles de comportement approuvées et état livré
 
-**Règle 1 — Distinguer UNKNOWN et CHANGED.** Une MAC de passerelle temporairement indisponible ne constitue pas une preuve de changement de passerelle. SentinelX doit distinguer : identité réseau connue ; identité réseau inconnue ou insuffisamment établie ; changement de passerelle réellement confirmé. Ne pas confondre absence d'information et changement réel.
+**Règle 1 — Distinguer UNKNOWN et CHANGED.** L'absence temporaire de MAC n'est pas une preuve de changement. Le résolveur traite les observations insuffisantes en `UNKNOWN`. Il n'émet pas encore `CHANGED` automatiquement ; ce point reste une réserve acceptée.
 
-**Règle 2 — Réutilisation prudente de l'identité connue.** Lorsque la MAC est temporairement indisponible, SentinelX peut réutiliser une identité réseau connue uniquement si les éléments disponibles établissent de manière suffisamment fiable et non ambiguë qu'il s'agit du même réseau. Ne pas choisir arbitrairement la dernière identité utilisée.
+**Règle 2 — Réutilisation prudente de l'identité connue.** Une identité historique est réutilisée sur correspondance exacte du triplet complet (CIDR, gateway IP, gateway MAC). Si la MAC manque et que la preuve n'est pas suffisante, le résultat reste `UNKNOWN`, sans association conjecturale.
 
-**Règle 3 — Ambiguïté.** Si plusieurs identités réseau peuvent correspondre aux informations disponibles : conserver l'état UNKNOWN ; ne pas attribuer arbitrairement une identité ; ne pas créer automatiquement une nouvelle baseline ; préserver les bases et historiques existants.
+**Règle 3 — Ambiguïté.** Si plusieurs identités peuvent correspondre aux informations disponibles, le résultat reste `UNKNOWN` ; aucune identité n'est attribuée arbitrairement, aucune nouvelle baseline n'est créée et les bases existantes sont préservées.
 
-**Règle 4 — Véritable changement de passerelle.** Lorsque le changement réel de passerelle est établi : un nouveau `network_id` peut être créé ; l'ancienne base reste intacte ; aucune migration automatique ; aucune suppression ni réécriture de l'historique antérieur. Cette règle respecte la décision produit déjà prise par le propriétaire.
+**Règle 4 — Véritable changement de passerelle.** La création d'un nouvel `network_id` après changement réel n'est pas activée dans cette livraison : une politique d'évidence fiable (fraîcheur, provenance, répétition et seuils) reste à définir. Une observation ARP différente unique reste `UNKNOWN`.
 
-#### Critères d'acceptation
+#### État des critères d'acceptation après intégration
 
-- [ ] Une MAC temporairement absente ne crée pas artificiellement une nouvelle identité réseau.
-- [ ] UNKNOWN et CHANGED sont distingués.
-- [ ] La réutilisation d'une identité connue exige une correspondance suffisamment fiable et non ambiguë.
-- [ ] Plusieurs identités possibles conduisent à UNKNOWN, sans association arbitraire.
-- [ ] Une identité inconnue ne déclenche pas automatiquement la création d'une nouvelle baseline.
-- [ ] Un véritable changement de passerelle peut produire un nouvel `network_id`.
-- [ ] Les anciennes bases et leurs historiques restent intacts.
-- [ ] Les scénarios cache ARP vide, MAC inconnue, erreur ARP, entrées contradictoires et MAC retrouvée sont couverts par des tests de régression.
-- [ ] Le comportement est cohérent pour les différents consommateurs de l'identité réseau dans Sentinel Monitor.
+| Critère initial | État livré |
+|---|---|
+| Une MAC temporairement absente ne crée pas artificiellement une nouvelle identité réseau | **Satisfait** — arrêt en `UNKNOWN`, sans création persistante |
+| UNKNOWN et CHANGED sont distingués | **Partiel / réservé** — `UNKNOWN` est implémenté ; aucun `CHANGED` automatique |
+| La réutilisation d'une identité connue exige une preuve suffisamment fiable | **Partiel / réservé** — triplet complet exact réutilisé ; MAC absente sans preuve suffisante reste `UNKNOWN` |
+| Plusieurs identités possibles conduisent à UNKNOWN | **Satisfait** |
+| Une identité inconnue ne crée pas automatiquement une nouvelle baseline | **Satisfait** |
+| Un véritable changement de passerelle peut produire un nouvel `network_id` | **Non activé / réservé** — politique de preuve non définie |
+| Les anciennes bases et leurs historiques restent intacts | **Satisfait** — aucune suppression ou migration automatique |
+| Scénarios cache ARP vide, MAC inconnue, erreur ARP, contradictions et MAC retrouvée couverts | **Satisfait** — 23 tests dédiés |
+| Comportement cohérent pour les consommateurs de l'identité réseau dans Sentinel Monitor | **Satisfait dans le périmètre livré** — garde appliquée avant création persistante dans `start()` |
 
-#### Notes
+#### Réserves acceptées par le propriétaire
 
-- Aucun nouveau champ SQLite, aucune migration et aucun contrat technique ne sont décidés par ce ticket ; la solution exacte reste à concevoir et devra faire l'objet d'une autorisation distincte.
-- Ticket distinct de `SENTINEL-NOTIF-01` (consultation des notifications masquées), de `TOOL-01` (privilèges et capacités Nmap) et de `SCAN-01` (fiabilité des scans TCP/UDP). Aucun de ces tickets n'est modifié ni réordonné.
-- Les tests existants mentionnés ci-dessus décrivent le comportement actuel ; ils devront être complétés ou adaptés par l'implémentation future, sans modifier les données.
+1. **MAC absente et preuve insuffisante :** rester en `UNKNOWN`, sans réutilisation conjecturale sur CIDR + IP uniquement.
+2. **Changement de passerelle :** aucun `CHANGED` automatique tant qu'une politique d'évidence fiable n'est pas définie et autorisée.
+3. **Bases SQLite parasites ou incohérentes :** ne pas les supprimer automatiquement ; elles peuvent bloquer la résolution en `UNKNOWN`.
+
+Ces réserves sont documentées dans le rapport d'intégration. Le statut technique initial `PARTIAL` reste conservé dans le rapport de livraison ; l'intégration avec réserves ne le transforme pas en `PASS`.
+
+#### Notes historiques
+
+- La livraison n'ajoute aucun champ ni migration au schéma SQLite. L'inspection des bases candidates utilise une copie temporaire en lecture seule.
+- Ticket distinct de `SENTINEL-NOTIF-01`, de `TOOL-01` et de `SCAN-01`.
+- Les tests historiques qui validaient l'ancien comportement ont été adaptés ; 23 tests de régression spécifiques NETID couvrent le comportement livré.
+- Les preuves et limites détaillées sont conservées dans le rapport d'implémentation et le rapport d'intégration.
 
 ---
 

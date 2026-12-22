@@ -11,9 +11,15 @@ No lab test here — lab validation (real scan on authorized VM) is
 a separate manual step required before marking the ticket DONE.
 """
 
+import io
 import subprocess
 import pytest
 from unittest.mock import patch, MagicMock
+
+from rich.console import Console
+from rich.progress import Progress as RichProgress
+
+import recon.device_fingerprint as device_fingerprint
 
 from core.finding import (
     Finding,
@@ -355,7 +361,7 @@ class TestConfirmDiscovery:
         with patch("recon.device_fingerprint.typer.confirm", return_value=True) as confirm:
             assert confirm_discovery("192.168.1.0/24") is True
         confirm.assert_called_once_with(
-            "[device_fingerprint] Start host discovery on 192.168.1.0/24?"
+            "[device_fingerprint] Démarrer la découverte d'hôtes sur 192.168.1.0/24?"
         )
 
     def test_refusal_returns_false(self):
@@ -404,7 +410,10 @@ class TestFingerprint:
             result = fingerprint("192.168.1.10", "session-test")
         assert len(result) == 1
         assert result[0].service_version == ""
-        assert any("OS detection unavailable" in str(call) for call in display_mock.call_args_list)
+        assert any(
+            "Identification du système indisponible" in str(call)
+            for call in display_mock.call_args_list
+        )
 
     def test_two_active_hosts_returns_two_findings(self):
         with patch("recon.device_fingerprint.typer.confirm", return_value=True), \
@@ -452,3 +461,120 @@ class TestFingerprint:
              patch("recon.device_fingerprint._run_nmap_os", return_value=None):
             result = fingerprint("192.168.1.10", "session-test")
         assert all(f.risk_score is None for f in result)
+
+
+# ---------------------------------------------------------------------------
+# Operational messages — the wording actually sent to the display path
+# ---------------------------------------------------------------------------
+
+def _displayed_messages(display_mock):
+    return [str(call.args[0]) if call.args else "" for call in display_mock.call_args_list]
+
+
+def _capture_progress(monkeypatch):
+    """Keep the real Rich Progress but render into a readable buffer.
+
+    The module builds Progress() without an explicit console, so patching the
+    class with a factory is enough to capture the labels every task emits.
+    """
+    buffer = io.StringIO()
+    console = Console(
+        file=buffer,
+        force_terminal=True,
+        width=200,
+        color_system=None,
+        highlight=False,
+    )
+
+    def factory(*columns, **kwargs):
+        return RichProgress(*columns, console=console, **kwargs)
+
+    monkeypatch.setattr(device_fingerprint, "Progress", factory)
+    return buffer
+
+
+class TestOperationalMessages:
+    def test_discovery_refusal_is_reported_in_sentinelx_wording(self):
+        with patch("recon.device_fingerprint.typer.confirm", return_value=False), \
+             patch("recon.device_fingerprint.display") as display_mock:
+            with pytest.raises(DiscoveryCancelled):
+                fingerprint("192.168.1.0/24", "session-test")
+
+        messages = _displayed_messages(display_mock)
+        assert any("Découverte des hôtes annulée." in m for m in messages)
+
+    def test_no_ping_result_is_reported_without_tool_name(self):
+        with patch("recon.device_fingerprint.typer.confirm", return_value=True), \
+             patch("recon.device_fingerprint._run_nmap_ping", return_value=None), \
+             patch("recon.device_fingerprint.display") as display_mock:
+            with pytest.raises(DiscoveryFailed):
+                fingerprint("192.168.1.0/24", "session-test")
+
+        messages = _displayed_messages(display_mock)
+        assert any(
+            "La découverte des hôtes n'a fourni aucun résultat exploitable." in m
+            for m in messages
+        )
+        assert not any("nmap" in m.lower() for m in messages)
+
+    def test_no_active_host_is_not_reported_as_a_failure(self):
+        with patch("recon.device_fingerprint.typer.confirm", return_value=True), \
+             patch("recon.device_fingerprint._run_nmap_ping", return_value=PING_XML_EMPTY), \
+             patch("recon.device_fingerprint.display") as display_mock:
+            assert fingerprint("192.168.1.0/24", "session-test") == []
+
+        messages = _displayed_messages(display_mock)
+        assert any("Aucun hôte actif détecté sur 192.168.1.0/24." in m for m in messages)
+
+    def test_unavailable_os_identification_keeps_the_host_without_inferring_os(self):
+        with patch("recon.device_fingerprint.typer.confirm", return_value=True), \
+             patch("recon.device_fingerprint._run_nmap_ping", return_value=PING_XML_ONE_HOST), \
+             patch("recon.device_fingerprint._run_nmap_os", return_value=None), \
+             patch("recon.device_fingerprint.display") as display_mock:
+            result = fingerprint("192.168.1.10", "session-test")
+
+        messages = _displayed_messages(display_mock)
+        assert len(result) == 1
+        assert result[0].service_version == ""
+        assert any(
+            "Identification du système indisponible pour 192.168.1.10 ; "
+            "hôte conservé sans empreinte du système (aucun système déduit)." in m
+            for m in messages
+        )
+
+    def test_os_without_usable_fingerprint_infers_nothing(self):
+        with patch("recon.device_fingerprint.typer.confirm", return_value=True), \
+             patch("recon.device_fingerprint._run_nmap_ping", return_value=PING_XML_ONE_HOST), \
+             patch("recon.device_fingerprint._run_nmap_os", return_value=OS_XML_NO_MATCH), \
+             patch("recon.device_fingerprint.display") as display_mock:
+            result = fingerprint("192.168.1.10", "session-test")
+
+        messages = _displayed_messages(display_mock)
+        assert len(result) == 1
+        assert any(
+            "Aucune empreinte du système exploitable obtenue pour 192.168.1.10 ; "
+            "aucun système déduit." in m
+            for m in messages
+        )
+
+    def test_pass_one_progress_label_is_operational(self, monkeypatch):
+        buffer = _capture_progress(monkeypatch)
+        with patch("recon.device_fingerprint.typer.confirm", return_value=True), \
+             patch("recon.device_fingerprint._run_nmap_ping", return_value=PING_XML_EMPTY):
+            fingerprint("192.168.1.0/24", "session-test")
+
+        rendered = buffer.getvalue()
+        assert "Pass 1/2 — Découverte des hôtes sur 192.168.1.0/24..." in rendered
+        assert "Ping scan" not in rendered
+
+    def test_pass_two_progress_label_is_operational(self, monkeypatch):
+        buffer = _capture_progress(monkeypatch)
+        with patch("recon.device_fingerprint.typer.confirm", return_value=True), \
+             patch("recon.device_fingerprint._run_nmap_ping", return_value=PING_XML_ONE_HOST), \
+             patch("recon.device_fingerprint._run_nmap_os", return_value=OS_XML_HIGH_ACCURACY):
+            fingerprint("192.168.1.10", "session-test")
+
+        rendered = buffer.getvalue()
+        assert "Pass 2/2 — Identification du système (1 hôtes)" in rendered
+        assert "Pass 2/2 — Identification du système → 192.168.1.10" in rendered
+        assert "Identification OS" not in rendered
