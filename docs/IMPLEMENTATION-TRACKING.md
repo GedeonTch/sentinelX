@@ -300,6 +300,24 @@ Prochain arrêt (historique L3) : décision propriétaire explicite sur le manda
 
 ---
 
+### D3-ADDENDUM-2026-12-22 — Révision du contrat D3 version-neutre (`opencode-desktop`)
+
+**Objectif :** Remplacer la dépendance gelée à `opencode-desktop-2.5.1` par un contrat fonctionnel version-neutre sur le backend OpenCode Desktop actif, sans réécrire le gel historique ni les preuves d'époque.
+**Branche :** `sxag/final-unblock-activation-02` (mission `SXAG-FINAL-UNBLOCK-AND-ACTIVATION-02`)
+**Documents :** `agent-exchange/ecc-core-editor-adapters/D3-DESKTOP-FREEZE-2.5.1.md` (inchangé) ; `agent-exchange/ecc-core-editor-adapters/D3-DESKTOP-FREEZE-2.5.1-ADDENDUM-2026-12-22.md`
+**Statut :** `[~]` EN COURS — avenant propriétaire 2026-12-22 enregistré ; preuves et revue à finaliser dans la mission
+
+- [x] Avenant propriétaire daté ajouté ; gel historique `D3-DESKTOP-FREEZE-2.5.1.md` conservé intact
+  - Proof: ✓ `D3-DESKTOP-FREEZE-2.5.1-ADDENDUM-2026-12-22.md` ; `git diff` vide sur le gel historique
+- [x] `runtime_id` stable `opencode-desktop` ; versions observées service/API/CLI et empreinte CLI inscrites dans chaque tuple
+  - Proof: ✓ harnais version-neutre (`desktop.py`, `functional.py`, `operational.py`, `native_skills.py`, `task_router.py`), manifeste recalé, tuple RunResult
+- [x] Anciennes preuves `sxag/evidence/lot-5/desktop-2.5.1/` préservées ; nouvelles preuves distinctes sous `sxag/evidence/lot-5/opencode-desktop/`
+  - Proof: ✓ à compléter par les preuves réelles de la mission
+- [x] Aucune activation, aucune extension de permissions, aucun downgrade/install/uninstall OpenCode
+  - Proof: ✓ `activation_authorization_ref` null, `lifecycle` PENDING, permissions inchangées
+
+---
+
 ### SM-MVP-01 — Shared Memory MVP (memoire partagee entre agents)
 
 **Objectif :** Fournir un mecanisme de handoff structure, immutable et verifiable entre agents, sans daemon ni dependance externe.

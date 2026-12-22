@@ -40,10 +40,10 @@ restent dans `sxag/core/agents/` et sont charges par reference `{file:...}`.
 
 `PARTIAL / FUNCTIONAL` pour le chargement et l'invocation explicite des quatre
 agents : presence, mode, description et texte resolu verifies sur le backend
-Desktop 2.5.1 ; les quatre specialistes ont ete invoques explicitement dans des
+backend OpenCode Desktop ; les quatre specialistes ont ete invoques explicitement dans des
 sessions isolees par l'outil `subagent`, avec creation de session enfant,
 identifiant d'agent exact, resultat retourne au parent, lecture seule
 verifiee, lecture externe refusee et absence de delegation recursive. Le refus
 d'un agent non autorise (`general`) est verifie. Preuve :
-`sxag/evidence/lot-5/desktop-2.5.1/task-router/`. L'UI Electron et une
+`sxag/evidence/lot-5/opencode-desktop/task-router/`. L'UI Electron et une
 orchestration automatique ne sont pas revendiquees.

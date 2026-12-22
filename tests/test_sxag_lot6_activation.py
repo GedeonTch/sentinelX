@@ -67,7 +67,7 @@ def _manifest() -> dict:
 def _tuple(manifest: dict) -> dict:
     return {
         "os": "Linux Mint 22.1 (x86_64, kernel test)",
-        "runtime": "OpenCode Desktop 2.5.1 backend test",
+        "runtime": "OpenCode Desktop service=2.6.6 api=2.6.6 cli=opencode v2.6.6 backend test",
         "interface": "Desktop / Electron test ; UI non scriptee",
         "core_release_id": manifest["core_release_id"],
         "adapter_release_id": manifest["adapter_release_id"],
@@ -83,7 +83,7 @@ def _authorization(manifest: dict, tuple_doc: dict, **overrides) -> dict:
         "tuple": copy.deepcopy(tuple_doc),
         "capabilities": ["activation", "agents.load", "router.integration"],
         "date": AUTH_DATE,
-        "scope": "tuple pilote Desktop 2.5.1, scope operationnel borne",
+        "scope": "tuple pilote OpenCode Desktop, scope operationnel borne",
         "conditions": ["preuves C06 et C11 liees au tuple courant"],
         "compensations": [],
     }
@@ -120,6 +120,15 @@ def _run_result(manifest: dict, tuple_doc: dict, *, control_overrides=None, **ov
         }
         for index in range(1, 7)
     ]
+    raw_results = [row["result"] for row in controls] + [
+        row["control_result"] for row in refusals
+    ]
+    if "FAIL" in raw_results:
+        canonical_overall = "FAIL"
+    elif any(value in ("BLOCKED", "NOT PERFORMED", "N/A") for value in raw_results):
+        canonical_overall = "PARTIAL"
+    else:
+        canonical_overall = "PASS"
     doc = {
         "run_id": str(uuid.uuid4()),
         "suite_version": "6.0-lot6-test",
@@ -132,7 +141,7 @@ def _run_result(manifest: dict, tuple_doc: dict, *, control_overrides=None, **ov
         "controls": controls,
         "refusals": refusals,
         "na_exceptions": [],
-        "overall": "PASS",
+        "overall": canonical_overall,
         "command": "python3 -m sxag.harness.functional --selector lot6-test",
         "return_code": 0,
         "actor_ref": ACTOR,
@@ -337,7 +346,7 @@ def _fixture(tmp_path: Path, *, c06_verdict: str = "PASS", control_overrides=Non
             {"path": "opencode.json", "sha256": "1" * 64, "mode": "0644"},
             {"path": "sxag/adapters/opencode/rendered/opencode.json.derived", "sha256": "2" * 64},
         ],
-        "runtime": "OpenCode Desktop 2.5.1",
+        "runtime": "OpenCode Desktop service=2.6.6 api=2.6.6 cli=opencode v2.6.6",
     }
     inventory_after = copy.deepcopy(inventory_before)
     return {
@@ -602,8 +611,47 @@ def test_c11_control_blocked_resolved_only_by_external_review_pass(tmp_path):
     fx = _fixture(
         tmp_path, control_overrides={"C06": "BLOCKED", "C11": "BLOCKED"}
     )
+    assert fx["c11"]["run_result"]["overall"] == "PARTIAL"
     result = _activate(fx)
     assert result["status"] == "ACTIVATED"
+
+
+def test_run_result_forged_pass_with_blocked_rows_is_refused(tmp_path):
+    fx = _fixture(tmp_path)
+    c11 = _write_c11_evidence(
+        tmp_path / "evidence3",
+        fx["manifest"],
+        fx["tuple"],
+        control_overrides={"C06": "BLOCKED", "C11": "BLOCKED"},
+        overall="PASS",
+    )
+    with pytest.raises(BlockedError, match="overall divergent"):
+        _activate(
+            fx,
+            evidence_dir=c11["evidence_dir"],
+            evidence_root=c11["evidence_root"],
+            role_trace=c11["role_trace"],
+        )
+    assert "activation_authorized" not in _event_types(fx["registry_root"])
+
+
+def test_run_result_blocked_rows_without_external_pass_are_refused(tmp_path):
+    fx = _fixture(tmp_path)
+    c11 = _write_c11_evidence(
+        tmp_path / "evidence4",
+        fx["manifest"],
+        fx["tuple"],
+        control_overrides={"C06": "BLOCKED", "C11": "BLOCKED"},
+    )
+    with pytest.raises(BlockedError):
+        _activate(
+            fx,
+            evidence_dir=c11["evidence_dir"],
+            evidence_root=c11["evidence_root"],
+            role_trace=c11["role_trace"],
+            c06_evidence_dir=tmp_path / "c06-absent",
+        )
+    assert "activation_authorized" not in _event_types(fx["registry_root"])
 
 
 # ---------------------------------------------------------- etats et transitions

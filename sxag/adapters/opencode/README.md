@@ -1,8 +1,8 @@
 # Adapter OpenCode — SXAG Lot 5
 
-Renderer declaratif minimal pour le runtime OpenCode Desktop 2.5.1
-(`runtime_id = opencode-desktop-2.5.1`). Il n'est **pas active**, ne declare aucune capacite `FULL` et ne modifie aucun composant de
-`sxag/core/`.
+Renderer declaratif minimal pour le runtime OpenCode Desktop
+(`runtime_id = opencode-desktop`, contrat fonctionnel version-neutre). Il n'est **pas active**, ne declare aucune capacite `FULL` et ne modifie aucun composant de
+`sxag/core/`. Les versions observees du service, de l'API et du CLI sont enregistrees dans chaque tuple de RunResult ; aucune egalite de version n'est presupposee.
 
 ## Contenu
 
@@ -21,7 +21,7 @@ Le seul vecteur est un fichier `opencode.json` a la racine du projet. Il
 utilise l'expansion `{file:...}` pour les documents, les templates, la rule et
 le system prompt des agents. Les trois skills utilisent la cle native `skills`
 avec le chemin relatif `./sxag/core/skills`, resolu depuis le repertoire de
-projet actif par OpenCode Desktop 2.5.1. Aucun fichier n'est copie dans
+projet actif par le backend OpenCode Desktop. Aucun fichier n'est copie dans
 `.opencode/agents/`, `.opencode/skills/` ou un autre repertoire de chargement.
 Aucune dependance aux OpenCode Automations n'est introduite.
 
@@ -104,18 +104,19 @@ des Skills natifs est conservee intacte dans
 `adapter_release_id` historique) et decrite dans
 `agent-exchange/SXAG-OPENCODE-NATIVE-SKILLS-IMPLEMENTATION.md`.
 
-La preuve operationnelle du Task Router et des specialistes est conservee dans
-`sxag/evidence/lot-5/desktop-2.5.1/task-router/` : sessions reelles du backend
-Desktop 2.5.1, chargement du Router et des Skills, scenarios selectifs,
-invocation explicite des quatre specialistes, refus d'un agent non autorise
-(`general`), absence de delegation recursive, lecture externe refusee et
-demonstrations R1 documentaire, R2 SQL/permissions, R3 echec reproductible
-`pytest`/import. Aucun fichier Core n'est modifie par ces runs.
+Les preuves du Task Router et des specialistes sont conservees dans
+`sxag/evidence/lot-5/opencode-desktop/task-router/` (et les preuves historiques
+`sxag/evidence/lot-5/desktop-2.5.1/task-router/` restent intactes) : sessions
+reelles du backend OpenCode Desktop, chargement du Router et des Skills,
+scenarios selectifs, invocation explicite des quatre specialistes, refus d'un
+agent non autorise (`general`), absence de delegation recursive, lecture
+externe refusee et demonstrations R1 documentaire, R2 SQL/permissions, R3 echec
+reproductible `pytest`/import. Aucun fichier Core n'est modifie par ces runs.
 
 La mise en service operationnelle `SXAG-OPENCODE-OPERATIONAL-01` (fusion
 gardee dans une configuration projet existante, allowlists edit/shell
 workspace, point d'entree checkpoints Shared Memory en session et essai reel
-sur le backend Desktop 2.5.1) est consignee dans
+sur le backend OpenCode Desktop) est consignee dans
 `agent-exchange/sxag-operational-setup/SXAG-OPERATIONAL-SETUP-REPORT.md`.
 Les preuves historiques restent byte-identiques et liees a leurs
 `adapter_release_id` d'epoque ; le manifeste courant porte un identifiant
@@ -163,11 +164,12 @@ original exact et supprime son etat.
 ## Limites
 
 - Aucune activation : `activation_authorization_ref` reste `null`.
-- Le tuple observe est le backend du service Desktop 2.5.1 installe
-  (`service.json` 2.5.1, `http://127.0.0.1:49374`, CLI Desktop SHA-256
-  `68a16c6e3c1ee6d1872bfdc8d5f42aeedfed863cfff3fc4a69e895678d9e025b`).
-  Le shell Electron n'est pas scripte (`electron_ui_automated: false`) ;
-  aucune inference d'interface n'est revendiquee.
+- Le tuple observe est le backend du service OpenCode Desktop actif
+  (`service.json` local, URL loopback, PID) ; les versions observees du
+  service, de l'API et du CLI ainsi que l'empreinte SHA-256 du CLI sont
+  enregistrees dans chaque tuple de RunResult. Le shell Electron n'est pas
+  scripte (`electron_ui_automated: false`) ; aucune inference d'interface
+  n'est revendiquee et aucune egalite de version n'est affirmee.
 - Le Task Router est une politique non normative : aucun moteur
   d'orchestration, aucune auto-invocation et aucune application automatique
   hors session d'agent ne sont revendiques.
@@ -181,11 +183,14 @@ original exact et supprime son etat.
   checkpoints et test dedie, sans joker ni chainage ; toute autre commande,
   toute ecriture externe et tout acces `.env` restent refuses.
 - Les trois skills sont decouverts et charges explicitement sur le backend
-  Desktop 2.5.1 ; l'auto-invocation n'est pas activee et l'UI Electron n'est
-  pas testee.
+  OpenCode Desktop ; l'auto-invocation n'est pas activee et l'UI Electron
+  n'est pas testee.
 - L'identite de modele n'est pas attestee cryptographiquement
   (`NOT ESTABLISHED`).
-- C06 reste `BLOCKED` ; l'installation systeme privilegiee exige une
-  autorisation proprietaire distincte de l'installation de l'adapter dans un
-  projet.
-- Aucune revue independante ; le manifeste reste `PENDING`.
+- C06 reste `BLOCKED` dans le RunResult immuable ; un bundle C06 PASS externe
+  verifie par la gate Lot 6 est exige, et l'installation systeme privilegiee
+  exige une autorisation proprietaire distincte de l'installation de l'adapter
+  dans un projet.
+- Le RunResult immuable conserve `reviewer_ref = NOT VERIFIED` et C11
+  `BLOCKED` ; la revue independante est une attestation externe verifiee par la
+  gate Lot 6. Le manifeste reste `PENDING`.

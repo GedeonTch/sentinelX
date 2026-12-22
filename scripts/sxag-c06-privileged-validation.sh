@@ -4,10 +4,11 @@
 #
 # Purpose
 #   Prepare and run, only when the owner explicitly asks for it, the documented
-#   privileged C06 scenario for the OpenCode Desktop 2.5.1 Lot 5 delivery by
-#   verifying and reusing the conforming pre-existing Lot 4B C06 installation.
-#   The agent must never execute the privileged scenario; this script is for the
-#   owner to review and run from the normal user account.
+#   privileged C06 scenario for the OpenCode Desktop Lot 5 delivery
+#   (version-neutral D3 contract, runtime_id opencode-desktop) by verifying and
+#   reusing the conforming pre-existing Lot 4B C06 installation. The agent must
+#   never execute the privileged scenario; this script is for the owner to
+#   review and run from the normal user account.
 #
 # Source of truth
 #   - agent-exchange/SXAG-LOT5-BLOCKED-RECONCILIATION.md
@@ -47,8 +48,10 @@
 #   - It does not delete data, reboot, change system permissions, or perform
 #     automatic repair when a verification fails.
 #   - It never modifies the historical RunResult, the sealed evidence manifest
-#     or the previous Lot 5 evidence; their SHA-256 values are recorded before
-#     and after the run.
+#     or the previous Lot 5 evidence; their SHA-256 values and the sealed
+#     historical manifest are verified before and after the run. New evidence
+#     is written under sxag/evidence/lot-5/opencode-desktop/ without touching
+#     sxag/evidence/lot-5/desktop-2.5.1/.
 #
 # Exit codes
 #   0  PASS, or plan mode with all non-privileged preconditions satisfied
@@ -62,7 +65,7 @@ set -u -o pipefail
 # Fixed mission constants
 # ---------------------------------------------------------------------------
 readonly SCRIPT_SCHEMA="sxag-c06-privileged-wrapper-v2"
-readonly DEFAULT_EVIDENCE_REL="sxag/evidence/lot-5/desktop-2.5.1/c06-privileged"
+readonly DEFAULT_EVIDENCE_REL="sxag/evidence/lot-5/opencode-desktop/c06-privileged"
 readonly SEALED_MANIFEST_REL="sxag/evidence/lot-5/desktop-2.5.1/manifest.json"
 readonly SUDOERS_PATH="/etc/sudoers.d/sxag-c06"
 readonly INSTALL_RECORD_PATH="/etc/sxag/c06-install.json"
@@ -185,8 +188,8 @@ Options:
   --evidence-root   Override the timestamped evidence parent directory.
   --help            Show this help.
 
-Evidence (default):
-  sxag/evidence/lot-5/desktop-2.5.1/c06-privileged/<UTC timestamp>/
+Evidence (default, architecture version-neutre):
+  sxag/evidence/lot-5/opencode-desktop/c06-privileged/<UTC timestamp>/
   Native launcher bundle: <record repo_path>/sxag/evidence/lot-4b/<run_id>/
                           (for the Lot 4B install: /home/anonymous/sentinelX-lot4b/...)
   Dedicated copy:         <evidence>/bundle/
@@ -871,7 +874,13 @@ resolve_evidence_root() {
     "$REPO_ROOT/sxag/evidence/lot-5/desktop-2.5.1/functional"|"$REPO_ROOT/sxag/evidence/lot-5/desktop-2.5.1/functional/"*|\
     "$REPO_ROOT/sxag/evidence/lot-5/desktop-2.5.1/operational-"*|\
     "$REPO_ROOT/sxag/evidence/lot-5/desktop-2.5.1/c06"|"$REPO_ROOT/sxag/evidence/lot-5/desktop-2.5.1/c06/"*|\
+    "$REPO_ROOT/sxag/evidence/lot-5/desktop-2.5.1/c06-privileged"|"$REPO_ROOT/sxag/evidence/lot-5/desktop-2.5.1/c06-privileged/"*|\
     "$REPO_ROOT/sxag/evidence"|"$REPO_ROOT/sxag/evidence/lot-5"|"$REPO_ROOT/sxag/evidence/lot-5/desktop-2.5.1"|\
+    "$REPO_ROOT/sxag/evidence/lot-5/opencode-desktop"|\
+    "$REPO_ROOT/sxag/evidence/lot-5/opencode-desktop/functional"|"$REPO_ROOT/sxag/evidence/lot-5/opencode-desktop/functional/"*|\
+    "$REPO_ROOT/sxag/evidence/lot-5/opencode-desktop/operational-"*|\
+    "$REPO_ROOT/sxag/evidence/lot-5/opencode-desktop/native-skills"|"$REPO_ROOT/sxag/evidence/lot-5/opencode-desktop/native-skills/"*|\
+    "$REPO_ROOT/sxag/evidence/lot-5/opencode-desktop/task-router"|"$REPO_ROOT/sxag/evidence/lot-5/opencode-desktop/task-router/"*|\
     "$REPO_ROOT/sxag/evidence/lot-5/functional"|"$REPO_ROOT/sxag/evidence/lot-5/functional/"*|\
     "$REPO_ROOT/sxag/evidence/lot-4b"|"$REPO_ROOT/sxag/evidence/lot-4b/"*)
       die "refusing to use a protected evidence path: $EVIDENCE_ROOT"

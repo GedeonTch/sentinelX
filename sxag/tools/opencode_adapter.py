@@ -15,7 +15,7 @@ Principes :
   rollback). Les artefacts rendus sont exclus du digest : ils contiennent
   l'identifiant de release et seraient circulaires ;
 - le rendu utilise le seul vecteur de configuration `opencode.json` via
-  l'expansion `{file:...}` documentee et verifiee sur OpenCode 2.5.1 pour les
+  l'expansion `{file:...}` documentee et verifiee sur le backend OpenCode Desktop pour les
   documents, templates, rules et agents. Le Task Router
   `sxag/AGENT-ROUTING.md` (politique non normative) est charge par la meme
   expansion dans `instructions[]`, sans devenir un composant Core. Les trois
@@ -393,8 +393,8 @@ def shell_allow_permissions() -> list[dict]:
 def _specialist_permissions() -> list[dict]:
     """Permissions d'un specialiste : lecture seule, sans reseau ni delegation.
 
-    Les regles d'agent sont ajoutees apres les regles globales par Desktop
-    2.5.1 : les refus explicites edit/shell/reseau/external_directory gardent
+    Les regles d'agent sont ajoutees apres les regles globales par Desktop :
+    les refus explicites edit/shell/reseau/external_directory gardent
     donc les specialistes en lecture seule malgre l'edition workspace et
     l'allowlist shell de l'agent principal.
     """
@@ -1413,6 +1413,17 @@ def _validate_role_binding(
     return normalized_assignment
 
 
+def _canonical_run_result_overall(run_result: dict) -> str:
+    """Recalcule `overall` depuis les lignes brutes (C8 IC-T7)."""
+    results = [row["result"] for row in run_result["controls"]]
+    results += [row["control_result"] for row in run_result["refusals"]]
+    if "FAIL" in results:
+        return "FAIL"
+    if any(value in ("BLOCKED", "NOT PERFORMED", "N/A") for value in results):
+        return "PARTIAL"
+    return "PASS"
+
+
 def _validate_run_result_for_activation(
     run_result: object,
     *,
@@ -1424,8 +1435,6 @@ def _validate_run_result_for_activation(
     if not isinstance(run_result, dict):
         raise BlockedError("RunResult absent ou non objet")
     validate_run_result(run_result)
-    if run_result["overall"] != "PASS":
-        raise BlockedError("RunResult overall non PASS: %r" % run_result["overall"])
     if run_result["evidence_level"] != "FUNCTIONAL":
         raise BlockedError("RunResult non FUNCTIONAL: %r" % run_result["evidence_level"])
     if run_result.get("activation_authorization_ref") not in (None, ""):
@@ -1491,6 +1500,35 @@ def _validate_run_result_for_activation(
             raise BlockedError("refus %s sans evidence_ref" % refusal_id)
     if run_result["na_exceptions"]:
         raise BlockedError("na_exceptions interdites pour une activation")
+
+    expected_overall = _canonical_run_result_overall(run_result)
+    if run_result["overall"] != expected_overall:
+        raise BlockedError(
+            "RunResult overall divergent des lignes: declare=%r attendu=%r"
+            % (run_result["overall"], expected_overall)
+        )
+    effective_results = []
+    for row in controls:
+        value = row["result"]
+        if (
+            value == "BLOCKED"
+            and row["id"] == "C06"
+            and c06_result.get("result") == "PASS"
+        ):
+            value = "PASS"
+        elif (
+            value == "BLOCKED"
+            and row["id"] == "C11"
+            and c11_result.get("result") == "PASS"
+        ):
+            value = "PASS"
+        effective_results.append(value)
+    effective_results.extend(row["control_result"] for row in refusals)
+    if "FAIL" in effective_results or any(value != "PASS" for value in effective_results):
+        raise BlockedError(
+            "RunResult overall effectif non PASS apres resolution C06/C11: %r"
+            % sorted(set(effective_results))
+        )
 
 
 def verify_rollback_inventory(before: object, after: object) -> dict:

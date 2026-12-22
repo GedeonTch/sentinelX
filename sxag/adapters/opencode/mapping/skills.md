@@ -10,7 +10,7 @@ au repertoire du projet :
 "skills": ["./sxag/core/skills"]
 ```
 
-OpenCode Desktop 2.5.1 resout ce chemin depuis le repertoire de projet actif
+backend OpenCode Desktop resout ce chemin depuis le repertoire de projet actif
 et decouvre chaque `SKILL.md`. Le corps du skill est charge a la demande par
 l'outil natif `skill` ou par une mention directe `@<id>` ; il n'est pas injecte
 automatiquement dans le contexte et ne figure pas dans `instructions[]`.
@@ -66,14 +66,16 @@ permissions pour rester en lecture seule.
 
 La decouverte native, la lecture du corps exact du fichier Core et le
 chargement explicite des trois skills sont verifies sur le backend du service
-OpenCode Desktop 2.5.1 dans un projet isole par la preuve historique conservee
+OpenCode Desktop dans un projet isole par la preuve historique conservee
 intacte dans `sxag/evidence/lot-5/desktop-2.5.1/native-skills/` (liee a son
-`adapter_release_id` historique) et detaillee dans
+`adapter_release_id` historique) et, pour le contrat version-neutre, par les
+nouvelles preuves sous `sxag/evidence/lot-5/opencode-desktop/native-skills/`,
+detaillees dans
 `agent-exchange/SXAG-OPENCODE-NATIVE-SKILLS-IMPLEMENTATION.md`.
 
 Les cinq scenarios de declenchement selectif et les demonstrations R1/R2 sont
 prouves par des sessions reelles du meme backend dans
-`sxag/evidence/lot-5/desktop-2.5.1/task-router/` : lecture prealable du Router,
+`sxag/evidence/lot-5/opencode-desktop/task-router/` : lecture prealable du Router,
 appels natifs `skill` exacts et absences de chargement des Skills non
 declenches.
 
