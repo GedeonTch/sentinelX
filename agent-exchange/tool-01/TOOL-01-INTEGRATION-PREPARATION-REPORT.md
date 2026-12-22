@@ -4,9 +4,9 @@
 **Agent :** Freebuff (intégration Git, résolution des conflits, validation)  
 **Mission :** `TOOL-01-INTEGRATION-PREPARATION-01`  
 **Branche source :** `tool-01/completion` — HEAD vérifié `9f3e411f87fa2a211f53ff08574bbbc332b96101`  
-**Branche cible :** `a4-arena` — HEAD vérifié `origin/a4-arena` = `961bcbf91f160e75552270a3aece9829525640c3`  
-**Branche candidate :** `tool-01/integration-candidate` (worktree isolé `.worktrees/tool-01-integration-candidate`, merge normal, commit de merge `483387c`)  
-**PR :** #6 (ouverte, `CONFLICTING` avant préparation) — **aucune fusion vers `a4-arena` ni `main`**  
+**Branche cible :** `origin/a4-arena` — `961bcbf91f160e75552270a3aece9829525640c3` au préflight, puis avancée pendant la campagne à `8e006e42bebee64ecaa8240df42e201c7c869ac5` (intégrations NETID + CLI-UX-01-B et documentation) ; la candidate est mise à jour sur ce HEAD courant  
+**Branche candidate :** `tool-01/integration-candidate` (worktree isolé `.worktrees/tool-01-integration-candidate`, merges normaux : `483387c` pour la source, `0af12ab` pour la nouvelle base `8e006e4`)  
+**PR :** #6 (ouverte) — **aucune fusion vers `a4-arena` ni `main`**  
 **Verdict :** **READY WITH RESERVATIONS**
 
 ---
@@ -15,13 +15,15 @@
 
 | Élément | Valeur |
 |---|---|
-| `origin/a4-arena` | `961bcbf91f160e75552270a3aece9829525640c3` (2026-12-21 23:34:57 +0200) |
+| `origin/a4-arena` au préflight | `961bcbf91f160e75552270a3aece9829525640c3` (2026-12-21 23:34:57 +0200) |
+| `origin/a4-arena` courant (après avance pendant la campagne) | `8e006e42bebee64ecaa8240df42e201c7c869ac5` — 16 commits NETID + CLI-UX-01-B + docs depuis `961bcbf` |
 | `origin/tool-01/completion` | `9f3e411f87fa2a211f53ff08574bbbc332b96101` (2026-12-22 00:33:12 +0200) — **conforme au HEAD annoncé** |
-| Base commune (`git merge-base`) | `8d08f5886b23171e66f21421fb799dae9ff23242` |
-| Cible retenue pour le worktree | `origin/a4-arena` = `961bcbf` (jamais un ancien HEAD) |
+| Base commune initiale (`git merge-base` source/a4-arena) | `8d08f5886b23171e66f21421fb799dae9ff23242` |
+| Cible retenue pour le worktree | `origin/a4-arena` = `961bcbf` au démarrage, puis mise à jour vers le HEAD courant `8e006e4` (jamais un ancien HEAD conservé comme base finale) |
 | Branche candidate | `tool-01/integration-candidate` créée depuis `origin/a4-arena` |
-| Commit de merge candidate | `483387c` (parents : `961bcbf`, `9f3e411`) |
-| PR #6 | `state=OPEN`, `mergeable=CONFLICTING`, `reviews=[]` avant résolution ; non fusionnée |
+| Commit de merge initial (source) | `483387c` (parents : `961bcbf`, `9f3e411`) |
+| Commit de merge de mise à jour de base | `0af12ab` (parents : `3e81742`, `8e006e4`) |
+| PR #6 | `state=OPEN` ; non fusionnée |
 
 **Intégrations déjà présentes dans `a4-arena` avant la mission (préservées) :** SCAN-01, SCAN-SUDO-01, CLI-01, REP-01, FINDINGS-LIST-ENRICHMENT-01, T20 (`23a8d04`), SXAG, CONFIDENCE-CLI. NETID et CLI-UX-01-B ne figurent pas dans les commits observés entre `8d08f58` et `961bcbf` au moment du préflight ; aucun code de ces tickets n'a été retiré.
 
@@ -134,14 +136,18 @@ Trois tests legacy ont été **renommés et réécrits** dans `tests/test_sentin
 | `tests/test_cli.py` | HEAD utilisait `cli.typer.confirm` (CLI-01) et `_resolve_tool_path` ; TOOL-01 utilisait `_enum4linux_command` et `detect.smb_enum.typer.confirm`. | Conservation de `cli.typer.confirm` (CLI-01) ; remplacement des mocks de résolveur par `detect.smb_enum._enum4linux_command` avec `_SMB_COMMAND` (nouveau résolveur portable). Toutes les occurrences restantes de `_resolve_tool_path` du fichier migrées de la même façon. |
 | `tests/test_smb_enum.py` | HEAD avait supprimé la confirmation dans `smb_enum.py` (CLI-01 option B) ; TOOL-01 gardait des mocks `detect.smb_enum.typer.confirm` et `_resolve_tool_path`. | Conservation de la sémantique CLI-01 (test « confirmation déplacée dans la CLI » conservé, plus de patch `detect.smb_enum.typer.confirm`) ; mocks migrés vers `_enum4linux_command` / `_PATH_COMMAND` / `_command_or_none`. Le test TOOL-01 obsolète `test_user_cancel_returns_empty` n'est pas réintroduit. |
 | `tests/test_verify.py` (hors marqueur, adaptation après échec) | Le nouveau test `TestD07Guard::test_guard_is_inert_for_a_real_control` utilisait `_tcp_result([], {23: "closed"})` sans `phase_result`, ce qui ne satisfait plus la preuve stricte SCAN-01 (`_verify_closure_authorized`) et produisait `PARTIAL` au lieu de `SUCCESS`. | Le mock fournit désormais `phase_result=_certified_tcp_phase(23)` comme les autres tests `a4-arena`. Le test prouve toujours l'inactivité de D-07, dans le contrat SCAN-01 conservé. Aucun assouplissement de la preuve de fermeture. |
+| `detect/smb_enum.py` (2e fusion, base `8e006e4`) | Nouveau conflit : la base `a4-arena` issue de CLI-UX-01-B réintroduisait `typer.confirm` dans le module et des messages français ; la candidate portait CLI-01 option B (confirmation dans `cli.smb_enum_cmd`) et le résolveur TOOL-01 `_enum4linux_command`. | **Conservation du HEAD candidat** : confirmation uniquement dans la CLI (un seul prompt, pas de prompt module), résolveur `_enum4linux_command` conservé ; **messages français CLI-UX-01-B conservés** (`Analyse SMB en cours sur ...`, `Analyse SMB terminée — ...`, y compris `aucun partage ou information de domaine`). |
+| `tests/test_smb_enum.py` (2e fusion) | 7 blocs conflictuels : côté `a4-arena`, patchs `_resolve_tool_path` + `detect.smb_enum.typer.confirm` ; côté candidat, patch `_enum4linux_command` sans confirmation module. | **HEAD candidat retenu pour les 7 blocs** (`_enum4linux_command`, aucun `typer.confirm`) ; assertions françaises issues de CLI-UX conservées. |
 
-**Conflits sans marqueur (auto-fusion) vérifiés :** `core/database.py`, `core/dependencies.py`, `detect/smb_enum.py`, `detect/tcp_scan.py`, `recon/device_fingerprint.py`, `sentinel/baseline.py`, `reports/templates/report.html`, `docs/IMPLEMENTATION-TRACKING.md`. Les fonctionnalités `a4-arena` (SCAN-01, SCAN-SUDO-01, CLI-01, REP-01, T20, SXAG) restent présentes ; les changements TOOL-01 correspondants sont additifs.
+**Conflits sans marqueur (auto-fusion) vérifiés :** `core/database.py`, `core/dependencies.py`, `detect/smb_enum.py`, `detect/tcp_scan.py`, `recon/device_fingerprint.py`, `sentinel/baseline.py`, `reports/templates/report.html`, `docs/IMPLEMENTATION-TRACKING.md` ; lors de la 2e fusion : `cli.py`, `core/database.py`, `detect/tcp_scan.py`, `detect/udp_scan.py`, `recon/device_fingerprint.py`, `sentinel/baseline.py`, `tests/test_cli.py`, `docs/IMPLEMENTATION-TRACKING.md`. Les fonctionnalités `a4-arena` (SCAN-01, SCAN-SUDO-01, CLI-01, REP-01, T20, SXAG) et les intégrations NETID/CLI-UX-01-B (`resolve_network_identity`, messages français, tests `tests/test_sentinel_netid.py`) restent présentes ; les changements TOOL-01 correspondants sont additifs.
+
+**Observation sur la base `8e006e4` :** l'intégration NETID/CLI-UX-01-B dans `a4-arena` avait réintroduit un `typer.confirm` dans `detect/smb_enum.py` (provoquant potentiellement deux confirmations, CLI puis module) et un patch de test associé (`87f42bc`). La candidate rétablit le contrat CLI-01 (confirmation unique à la frontière CLI) tout en conservant les libellés français CLI-UX-01-B ; ce point est à vérifier lors de la revue de la PR #6.
 
 ---
 
 ## 6. Fichiers modifiés dans la branche candidate
 
-Par rapport à `origin/a4-arena` (`961bcbf`), le commit de merge `483387c` modifie 27 fichiers :
+Par rapport à `origin/a4-arena` courant (`8e006e4`), la candidate modifie 28 fichiers (les 27 fichiers ci-dessous, dont le rapport de complétion source, plus le présent rapport) :
 
 - **Nouveaux :** `core/scan_adapters.py`, `core/scan_coordinator.py`, `sentinel/baseline_evidence.py`, `reports/technique_projection.py`, `docs/NMAP-CAPABILITIES.md`, `tests/test_baseline_evidence.py`, `tests/test_scan_adapters.py`, `tests/test_scan_context_store.py`, `tests/test_scan_coordinator.py`, `tests/test_technique_projection.py`, `agent-exchange/tool-01/TOOL-01-COMPLETION-REPORT.md`.
 - **Modifiés :** `cli.py`, `core/database.py`, `core/dependencies.py`, `detect/smb_enum.py`, `detect/tcp_scan.py`, `detect/udp_scan.py`, `docs/IMPLEMENTATION-TRACKING.md`, `recon/device_fingerprint.py`, `reports/generator.py`, `reports/templates/report.html`, `sentinel/baseline.py`, `tests/test_cli.py`, `tests/test_dependencies.py`, `tests/test_sentinel_baseline_reliability.py`, `tests/test_smb_enum.py`, `tests/test_verify.py`.
@@ -185,6 +191,16 @@ La candidate conserve les 26 tests de la base (aucune perte liée à la résolut
 
 *Note : la comparaison exacte de `tests/test_verify.py` entre source/base n'a pas été relancée intégralement sur les deux branches ; le candidat exécute 33 tests `test_verify` (28 de base + 5 D-07) avec succès.*
 
+### 7.3 Après mise à jour de la base à `origin/a4-arena` `8e006e4` (merge `0af12ab`)
+
+Tests relancés sur les fichiers touchés par la fusion NETID/CLI-UX-01-B et par le conflit `smb_enum` :
+
+| Commande | Résultat |
+|---|---|
+| `pytest tests/test_smb_enum.py tests/test_udp_scan.py tests/test_tcp_scan.py tests/test_sentinel_netid.py tests/test_scan_confirmations.py tests/test_device_fingerprint.py` | **477 passed** in 403.74 s (6 min 43 s), RC 0 |
+| `pytest tests/test_cli.py -k "smb"` | **14 passed**, 130 deselected, in 228.02 s (3 min 48 s), RC 0 |
+| `pytest tests/test_sentinel_baseline_reliability.py tests/test_baseline_evidence.py` | **96 passed** in 553.29 s (9 min 13 s), RC 0 |
+
 ---
 
 ## 8. Réserves restantes
@@ -197,6 +213,7 @@ La candidate conserve les 26 tests de la base (aucune perte liée à la résolut
 6. **Tests non rejoués intégralement :** suite complète du dépôt non exécutée dans cette mission (tests ciblés seulement, conformément à la mission et à la charge système) ; tous les groupes baseline/evidence/reliability/store/context/manager/outcomes/adapters/coordinator/verify/projection/SMB/CLI/deps/doctor/reports collectés pour la mission ont passé sur la candidate ; `tests/test_verify.py` adapté uniquement pour le mock D-07 ; la comparaison base/source porte sur la sélection indiquée.
 7. **Documentation :** `docs/IMPLEMENTATION-TRACKING.md` de la branche indiquait avant ce rapport que la résolution des conflits était réservée au propriétaire ; une note de préparation est ajoutée dans le commit de documentation de la candidate (sans modifier les statuts d'acceptation). `docs/MASTER-REFERENCE.md` n'est pas modifié (aucune décision produit nouvelle).
 8. **OpenCode :** `opencode.json` est préservé, non suivi et absent des commits ; la configuration durcie est restaurée après les opérations ayant nécessité l'élargissement temporaire (permissions `git *`, `python3 -m pytest *`, `HOME=* python3 -m pytest *`, `/tmp/opencode`, `/tmp/opencode/**` retirées). Aucune permission supplémentaire n'a été ajoutée pendant la mission.
+9. **Base cible avancée pendant la campagne :** `origin/a4-arena` est passé de `961bcbf` à `8e006e4` (NETID + CLI-UX-01-B). La candidate a été mise à jour par merge normal `0af12ab` (sans force-push) et les tests ciblés ont été rejoués. La PR #6 devra être relue sur ce nouveau HEAD ; la base `8e006e4` contient la double confirmation SMB potentielle décrite en §5, que la candidate corrige.
 
 ---
 
@@ -204,6 +221,6 @@ La candidate conserve les 26 tests de la base (aucune perte liée à la résolut
 
 **READY WITH RESERVATIONS**
 
-La branche candidate `tool-01/integration-candidate` (`483387c`) intégrée par merge normal depuis `origin/a4-arena` = `961bcbf` et `origin/tool-01/completion` = `9f3e411` résout les cinq conflits sans perte de fonctionnalité `a4-arena`, compile, passe les suites ciblées exécutées et conserve les résultats de la base sur la sélection de comparaison. Les réserves R-1 (sudo UDP sur le nouveau chemin adaptateur), R-2 (fallback `observation_json`), l'absence de revue externe indépendante et la ratification des trois écarts par le propriétaire empêchent de qualifier la candidate de `READY FOR OWNER RATIFICATION` sans réserve.
+La branche candidate `tool-01/integration-candidate` (merge `483387c` puis mise à jour de base `0af12ab`, HEAD `origin/a4-arena` = `8e006e4`, source `origin/tool-01/completion` = `9f3e411`) résout les conflits sans perte de fonctionnalité `a4-arena` (y compris NETID et CLI-UX-01-B), compile, passe les suites ciblées exécutées et conserve les résultats de la base sur la sélection de comparaison. Les réserves R-1 (sudo UDP sur le nouveau chemin adaptateur), R-2 (fallback `observation_json`), l'absence de revue externe indépendante et la ratification des trois écarts par le propriétaire empêchent de qualifier la candidate de `READY FOR OWNER RATIFICATION` sans réserve.
 
 **Aucun merge vers `a4-arena` ou `main`, aucune clôture de TOOL-01, aucune modification des branches sources, aucun force-push, aucune suppression de branche.** La branche candidate est conservée localement ; sa publication éventuelle sur `origin/tool-01/integration-candidate` ne modifie pas la branche cible.
