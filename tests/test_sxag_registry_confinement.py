@@ -402,6 +402,20 @@ def test_d2_8_result_is_traceable_and_explicit(tmp_path):
     assert "operations observees" in item_fail["detail"]
 
 
+# --- Negative test: fixture tag in sxag/tools/operational.py must FAIL ------
+
+def test_d2_8_fixture_tag_in_tools_operational_fails(tmp_path):
+    """The # D2-8:C04-FIXTURE tag in sxag/tools/operational.py must not exempt
+    the mutating command — only sxag/harness/operational.py is allowed."""
+    item = _d2_8_check(tmp_path, {
+        "tools/operational.py": (
+            "subprocess.run(['git', 'add', 'c04.txt'], cwd=sandbox)  # D2-8:C04-FIXTURE\n"
+        ),
+    })
+    assert item["ok"] is False, item["detail"]
+    assert "operational.py:add" in item["detail"]
+
+
 # --- Test (sandbox confinement): preparation against the real repo is refused -
 
 def test_c04_sandbox_isolation_refuses_sandbox_inside_real_repo(tmp_path):
