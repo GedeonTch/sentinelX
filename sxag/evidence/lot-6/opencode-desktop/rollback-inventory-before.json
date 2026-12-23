@@ -1,0 +1,27 @@
+{
+  "adapter_release_id": "adapter:opencode-desktop:0.1.0:cb286ec8d9fa4cc7b80df55d1fb1e31949622c2535acd61e8c705e549e830800",
+  "basis": "inventaire runtime observe avant activation; aucune activation ni installation executee dans cette mission",
+  "captured_at_utc": "2026-12-23T20:20:00Z",
+  "core_release_id": "core:0.1.0:155b30c1ea70454bdfbee046308119f021b30e365f808d2896bec60fd2696d26",
+  "files": [
+    {
+      "mode": "0644",
+      "path": "opencode.json",
+      "sha256": "c16697ca06d87534cb132430662cd99bd5722c04b98f42c55713a21a3391ebcf",
+      "size": 11842
+    },
+    {
+      "mode": "0600",
+      "path": "opencode.json.sxag-install.json",
+      "sha256": "2339dfac8efe7eea07c05d089a81c427d20205d9ccb9480c0a62467793f426b6",
+      "size": 902
+    },
+    {
+      "mode": "0600",
+      "path": ".sxag/backup/opencode.json.sxag-backup-20261220T192328Z-6bb2906b3c20",
+      "sha256": "2632d16b2a2a1d6ef1c922fc3268bb08d06e2954e73b652c24c1da5df34c9a25",
+      "size": 1901
+    }
+  ],
+  "runtime": "OpenCode Desktop service=2.6.6 api=2.6.6 cli=opencode v2.6.6 (desktop-cli sha256:5328c4344c275168580a3c44657079ecfa4edd5d63602cf98acd3aec76463134)"
+}
