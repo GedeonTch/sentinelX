@@ -238,13 +238,13 @@ def test_e_before_after_e_new_are_real_deltas(c06_real_run):
     e_new_rows = payload["e_new_rows"]
 
     assert e_before == [], "base temporaire neuve : E_before doit être vide"
-    assert len(e_after) == 7, "7 événements attendus (3 A + 3 B + 1 C), reçu %d" % len(e_after)
-    assert payload["expected_event_count"] == 7
-    assert len(e_new_ids) == 7
+    assert len(e_after) == 6, "6 événements attendus (3 A + 3 B), reçu %d" % len(e_after)
+    assert payload["expected_event_count"] == 6
+    assert len(e_new_ids) == 6
     # E_new = E_after − E_before (delta d'identifiants)
     assert set(e_new_ids) == set(e_after) - set(e_before)
     assert sorted(e_new_ids) == sorted(row["id"] for row in e_new_rows)
-    assert len(e_new_rows) == 7
+    assert len(e_new_rows) == 6
     # Chaque rang E_new porte les champs de la requête exacte
     for row in e_new_rows:
         assert set(row) >= {"id", "timestamp", "type", "asset_id", "details", "resolved"}
@@ -254,8 +254,8 @@ def test_event_types_match_scenarios(c06_real_run):
     payload = c06_real_run["payload"]
     types = sorted(row["type"] for row in payload["e_new_rows"])
     # 3 cas A : new_host, new_port, mac_change ; 3 cas B : host_not_observed,
-    # host_ports_initialized, new_host (whitelisté) ; 1 cas C : new_host.
-    assert types.count("new_host") == 3
+    # host_ports_initialized, new_host (whitelisté).
+    assert types.count("new_host") == 2
     assert types.count("new_port") == 1
     assert types.count("mac_change") == 1
     assert types.count("host_not_observed") == 1
@@ -268,7 +268,7 @@ def test_event_types_match_scenarios(c06_real_run):
 
 def test_case_classification_on_real_data(c06_real_run):
     classifications, counts = build_classifications(c06_real_run["payload"])
-    assert counts == {"A": 3, "B": 3, "C": 1, "UNATTRIBUTABLE": 0}
+    assert counts == {"A": 3, "B": 3, "C": 0, "UNATTRIBUTABLE": 0}
     by_case = {}
     for row in classifications:
         by_case.setdefault(row["case"], []).append(row)
@@ -276,24 +276,26 @@ def test_case_classification_on_real_data(c06_real_run):
     assert all(row["verdict"] == "PASS" for row in by_case["A"])
     # Cas B : observation / silencieux / whitelisté, sans Finding → PASS
     assert all(row["verdict"] == "PASS" for row in by_case["B"])
-    # Cas C : liaison obligatoire absente → FAIL (détection démontrée)
-    assert len(by_case["C"]) == 1
-    assert by_case["C"][0]["verdict"] == "FAIL"
-    assert any("liaison" in reason for reason in by_case["C"][0]["reasons"])
+    assert "C" not in by_case
 
 
-def test_case_c_orphan_finding_matches_target(c06_real_run):
+def test_case_c_negative_detection_on_real_data(c06_real_run):
     payload = c06_real_run["payload"]
-    case_c = [row for row in payload["e_new_rows"]
-              if row["details"].get("ip") == "192.0.2.15"]
-    assert len(case_c) == 1
-    event_c = case_c[0]
-    # L'événement cas C ne porte PAS de finding_id (liaison volontairement absente)
-    assert "finding_id" not in event_c["details"]
-    # Mais un Finding orphelin avec le même target_ip existe réellement
-    orphan = [f for f in payload["findings"] if f["target_ip"] == "192.0.2.15"]
-    assert len(orphan) == 1
-    assert orphan[0]["module"] == "sentinel.new_host"
+    linked = next(row for row in payload["e_new_rows"]
+                  if row["details"].get("finding_id") is not None)
+    # Test négatif : on retire la liaison obligatoire d'un événement réel ;
+    # le Finding réel reste persisté. La classification doit détecter cas C FAIL.
+    orphan_event = copy.deepcopy(linked)
+    del orphan_event["details"]["finding_id"]
+    negative_payload = dict(payload)
+    negative_payload["e_new_rows"] = [orphan_event]
+    negative_payload["e_new_ids"] = [orphan_event["id"]]
+    classifications, counts = build_classifications(negative_payload)
+    assert counts == {"A": 0, "B": 0, "C": 1, "UNATTRIBUTABLE": 0}
+    row = classifications[0]
+    assert row["case"] == "C"
+    assert row["verdict"] == "FAIL"
+    assert any("liaison" in reason for reason in row["reasons"])
 
 
 def test_case_a_findings_are_linked(c06_real_run):
@@ -305,9 +307,9 @@ def test_case_a_findings_are_linked(c06_real_run):
         if finding_id:
             linked += 1
             assert finding_id in findings_by_id, "finding_id lié absent des Findings relus"
-    # 3 Findings liés (cas A) + 1 orphelin (cas C) = 4 relus par la porte certifiée
+    # 3 Findings liés (cas A) = 3 relus par la porte certifiée
     assert linked == 3
-    assert len(payload["findings"]) == 4
+    assert len(payload["findings"]) == 3
 
 
 # ---------------------------------------------------------------------------
@@ -363,19 +365,19 @@ def test_verify_run_end_to_end_on_real_bundle(c06_real_run, tmp_path):
     # Le juge traite le bundle réel sans erreur structurelle bloquante.
     functional = proof_doc["functional"]
     assert functional["driver_completed"] is True
-    assert functional["expected_events"] == 7
-    assert functional["e_new_events"] == 7
-    assert functional["findings_count"] == 4
+    assert functional["expected_events"] == 6
+    assert functional["e_new_events"] == 6
+    assert functional["findings_count"] == 3
     assert functional["cases_a"] == 3
     assert functional["cases_b"] == 3
-    assert functional["cases_c"] == 1
+    assert functional["cases_c"] == 0
     assert functional["unattributable"] == 0
 
-    # Le cas C est détecté : verdict jamais PASS.
-    assert verdict in ("FAIL", "BLOCKED")
-    case_c_rows = [row for row in proof_doc["event_classifications"] if row["case"] == "C"]
-    assert len(case_c_rows) == 1
-    assert case_c_rows[0]["verdict"] == "FAIL"
+    # Classes positives A/B toutes PASS ; isolation incomplète → BLOCKED.
+    assert all(row["verdict"] == "PASS" for row in proof_doc["event_classifications"])
+    assert not any(row["case"] == "C" for row in proof_doc["event_classifications"])
+    assert verdict == "BLOCKED"
+    assert code == 2
 
     # Document de preuve conforme au schéma strict.
     assert validate_proof_document(proof_doc) is proof_doc

@@ -1206,10 +1206,10 @@ def verify_c06_bundle(evidence_dir: Path) -> dict:
 
     La qualification positive exige : manifeste de digests valide, preuve et
     verdict coherents, verdict PASS, I01-I10 tous PASS, driver acheve sans
-    erreur, delta E_new coherent, cas positifs A/B tous PASS et exactement un
-    cas C classe FAIL (detection negative attendue, conservee FAIL dans sa
-    classification), sortie PASS de la matrice canonique `decide_verdict`. Un
-    bundle FAIL reste FAIL et n'est jamais converti en PASS.
+    erreur, delta E_new coherent, cas positifs A/B presents et tous PASS, aucun
+    cas C et aucune classification non PASS, sortie PASS de la matrice canonique
+    `decide_verdict`. Un bundle FAIL ou contenant un cas C reste FAIL et n'est
+    jamais converti en PASS.
     """
     from sxag.harness.c06_linux import constants as c06_constants
     from sxag.harness.c06_linux import proof as c06_proof
@@ -1306,25 +1306,16 @@ def verify_c06_bundle(evidence_dir: Path) -> dict:
     for name in ("cases_a", "cases_b"):
         if functional[name] < 1:
             reasons.append("scenario C06 %s non execute" % name)
-    case_c_rows = [row for row in classifications if row["case"] == "C"]
-    if functional["cases_c"] != 1 or len(case_c_rows) != 1:
+    if functional["cases_c"] != 0:
         reasons.append(
-            "scenario C06 C: detection negative attendue exactement une fois "
-            "(cases_c=%r, classifications=%r)"
-            % (functional["cases_c"], len(case_c_rows))
-        )
-    elif case_c_rows[0]["verdict"] != "FAIL":
-        reasons.append(
-            "scenario C06 C: detection negative attendue FAIL, observee %r"
-            % case_c_rows[0]["verdict"]
+            "scenario C06 C present dans un bundle de qualification: cases_c=%r"
+            % (functional["cases_c"],)
         )
     for row in classifications:
-        if row["case"] == "C":
-            continue
-        if row["verdict"] != "PASS":
+        if row["case"] == "C" or row["verdict"] != "PASS":
             reasons.append(
-                "classification C06 non PASS presente: %s (%s)"
-                % (row["event_id"], row["verdict"])
+                "classification C06 non PASS presente: %s (%s, %s)"
+                % (row["event_id"], row["case"], row["verdict"])
             )
     try:
         computed, _ = c06_proof.decide_verdict(

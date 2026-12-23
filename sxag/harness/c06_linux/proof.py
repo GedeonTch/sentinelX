@@ -8,9 +8,9 @@ Ce module est la mémoire du contrat pour le Lot 4B :
 - classification des événements de `E_new` en cas A, B ou C (plan C.2.1) par
   delta d'identifiants, jamais par horodatage ;
 - checklist d'isolation (I01–I10, table des preuves C8 §7.4) ;
-- matrice de verdicts : isolation incomplète => `BLOCKED` ; échec d'un cas positif
-  A/B ou plusieurs cas C => `FAIL` ; cas C unique classé `FAIL` = détection négative
-  attendue, conservée `FAIL` dans sa classification, qualification positive `PASS`.
+- matrice de verdicts : isolation incomplète => `BLOCKED` ; tout `FAIL` (y compris
+  un cas C) ou présence d'un cas C dans un bundle de qualification => `FAIL` ;
+  événement non attribuable ou delta incohérent => `BLOCKED` ; sinon `PASS`.
 
 Autonome côté dépendances : bibliothèque standard seule. Imports relatifs au
 paquet, avec repli en import absolu pour le mode script (`verify.py` exécuté
@@ -420,12 +420,10 @@ def decide_verdict(isolation: list, functional: dict, classifications: list) -> 
     - toute isolation non PASS => `BLOCKED` (l'isolation n'est pas établie ;
       permissions ou relevés seuls ne donnent jamais PASS) ;
     - driver inachevé ou preuve non authentifiée => `BLOCKED` ;
-    - échec d'un cas positif A/B, ou plus d'un cas C (incohérence réelle
-      inattendue) => `FAIL` ;
+    - échec d'un cas positif A/B => `FAIL` ;
+    - présence ou `FAIL` d'un cas C dans un bundle de qualification => `FAIL`
+      (aucun `FAIL` n'est ignoré ou converti en `PASS`) ;
     - événement non attribuable ou delta incohérent => `BLOCKED` ;
-    - cas C unique classé `FAIL` = détection négative attendue : ce `FAIL`
-      reste réel dans sa classification, la qualification positive qui
-      l'accompagne reste `PASS` ;
     - sinon => `PASS`.
     """
     blocked_reasons = []
@@ -439,25 +437,19 @@ def decide_verdict(isolation: list, functional: dict, classifications: list) -> 
         return "BLOCKED", VERDICT_CODES["BLOCKED"]
 
     fail_reasons = []
-    case_c_fails = 0
     for row in classifications:
-        if row["verdict"] != "FAIL":
-            continue
-        if row["case"] == "C":
-            case_c_fails += 1
+        if row["verdict"] != "FAIL" and row["case"] != "C":
             continue
         fail_reasons.append(
             "%s (%s) : %s" % (row["event_id"], row["case"], "; ".join(row["reasons"]))
         )
-    if case_c_fails > 1:
-        fail_reasons.append("plusieurs cas C FAIL : incohérence réelle inattendue")
     if fail_reasons:
         return "FAIL", VERDICT_CODES["FAIL"]
 
     blocked_event_reasons = [
         "%s : %s" % (row["event_id"], "; ".join(row["reasons"]))
         for row in classifications
-        if row["verdict"] == "BLOCKED" or (row["case"] == "C" and row["verdict"] != "FAIL")
+        if row["verdict"] == "BLOCKED"
     ]
     if blocked_event_reasons:
         return "BLOCKED", VERDICT_CODES["BLOCKED"]

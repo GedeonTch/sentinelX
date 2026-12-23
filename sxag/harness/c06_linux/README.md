@@ -86,31 +86,31 @@ retire le répertoire installé.
 - **Cas B** — observation / initialisation silencieuse / hôte whitelisté, sans
   Finding → `PASS`.
 - **Cas C** — Finding persisté mais liaison `sentinel_link_finding()` **absente**
-  (état documenté « liaison non fatale absente ») → `FAIL`. Le driver reproduit
-  cet état via les APIs réelles ; la classification le détecte côté root.
+  (état documenté « liaison non fatale absente ») → `FAIL`. Le scénario C reste
+  un **test négatif** dans les tests C06 : il confirme que l'absence de liaison
+  obligatoire est détectée et classée `FAIL`.
 
-Le cas C reste donc un **`FAIL` réel dans sa classification** : c'est la
-**détection négative attendue**, pas une régression. La qualification positive
-(A et B) est évaluée séparément ; le cas C unique classé `FAIL` ne la fait pas
-échouer, mais un cas A/B en échec ou plusieurs cas C produisent un `FAIL`.
-Les contrôles d'isolation I01–I10 peuvent être intégralement `PASS` dans ce run.
+Le run positif de qualification exécute les cas A et B uniquement (6 événements
+attendus). Le cas C n'est pas généré par le driver de qualification. S'il
+apparaît dans un bundle de qualification, le verdict global reste `FAIL` ;
+aucun `FAIL` n'est ignoré ou converti en `PASS`. Les contrôles d'isolation
+I01–I10 peuvent être intégralement `PASS` dans ce run.
 
 ## Verdicts
 
 | Verdict   | Code | Sens                                                        |
 |-----------|------|-------------------------------------------------------------|
-| `PASS`    | 0    | isolation établie + cas positifs A/B réussis + exactement un cas C détecté `FAIL` (ou aucun cas C pour une qualification strictement positive) |
-| `FAIL`    | 1    | échec d'un cas positif A/B ou plusieurs cas C (incohérence réelle inattendue) |
+| `PASS`    | 0    | isolation établie + cas positifs A/B réussis, aucun cas C ni `FAIL` |
+| `FAIL`    | 1    | échec d'un cas positif A/B, tout `FAIL` ou présence d'un cas C |
 | `BLOCKED` | 2    | garanties/preuves non établies (isolation, verrou, compte, driver incomplet…) |
 
 Matrice `decide_verdict` : toute isolation non-`PASS` → `BLOCKED` ; driver
-incomplet/non authentifié → `BLOCKED` ; classification A/B `FAIL` ou plus d'un
-cas C `FAIL` → `FAIL` ; classification `BLOCKED` ou delta incohérent →
-`BLOCKED` ; sinon `PASS`. La ligne de classification du cas C conserve son
-verdict `FAIL` dans la preuve.
+incomplet/non authentifié → `BLOCKED` ; classification `FAIL` ou présence d'un
+cas C → `FAIL` ; classification `BLOCKED` ou delta incohérent → `BLOCKED` ;
+sinon `PASS`.
 
-La gate Lot 6 exige en plus une preuve C06 `PASS`, les cas A/B présents et un
-seul cas C classé `FAIL` (détection négative démontrée).
+La gate Lot 6 exige en plus une preuve C06 `PASS`, les cas A/B présents, aucune
+classification non `PASS` et aucun cas C (`cases_c == 0`).
 
 ## Installation et exécution
 

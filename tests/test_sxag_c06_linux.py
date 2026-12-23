@@ -748,27 +748,35 @@ def test_verdict_matrix_driver_incomplete_blocked():
     assert verdict == "BLOCKED"
 
 
-def test_verdict_matrix_expected_case_c_negative_detection_passes():
+def test_verdict_matrix_case_c_fail_is_global_fail():
     classifications = pass_classification() + [{
         "event_id": str(uuid.uuid4()), "event_type": "new_host", "case": "C",
         "verdict": "FAIL", "reasons": ["liaison absente, incohérence confirmée"],
     }]
-    functional = make_functional(expected_events=2, e_new_events=2, cases_a=1, cases_b=1, cases_c=1)
+    functional = make_functional(expected_events=2, e_new_events=2, cases_a=1, cases_b=0, cases_c=1)
     verdict, code = decide_verdict(make_isolation(), functional, classifications)
-    assert verdict == "PASS"
-    assert code == 0
+    assert verdict == "FAIL"
+    assert code == 1
     assert classifications[-1]["verdict"] == "FAIL"
 
 
-def test_verdict_matrix_multiple_case_c_fails():
+def test_verdict_matrix_case_c_presence_is_global_fail():
     classifications = pass_classification() + [{
-        "event_id": "c-1", "event_type": "new_host", "case": "C",
-        "verdict": "FAIL", "reasons": ["liaison absente"],
-    }, {
-        "event_id": "c-2", "event_type": "new_host", "case": "C",
-        "verdict": "FAIL", "reasons": ["liaison absente"],
+        "event_id": str(uuid.uuid4()), "event_type": "new_host", "case": "C",
+        "verdict": "PASS", "reasons": ["cas C présent"],
     }]
-    functional = make_functional(expected_events=3, e_new_events=3, cases_a=1, cases_b=0, cases_c=2)
+    functional = make_functional(expected_events=2, e_new_events=2, cases_a=1, cases_b=0, cases_c=1)
+    verdict, code = decide_verdict(make_isolation(), functional, classifications)
+    assert verdict == "FAIL"
+    assert code == 1
+
+
+def test_verdict_matrix_positive_failure_fails():
+    classifications = pass_classification() + [{
+        "event_id": str(uuid.uuid4()), "event_type": "host_not_observed", "case": "B",
+        "verdict": "FAIL", "reasons": ["observation en échec"],
+    }]
+    functional = make_functional(expected_events=2, e_new_events=2, cases_a=1, cases_b=1)
     verdict, code = decide_verdict(make_isolation(), functional, classifications)
     assert verdict == "FAIL"
     assert code == 1
@@ -845,7 +853,7 @@ def test_verify_run_pass_without_case_c(tmp_path):
     assert proof_doc["evidence_files"]
 
 
-def test_verify_run_positive_qualification_with_case_c_negative(tmp_path):
+def test_verify_run_case_c_failure_is_global_fail(tmp_path):
     from sxag.harness.c06_linux.verify import verify_run
 
     event_a = make_event("new_host", ip="192.0.2.10")
@@ -888,15 +896,16 @@ def test_verify_run_positive_qualification_with_case_c_negative(tmp_path):
     )
     write_run_bundle(tmp_path, make_obs(), payload)
     verdict, code, proof_doc, _, _ = verify_run(tmp_path, NONCE)
-    # Qualification positive PASS ; le cas C reste un FAIL réel dans sa preuve.
-    assert verdict == "PASS"
-    assert code == 0
+    # Détection négative réelle : le cas C produit FAIL et le verdict global reste FAIL.
+    assert verdict == "FAIL"
+    assert code == 1
     assert proof_doc["functional"]["cases_a"] == 1
     assert proof_doc["functional"]["cases_b"] == 1
     assert proof_doc["functional"]["cases_c"] == 1
     case_c = [row for row in proof_doc["event_classifications"] if row["case"] == "C"]
     assert len(case_c) == 1
     assert case_c[0]["verdict"] == "FAIL"
+    assert any("liaison absente" in reason for reason in case_c[0]["reasons"])
 
 
 def test_verify_run_case_a_failure_still_fails(tmp_path):
@@ -905,16 +914,14 @@ def test_verify_run_case_a_failure_still_fails(tmp_path):
     event_a = make_event("new_host", ip="192.0.2.10")
     finding_a = make_finding(module="sentinel.new_host", target_ip="192.0.2.10", severity="high")
     event_a["details"]["finding_id"] = finding_a["id"]
-    event_c = make_event("new_host", ip="192.0.2.15", resolved=0)
-    orphan = make_finding(module="sentinel.new_host", target_ip="192.0.2.15")
-    rows = [event_a, event_c]
+    rows = [event_a]
     payload = make_payload(
         e_before=[],
         e_after=[event["id"] for event in rows],
         e_new_ids=[event["id"] for event in rows],
         e_new_rows=rows,
-        expected_event_count=2,
-        findings=[finding_a, orphan],
+        expected_event_count=1,
+        findings=[finding_a],
         descendants=[
             {"index": 0, "pid": 4243, "ppid": 1, "uid": 1001, "gid": 1001, "sid": 4243,
              "cgroup": "0::/system.slice/c06-3d1d6418ab5f.scope"},

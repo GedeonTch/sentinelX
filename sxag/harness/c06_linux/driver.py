@@ -12,8 +12,8 @@ Méthode (plan C.2.2, étapes 10 à 12) :
 
 1. `HOME` dédié du compte, `umask` 077 (base `0600`, répertoires `0700`) ;
 2. `E_before` : requête exacte sur la base Sentinel temporaire du run ;
-3. scénarios A, B et C via les APIs réelles (`process_changes`,
-   `sentinel_save_event`, `save_finding`, `sentinel_link_finding`) ;
+3. scénarios A et B via les APIs réelles (`process_changes`, lien via
+   `sentinel_link_finding`) ;
 4. `E_after` : même requête, même base ; `E_new = E_after − E_before`
    (delta d'identifiants, jamais d'horodatage) ;
 5. Findings relus par la porte certifiée réelle `sentinel_read_findings` ;
@@ -22,10 +22,9 @@ Méthode (plan C.2.2, étapes 10 à 12) :
 7. descendants `setsid` + double `fork` rattachés au groupe par le noyau ;
 8. enveloppe `{payload, mac}` écrite dans le répertoire d'échange du run.
 
-Le cas C reproduit l'état documenté « liaison non fatale absente » : l'événement
-et le Finding sont persistés par les APIs réelles, `sentinel_link_finding()`
-n'est pas appelé. C'est la logique de classement (côté root) qui détecte
-l'incohérence ; le driver ne répare rien (C06 observe).
+Le run positif de qualification exécute les cas A et B uniquement. Le
+scénario C (liaison obligatoire absente) reste un test négatif automatisé ;
+s'il apparaît dans un bundle de qualification, le verdict global reste FAIL.
 
 Aucun réseau, aucun `run_id` SentinelX, aucune table ni migration.
 Python 3.11+.
@@ -60,7 +59,6 @@ IP_A_MAC = "192.0.2.12"
 IP_B_OBSERVATION = "192.0.2.13"
 IP_B_SILENT = "192.0.2.10"
 IP_B_WHITELISTED = "192.0.2.14"
-IP_CASE_C = "192.0.2.15"
 WHITELISTED_HOST = IP_B_WHITELISTED
 
 DESCENDANT_SCRIPT = """
@@ -190,7 +188,7 @@ def main() -> int:
         "e_after": [],
         "e_new_ids": [],
         "e_new_rows": [],
-        "expected_event_count": 7,
+        "expected_event_count": 6,
         "scenario_claims": {},
         "findings": [],
         "descendants": [],
@@ -257,18 +255,7 @@ def main() -> int:
             get_sentinel_db_path,
             init_db,
             init_sentinel_db,
-            save_finding,
             sentinel_read_findings,
-            sentinel_save_event,
-        )
-        from core.finding import (
-            Category,
-            Confidence,
-            Evidence,
-            Exposure,
-            Finding,
-            FindingStatus,
-            Severity,
         )
         from sentinel.alerting import EventStamp, NotificationWindow, process_changes
         from sentinel.monitor import NetworkChange
@@ -355,7 +342,7 @@ def main() -> int:
         payload["e_before"] = [row["id"] for row in before_rows]
         _log("E_before: %d événements" % len(payload["e_before"]))
 
-        # --- scénarios A, B, C via la pipeline réelle -----------------------
+        # --- scénarios A et B (qualification positive) via la pipeline réelle
         evidence_text = "synthetic C06 validation run (aucun trafic réseau)"
         stamp = EventStamp(network_id)
         counter = NotificationWindow()
@@ -388,39 +375,6 @@ def main() -> int:
             [change_b3], session_id, whitelist, counter, network_id=network_id, stamp=stamp,
         )
         _log("cas B: observation=%d silencieux=%d whitelisté=%d Findings" % (len(shown_b1), len(shown_b2), len(shown_b3)))
-
-        # Cas C : événement + Finding persistés par les APIs réelles ;
-        # sentinel_link_finding() n'est pas appelé (état documenté « liaison
-        # non fatale absente »). La classification le détecte côté root.
-        change_c = NetworkChange("new_host", IP_CASE_C, "new host observed", evidence_text)
-        event_id_c = str(uuid.uuid4())
-        details_c = {"ip": IP_CASE_C, "detail": "new host observed", "whitelisted": False}
-        sentinel_save_event(network_id, event_id_c, "new_host", _utcnow(), None, details_c, resolved=False)
-        finding_c = Finding(
-            id=str(uuid.uuid4()),
-            session_id=session_id,
-            module="sentinel.new_host",
-            created_at=_utcnow(),
-            target_ip=IP_CASE_C,
-            target_port=None,
-            target_service="",
-            service_version="",
-            category=Category.NETWORK,
-            severity=Severity.MEDIUM,
-            confidence=Confidence.CONFIRMED,
-            exposure=Exposure.INTERNAL,
-            evidence=Evidence(raw=evidence_text, command="sentinel monitor (nmap ping + ARP cache)"),
-            explanation=None,
-            cve_refs=[],
-            cvss_score=None,
-            risk_score=None,
-            status=FindingStatus.OPEN,
-            remediation_cmd="",
-        )
-        save_finding(finding_c)
-        # sentinel_link_finding(network_id, event_id_c, finding_c.id)  # volontairement absent
-        counter.emit(event_id_c, change_c, lambda: None)
-        _log("cas C: événement %s + Finding %s persistés, liaison absente" % (event_id_c, finding_c.id))
 
         # --- E_after (même requête, même base) ------------------------------
         connection = get_sentinel_connection(network_id)

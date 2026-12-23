@@ -14,10 +14,8 @@ et rend le verdict selon la matrice C8 §7.4 / plan C.2.1 :
 
 - toute isolation non établie => `BLOCKED` ;
 - driver inachevé ou preuve non authentifiée => `BLOCKED` ;
-- échec d'un cas positif A/B ou plusieurs cas C => `FAIL` ;
+- échec d'un cas positif A/B ou présence d'un cas C => `FAIL` ;
 - événement non attribuable ou delta incohérent => `BLOCKED` ;
-- cas C unique classé `FAIL` = détection négative attendue (conservée `FAIL`
-  dans sa classification) ; la qualification positive reste `PASS` ;
 - sinon => `PASS`.
 
 Il écrit `c06-linux-proof.json` (document de preuve strict), `verdict.json`
@@ -118,11 +116,11 @@ FIXED_LIMITATIONS = (
     "remplacent pas l'exclusion ; l'exclusion est établie par la voie de "
     "lancement unique contrainte par le verrou root, les relevés ne sont que "
     "complémentaires.",
-    "le scénario C est construit volontairement (API réelles : événement et "
-    "Finding persistés, liaison non appelée) : sa classification FAIL est la "
-    "détection négative attendue, conservée FAIL dans la preuve, ce n'est pas "
-    "un défaut du produit ; le verdict global PASS qualifie les cas positifs "
-    "A/B et exige exactement un cas C FAIL (jamais de conversion d'un FAIL réel).",
+    "le run positif de qualification exécute les scénarios A et B uniquement ; "
+    "le scénario C (liaison obligatoire absente) est conservé comme test négatif "
+    "automatisé qui vérifie que l'incohérence est classée FAIL ; s'il apparaît "
+    "dans un bundle de qualification, le verdict global reste FAIL (aucun FAIL "
+    "ignoré ou converti en PASS).",
     "l'absence de session interactive est vérifiée par le shell nologin, le "
     "mot de passe verrouillé, lastlog, who et l'absence de clés/cron/at/services "
     "user ; le journal binaire complet du système n'est pas parcouru.",

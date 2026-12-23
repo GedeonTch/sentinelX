@@ -210,7 +210,7 @@ def _write_c11_evidence(root: Path, manifest: dict, tuple_doc: dict, **run_overr
     }
 
 
-def _write_c06_bundle(root: Path, *, verdict: str = "PASS") -> Path:
+def _write_c06_bundle(root: Path, *, verdict: str = "PASS", include_case_c: bool = False) -> Path:
     directory = root / "c06-bundle"
     directory.mkdir(parents=True, exist_ok=True)
     driver_payload = b'{"driver": "ok"}\n'
@@ -220,15 +220,16 @@ def _write_c06_bundle(root: Path, *, verdict: str = "PASS") -> Path:
         {"id": check_id, "status": "PASS", "detail": "check isole verifie"}
         for check_id in c06_constants.C06_CHECK_IDS
     ]
+    event_count = 7 if include_case_c else 6
     functional = {
         "driver_exit_code": 0,
         "driver_completed": True,
-        "expected_events": 7,
-        "e_new_events": 7,
-        "findings_count": 4,
+        "expected_events": event_count,
+        "e_new_events": event_count,
+        "findings_count": 3,
         "cases_a": 3,
         "cases_b": 3,
-        "cases_c": 1,
+        "cases_c": 1 if include_case_c else 0,
         "unattributable": 0,
     }
     classifications = []
@@ -239,7 +240,7 @@ def _write_c06_bundle(root: Path, *, verdict: str = "PASS") -> Path:
     for index, (event_type, case) in enumerate(positive_rows, start=1):
         row_verdict = "PASS"
         reasons = ["cas positif verifie"]
-        if verdict == "FAIL" and index == 1:
+        if verdict == "FAIL" and not include_case_c and index == 1:
             row_verdict = "FAIL"
             reasons = ["echec reel du cas positif A"]
         classifications.append(
@@ -251,16 +252,16 @@ def _write_c06_bundle(root: Path, *, verdict: str = "PASS") -> Path:
                 "reasons": reasons,
             }
         )
-    # Detection negative attendue : cas C conserve son verdict FAIL.
-    classifications.append(
-        {
-            "event_id": "e-c",
-            "event_type": "new_host",
-            "case": "C",
-            "verdict": "FAIL",
-            "reasons": ["scenario C negatif attendu"],
-        }
-    )
+    if include_case_c:
+        classifications.append(
+            {
+                "event_id": "e-c",
+                "event_type": "new_host",
+                "case": "C",
+                "verdict": "FAIL",
+                "reasons": ["liaison obligatoire absente"],
+            }
+        )
     computed_verdict, _ = c06_proof.decide_verdict(isolation, functional, classifications)
     assert computed_verdict == verdict
     context = {
@@ -525,14 +526,24 @@ def test_activation_is_idempotent_and_refuses_other_authorization(tmp_path):
 
 # ------------------------------------------------------- preuves C06 / C11
 
-def test_c06_pass_bundle_keeps_negative_case_c_fail(tmp_path):
+def test_c06_pass_bundle_has_only_positive_ab_classifications(tmp_path):
     fx = _fixture(tmp_path)
     c06 = verify_c06_bundle(fx["c06_dir"])
     assert c06["result"] == "PASS"
     proof = json.loads((fx["c06_dir"] / "c06-linux-proof.json").read_text(encoding="utf-8"))
-    case_c = [row for row in proof["event_classifications"] if row["case"] == "C"]
-    assert len(case_c) == 1
-    assert case_c[0]["verdict"] == "FAIL"
+    assert proof["functional"]["cases_c"] == 0
+    assert all(
+        row["case"] in ("A", "B") and row["verdict"] == "PASS"
+        for row in proof["event_classifications"]
+    )
+
+
+def test_c06_bundle_with_case_c_fail_is_refused(tmp_path):
+    c06_dir = _write_c06_bundle(tmp_path, verdict="FAIL", include_case_c=True)
+    c06 = verify_c06_bundle(c06_dir)
+    assert c06["result"] == "FAIL"
+    assert c06["verdict"] == "FAIL"
+    assert any("C" in reason for reason in c06["reasons"])
 
 
 def test_c06_fail_bundle_is_never_converted_to_pass(tmp_path):
