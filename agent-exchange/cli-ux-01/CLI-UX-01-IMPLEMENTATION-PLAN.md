@@ -1,11 +1,11 @@
 # CLI-UX-01 — Plan d'implémentation : Harmonisation globale de la CLI SentinelX
 
 **Branche de référence :** `a4-arena`  
-**HEAD connu :** `104c8d3499f6bbb2ae326f2207b7cfd5b93f0d10`  
+**HEAD connu :** `73303f0472b64cf8595cb0c3481374893605d2a6`  
 **Date :** 2026-12-23  
 **Statut :** READ ONLY — Plan pour approbation propriétaire
 
-> **Provenance des constats.** Les numéros de ligne et citations ont été vérifiés sur l'arbre de travail courant, dont `cli.py`, `detect/smb_enum.py`, `detect/tcp_scan.py` et `recon/device_fingerprint.py` sont **identiques** au commit de référence `104c8d3` (`git diff --stat 104c8d3 HEAD -- <ces fichiers>` → vide). Aucun fichier source n'a été modifié pendant cette analyse.
+> **Provenance des constats.** Les numéros de ligne et citations ont été vérifiés sur l'arbre de travail courant, dont `cli.py`, `detect/smb_enum.py`, `detect/tcp_scan.py` et `recon/device_fingerprint.py` sont **identiques** au commit de référence `73303f0` (`git diff --stat 73303f0 HEAD -- <ces fichiers>` → vide ; les quatre fichiers sont également identiques entre `104c8d3` et `73303f0`). Aucun fichier source n'a été modifié pendant cette analyse. CLI-UX-01-B est déjà intégré dans `a4-arena` (merge `6d051a4`, ancêtre de `73303f0`) et n'est pas réimplémenté ; le plan ne touche que des libellés ciblés encore présents.
 
 ---
 
@@ -31,7 +31,7 @@
 | B3 | Prompt de confirmation `tcp_scan` expose le nom de module interne | `detect/tcp_scan.py:369` | `[tcp_scan] Analyser les ports TCP {ports} sur {target} (profil : {profile})?` |
 | B4 | Chemin context `tcp_scan` utilise anglais + nom module interne | `detect/tcp_scan.py:562, 565` | `[tcp_scan] Scan TCP ports {ports} on {target} (profile: {profile})?` + `TCP scan cancelled.` |
 | B5 | Messages `tcp_scan` exposent "nmap" dans des textes de progression/résultat | `detect/tcp_scan.py:386, 886` | `No response from nmap TCP scan on {target}.` (386) ; `Host {target} is DOWN or was not reported by nmap.` (886) |
-| B5b | Messages `tcp_scan` conservent "nmap" dans des diagnostics d'erreur (conforme CA-3) | `detect/tcp_scan.py:705, 709, 712, 715, 736, 742, 746, 870, 973` | `nmap not found`, `nmap error`, `timed out`, `failed (exit N)`, `Failed to parse nmap TCP XML output` — **à conserver tels quels** (exceptions CA-3) |
+| B5b | Messages `tcp_scan` conservent "nmap" dans des diagnostics d'erreur (conforme CA-3) | `detect/tcp_scan.py:705, 709, 712, 715, 736, 739, 742, 746, 870, 973, 997` | `nmap not found`, `nmap error`, `timed out`, `failed (exit N)`, `Failed to parse nmap TCP XML output`, `nmap XML ... invalid TCP portid` — **à conserver tels quels** (exceptions CA-3) |
 | B6 | `_report_failure` dans `smb_enum` affiche message anglais | `detect/smb_enum.py:188-191` | `SMB enumeration FAILED on {target}: {reason}. No result...` |
 
 > **Note CA-3** : Les messages d'erreur technique (`nmap not found`, `enum4linux-ng not found`, timeouts, parsing XML) **doivent conserver** le nom de l'outil. Seuls les messages **utilisateur normaux** (progression, confirmation, résultats) sont concernés.
@@ -204,12 +204,13 @@ def test_render_finding_detail_includes_state_explanation():
 
 ### Lot B1 — `device_fingerprint` messages
 ```python
-# tests/test_device_fingerprint.py (mock display + typer.confirm)
+# tests/test_device_fingerprint.py (mock typer.confirm : le prompt est rendu par Typer)
 def test_confirm_discovery_prompt_no_module_name():
-    with mock_confirm(True), mock_display() as captured:
+    with mock_confirm(True) as confirm:
         confirm_discovery("192.168.1.0/24")
-    assert "[device_fingerprint]" not in captured.output
-    assert "[Découverte]" in captured.output
+    prompt = confirm.call_args.args[0]
+    assert "[device_fingerprint]" not in prompt
+    assert "[Découverte]" in prompt
 
 def test_discovery_with_context_cancelled_french():
     with mock_confirm(False), mock_display() as captured:
@@ -220,12 +221,13 @@ def test_discovery_with_context_cancelled_french():
 
 ### Lot B2 — `tcp_scan` messages
 ```python
-# tests/test_tcp_scan.py (mock display + typer.confirm)
+# tests/test_tcp_scan.py (mock display + typer.confirm : le prompt est rendu par Typer)
 def test_tcp_scan_prompt_no_module_name():
-    with mock_confirm(True), mock_display() as captured, mock_nmap_success():
+    with mock_confirm(True) as confirm, mock_display(), mock_nmap_success():
         tcp_scan("192.168.1.10", "session-abc", auto_confirm=False)
-    assert "[tcp_scan]" not in captured.output
-    assert "[Analyse TCP]" in captured.output
+    prompt = confirm.call_args.args[0]
+    assert "[tcp_scan]" not in prompt
+    assert "[Analyse TCP]" in prompt
 
 def test_tcp_scan_progress_uses_product_language():
     with mock_confirm(True), mock_display() as captured, mock_nmap_success():
@@ -262,6 +264,8 @@ def test_report_failure_french():
     assert "Aucun résultat" in captured.output
     assert "FAILED" not in captured.output  # English word removed
 ```
+
+> **Tests existants à aligner (impact factuel vérifié sur `73303f0`).** Lot B1 change un prompt déjà asserté par les tests issus de CLI-UX-01-B : `tests/test_device_fingerprint.py:360-365`, `tests/test_scan_confirmations.py:27, 140, 150`, `tests/test_cli.py:777`. Lot B3 change le message d'échec asserté par `tests/test_cli.py:2267` (`SMB enumeration FAILED`) et `tests/test_smb_enum.py:1828` (`FAILED`). Ces assertions doivent être alignées dans le même lot ; aucune fonctionnalité CLI-UX-01-B n'est réimplémentée.
 
 ---
 
@@ -315,7 +319,7 @@ def test_report_failure_french():
 | CA-3 | Aucun nom d'outil interne (`nmap`, `enum4linux-ng`) dans messages utilisateur normaux | Grep `display(` sur fichiers modifiés ; **conserver** les diagnostics : `nmap not found`, `nmap error`, timeouts, `failed (exit N)`, `Failed to parse ... XML`, `enum4linux-ng not found` |
 | CA-4 | `evidence.command` conserve la commande réelle | Vérifier `Finding.evidence.command` non modifié dans code |
 | CA-5 | Tests mock `display()` vérifient absence noms outils | Nouveaux tests dans `test_cli.py`, `test_tcp_scan.py`, `test_device_fingerprint.py`, `test_smb_enum.py` |
-| CA-6 | Aucune régression T21 / `_render_grouped_findings` | `pytest tests/test_cli.py -k "T21 or grouped"` → 14 passed |
+| CA-6 | Aucune régression T21 / `_render_grouped_findings` | `pytest tests/test_cli.py -k "T21 or grouped"` → 11 passed |
 | CA-7 | `_is_inventory_observation()` reste point unique de classification | Recherche `if.*severity.*info` ou classification manuelle → aucune hors `_is_inventory_observation()` |
 
 ---
@@ -339,7 +343,7 @@ Les points suivants ne sont pas tranchés par les sources existantes. Le plan pr
 ### ✅ **READY FOR OWNER APPROVAL**
 
 **Justification :**
-- Diagnostic complet basé sur examen du code réel (pas de suppositions), numéros de ligne vérifiés sur `104c8d3`
+- Diagnostic complet basé sur examen du code réel (pas de suppositions), numéros de ligne vérifiés sur `73303f0`
 - Périmètre minimal identifié (4 fichiers, ~120 lignes)
 - Tous les critères d'acceptation (CA-1 à CA-7) couverts par des tests précis
 - Lots indépendants permettant validation incrémentale
