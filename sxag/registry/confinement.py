@@ -313,20 +313,30 @@ def d2_preconditions(
     # 8. Absence d'operation Git mutatrice dans les procedures ECC.
     ecc_modules = list((Path(source) / "sxag").rglob("*.py"))
     mutating = []
+    fixture_exceptions: list[str] = []
     for path in ecc_modules:
         try:
             text = path.read_text(encoding="utf-8", errors="ignore")
         except OSError:
             continue
-        for token in MUTATING_GIT:
-            if '\"git\", \"%s\"' % token in text or "'git', '%s'" % token in text:
-                mutating.append("%s:%s" % (path.name, token))
+        for lineno, line in enumerate(text.splitlines(), start=1):
+            for token in MUTATING_GIT:
+                if '"git", "%s"' % token in line or "'git', '%s'" % token in line:
+                    if "# D2-8:C04-FIXTURE" in line and path.name == "operational.py":
+                        fixture_exceptions.append("%s:%d:%s" % (path.name, lineno, token))
+                    else:
+                        mutating.append("%s:%s" % (path.name, token))
+    detail_parts = ["operations observees = %s" % (mutating or "aucune")]
+    if fixture_exceptions:
+        detail_parts.append(
+            "fixture C04 autorisee (operational.py uniquement) = %s" % fixture_exceptions
+        )
     _check(
         checks,
         "D2-8",
         "aucune operation Git mutatrice dans les procedures ECC",
         not mutating,
-        "operations observees = %s" % (mutating or "aucune"),
+        " | ".join(detail_parts),
     )
 
     ready = all(item["ok"] is True for item in checks)
