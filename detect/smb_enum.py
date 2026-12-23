@@ -186,8 +186,8 @@ def _report_failure(target_ip: str, reason: str) -> None:
     an absence of shares or domain information.
     """
     display(
-        f"[red]SMB enumeration FAILED on {escape(target_ip)}: {escape(reason)}. "
-        "No result: this is not an absence of shares or domain info.[/red]"
+        f"[red]Énumération SMB ÉCHOUÉE sur {escape(target_ip)} : {escape(reason)}. "
+        "Aucun résultat : ce n'est pas une absence de partages ou d'informations de domaine.[/red]"
     )
 
 

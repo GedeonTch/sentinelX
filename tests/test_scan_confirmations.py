@@ -24,7 +24,8 @@ SID = "t25-confirmations"
 TARGET = "192.0.2.0/24"
 DISCOVERED = ["192.0.2.30", "192.0.2.9", "192.0.2.10"]  # ordre volontairement non trié
 SORTED = ["192.0.2.9", "192.0.2.10", "192.0.2.30"]      # 9 avant 10 : tri numérique
-DISCOVERY_PROMPT = f"[device_fingerprint] Démarrer la découverte d'hôtes sur {TARGET}?"
+DISCOVERY_PROMPT = f"[Découverte] Démarrer la découverte d'hôtes sur {TARGET}?"
+MODULE_LABELS = {"tcp_scan": "Analyse TCP", "udp_scan": "Analyse UDP"}
 
 
 def _host(ip, session_id):
@@ -94,7 +95,8 @@ def run_scan(monkeypatch, answers, extra_args=()):
 
 
 def module_prompts(run, module):
-    return [p for p in run.prompts if p.startswith(f"[{module}]")]
+    label = MODULE_LABELS.get(module, module)
+    return [p for p in run.prompts if p.startswith(f"[{label}]")]
 
 
 def outcomes(module):
@@ -116,6 +118,17 @@ class TestBatchConsent:
         assert len([p for p in run.prompts if "découverte" in p.lower()]) == 1
         assert len(module_prompts(run, "tcp_scan")) == 1
         assert len(module_prompts(run, "udp_scan")) == 1
+
+    def test_prompts_do_not_expose_internal_module_names(self, env, monkeypatch):
+        run = run_scan(monkeypatch, [True, True, True])
+
+        assert run.code == 0
+        for prompt in run.prompts:
+            assert "[device_fingerprint]" not in prompt
+            assert "[tcp_scan]" not in prompt
+            assert "[udp_scan]" not in prompt
+        assert module_prompts(run, "tcp_scan")[0].startswith("[Analyse TCP]")
+        assert module_prompts(run, "udp_scan")[0].startswith("[Analyse UDP]")
 
     def test_batch_prompt_lists_every_host_in_numeric_order(self, env, monkeypatch):
         run = run_scan(monkeypatch, [True, True, True])

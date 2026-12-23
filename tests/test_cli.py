@@ -28,6 +28,7 @@ from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
 
+import cli
 from cli import (
     app,
     PipelineResult,
@@ -717,7 +718,8 @@ class TestScan:
         )
 
         assert result.exit_code == 0
-        assert "[device_fingerprint] Start host discovery" not in result.output
+        assert "[Découverte] Démarrer la découverte" not in result.output
+        assert "[device_fingerprint]" not in result.output
 
     def test_scan_attaches_knowledge_base_explanation(self):
         explanation = Explanation(
@@ -774,7 +776,7 @@ class TestScan:
             ["scan", "--target", "192.168.1.1"],
             input="n\n",
         )
-        prompt = "[device_fingerprint] Démarrer la découverte d'hôtes sur 192.168.1.1? [y/N]"
+        prompt = "[Découverte] Démarrer la découverte d'hôtes sur 192.168.1.1? [y/N]"
         assert prompt in result.output
         assert result.output.index(prompt) < result.output.index("Découverte des hôtes annulée.")
         assert result.exit_code == 0
@@ -2264,7 +2266,7 @@ class TestSmbEnumCliOutcomes:
         assert result.exit_code == 0
         assert len(calls) == 1
         render.assert_not_called()
-        assert any(m.startswith("[red]SMB enumeration FAILED") for m in messages)
+        assert any(m.startswith("[red]Énumération SMB ÉCHOUÉE") for m in messages)
         assert not any("No SMB findings" in m for m in messages)
 
 
@@ -2339,9 +2341,180 @@ class TestSmbEnumCancellation:
         assert result.exit_code == 0
         all_messages = [str(c.args[0]) for c in
                         cli_display.call_args_list + smb_display.call_args_list]
-        assert any("FAILED" in m or "[red]" in m for m in all_messages), (
+        assert any("ÉCHOUÉE" in m or "[red]" in m for m in all_messages), (
             "An execution error must produce an explicit red failure message"
         )
         assert not any("No SMB findings" in m for m in all_messages), (
             "An execution failure must never be shown as 'No SMB findings'"
         )
+
+
+# ---------------------------------------------------------------------------
+# CLI-UX-01 — inventory classification, unified SMB view, Finding State
+# ---------------------------------------------------------------------------
+
+class TestInventoryObservationClassification:
+    """C2: the single classification rule covers device_fingerprint and smb_enum."""
+
+    @staticmethod
+    def _finding(module="smb_enum", category=Category.NETWORK, severity=Severity.INFO,
+                 service="WORKGROUP"):
+        return make_finding(
+            module=module, category=category, severity=severity,
+            target_service=service, target_port=445,
+        )
+
+    def test_device_fingerprint_is_inventory(self):
+        finding = self._finding(
+            module="device_fingerprint", category=Category.NETWORK,
+            severity=Severity.CRITICAL, service="host",
+        )
+        assert cli._is_inventory_observation(finding) is True
+
+    @pytest.mark.parametrize("category,service", [
+        (Category.NETWORK, "WORKGROUP"),
+        (Category.NETWORK, "smb_access_refused"),
+        (Category.NETWORK, "smb_users_enumerated"),
+        (Category.SERVICE, "ADMIN$"),
+        (Category.SERVICE, "Public"),
+    ])
+    def test_smb_info_network_and_service_observations_are_inventory(self, category, service):
+        finding = self._finding(category=category, service=service)
+        assert cli._is_inventory_observation(finding) is True
+
+    @pytest.mark.parametrize("category,severity,service", [
+        (Category.SERVICE, Severity.HIGH, "SMBv1"),
+        (Category.CONFIG, Severity.MEDIUM, "smb_signing_not_required"),
+        (Category.SERVICE, Severity.MEDIUM, "smb_anonymous_share_access"),
+        (Category.CONFIG, Severity.MEDIUM, "smb_share_writable"),
+        (Category.CONFIG, Severity.HIGH, "smb_weak_password_policy"),
+        (Category.CREDENTIAL, Severity.MEDIUM, "ADMIN$"),
+    ])
+    def test_smb_security_findings_stay_security(self, category, severity, service):
+        finding = self._finding(category=category, severity=severity, service=service)
+        assert cli._is_inventory_observation(finding) is False
+
+    def test_smb_config_info_finding_is_not_inventory(self):
+        finding = self._finding(
+            category=Category.CONFIG, severity=Severity.INFO,
+            service="smb_weak_password_policy",
+        )
+        assert cli._is_inventory_observation(finding) is False
+
+    def test_tcp_finding_is_not_inventory(self):
+        finding = self._finding(
+            module="tcp_scan", category=Category.NETWORK,
+            severity=Severity.INFO, service="ssh",
+        )
+        assert cli._is_inventory_observation(finding) is False
+
+
+class TestUnifiedSmbPresentation:
+    """C3: one SMB inventory section, separate Security Findings, no dropped data."""
+
+    TARGET = "192.168.1.10"
+
+    @staticmethod
+    def _smb_findings():
+        def json_evidence(payload):
+            import json
+            return Evidence(raw=json.dumps(payload), command="enum4linux-ng -A 192.168.1.10")
+
+        def finding(service, category, severity, raw, confidence=Confidence.CONFIRMED):
+            return make_finding(
+                module="smb_enum", target_ip="192.168.1.10", target_port=445,
+                target_service=service, category=category, severity=severity,
+                confidence=confidence, evidence=Evidence(raw=raw, command="enum4linux-ng"),
+            )
+
+        return [
+            finding("WORKGROUP", Category.NETWORK, Severity.INFO,
+                    '{"domain": "WORKGROUP"}'),
+            finding("smb_users_enumerated", Category.NETWORK, Severity.INFO,
+                    '{"users": ["admin", "guest"], "count": 2}'),
+            finding("smb_access_refused", Category.NETWORK, Severity.INFO,
+                    '{"anonymous_session": false}'),
+            finding("Public", Category.SERVICE, Severity.INFO,
+                    '{"share": "Public", "accessible": true}'),
+            finding("ADMIN$", Category.SERVICE, Severity.INFO,
+                    '{"share": "ADMIN$", "accessible": false}'),
+            finding("SMBv1", Category.SERVICE, Severity.HIGH, '{"dialects": ["SMB1"]}'),
+            finding("smb_signing_not_required", Category.CONFIG, Severity.MEDIUM,
+                    '{"signing_required": false}'),
+            finding("smb_weak_password_policy", Category.CONFIG, Severity.HIGH,
+                    '{"min_password_length": 0, "lockout_threshold": 0}'),
+        ]
+
+    @staticmethod
+    def _render(findings):
+        import core.logger
+        buffer = StringIO()
+        console = Console(file=buffer, width=160, color_system=None)
+        with patch.object(core.logger, "_console", console):
+            cli._render_smb_results(TestUnifiedSmbPresentation.TARGET, findings, "session-abc")
+        return buffer.getvalue()
+
+    def test_counts_are_dynamic_and_sections_are_separate(self):
+        out = self._render(self._smb_findings())
+        assert "SMB Inventory — 192.168.1.10" in out
+        assert "Inventory Observations (5)" in out
+        assert "Security Findings (3)" in out
+        assert out.index("SMB Inventory") < out.index("Security Findings (3)")
+
+    def test_legacy_information_is_preserved_in_unified_section(self):
+        out = self._render(self._smb_findings())
+        assert "WORKGROUP" in out
+        assert "Workgroup/Domain" in out
+        assert "2 utilisateur(s) : admin, guest" in out
+        assert "smb_access_refused" in out
+        assert "Session anonyme refusée" in out
+        assert "Public" in out and "Accessible" in out
+        assert "ADMIN$" in out and "Accès refusé" in out
+        assert "Password policy : min_len=0, lockout=0" in out
+
+    def test_each_observation_value_is_rendered_once(self):
+        out = self._render(self._smb_findings())
+        assert out.count("WORKGROUP") == 1
+        assert out.count("smb_access_refused") == 1
+        assert out.count("Password policy") == 1
+        assert out.count("Inventory Observations") == 1
+        assert out.count("SMB Inventory") == 1
+
+    def test_no_persisted_smb_finding_is_dropped(self):
+        findings = self._smb_findings()
+        out = self._render(findings)
+        for finding in findings:
+            assert format_finding_id(finding.id) in out
+
+    def test_security_only_shows_empty_inventory_block(self):
+        findings = [f for f in self._smb_findings()
+                    if not cli._is_inventory_observation(f)]
+        out = self._render(findings)
+        assert "Inventory Observations (0)" in out
+        assert "No inventory observation recorded" in out
+        assert "Security Findings (3)" in out
+
+    def test_inventory_only_shows_empty_security_block(self):
+        findings = [f for f in self._smb_findings()
+                    if cli._is_inventory_observation(f)]
+        out = self._render(findings)
+        assert "Inventory Observations (5)" in out
+        assert "Security Findings (0)" in out
+        assert "No Security Finding recorded" in out
+
+    def test_no_findings_keeps_no_smb_findings_message(self):
+        out = self._render([])
+        assert "No SMB findings for 192.168.1.10." in out
+
+
+class TestFindingDetailStateExplanation:
+    """A3: findings show explains Severity, Confidence, State and Score."""
+
+    def test_detail_explains_every_finding_state(self):
+        finding = make_finding(status=FindingStatus.OPEN)
+        out = _capture_rendering_at_width(cli._render_finding_detail, finding, width=250)
+        assert "State:" in out
+        assert "OPEN=actif" in out
+        assert "VERIFIED=confirmé par rescan" in out
+        assert "REMEDIATED=corrigé et vérifié" in out
+        assert "ACCEPTED=risque accepté" in out

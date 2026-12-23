@@ -42,7 +42,7 @@ from core.dependencies import (
     check_status,
     environment_ready,
 )
-from core.finding import Evidence, Finding, FindingStatus, Severity, format_finding_id
+from core.finding import Category, Evidence, Finding, FindingStatus, Severity, format_finding_id
 from core.logger import display
 from core.nmap_privileges import PRIVILEGED_NMAP_NOTICE, privilege_notice_required
 from core.scan_context import Attribution, Completeness, ObservedPortState, PortProtocol, StateOrigin
@@ -612,96 +612,130 @@ def smb_enum_cmd(
     _render_smb_results(target, findings, session_id)
 
 
-def _render_smb_results(target: str, findings: list, session_id: str) -> None:
-    """Render SMB enumeration results: inventory, security findings, session info."""
-    from core.finding import format_finding_id
+_SMB_POLICY_SERVICE = "smb_weak_password_policy"
 
+
+def _smb_inventory_detail(finding: Finding) -> str:
+    """Return the useful detail of one SMB inventory observation.
+
+    The values come from the Finding's analysed evidence, so the unified
+    section keeps domain, users and share access information once.
+    """
+    raw = finding.evidence.raw if finding.evidence else ""
+    try:
+        evidence = json.loads(raw) if raw else {}
+    except Exception:
+        evidence = {}
+    if not isinstance(evidence, dict):
+        evidence = {}
+    service = finding.target_service or ""
+    if service == "smb_users_enumerated":
+        usernames = evidence.get("users", [])
+        count = evidence.get("count", len(usernames))
+        if usernames:
+            return f"{count} utilisateur(s) : {', '.join(str(u) for u in usernames)}"
+        return f"{count} utilisateur(s)"
+    if service == "smb_access_refused":
+        return "Session anonyme refusée"
+    if "domain" in evidence:
+        return "Workgroup/Domain"
+    accessible = evidence.get("accessible")
+    if accessible is True:
+        return "Accessible"
+    if accessible is False:
+        return "Accès refusé"
+    return finding.service_version or "—"
+
+
+def _smb_policy_summary(findings: list) -> Optional[str]:
+    """Return the password policy summary from the SMB policy Finding, if any."""
+    for finding in findings:
+        if finding.target_service != _SMB_POLICY_SERVICE:
+            continue
+        try:
+            evidence = json.loads(finding.evidence.raw)
+        except Exception:
+            return None
+        if not isinstance(evidence, dict):
+            return None
+        parts = []
+        if "min_password_length" in evidence:
+            parts.append(f"min_len={evidence['min_password_length']}")
+        if "lockout_threshold" in evidence:
+            parts.append(f"lockout={evidence['lockout_threshold']}")
+        return ", ".join(parts) if parts else None
+    return None
+
+
+def _render_smb_inventory_section(
+    target: str, inventory: list, policy_summary: Optional[str],
+) -> None:
+    """Render the single unified SMB inventory section for one target.
+
+    The section keeps the ``SMB Inventory — {target}`` heading, shows the
+    password policy summary once, and renders every inventory observation
+    once inside the ``Inventory Observations (M)`` block.
+    """
+    from rich.console import Group as RenderGroup
+
+    body: list = []
+    if policy_summary:
+        body.append(Text.from_markup(
+            f"[bold]Password policy :[/bold] {escape(policy_summary)}"
+        ))
+    body.append(Text.from_markup(
+        f"[bold]Inventory Observations ({len(inventory)})[/bold]"
+    ))
+    if not inventory:
+        body.append(Text.from_markup(
+            "[dim]  No inventory observation recorded for this machine.[/dim]"
+        ))
+    else:
+        table = Table(box=box.ROUNDED)
+        table.add_column("ID", style="dim", max_width=12)
+        table.add_column("Observation")
+        table.add_column("Detail")
+        table.add_column("Confidence")
+        for f in inventory:
+            table.add_row(
+                format_finding_id(f.id),
+                escape(f.target_service or "—"),
+                escape(_smb_inventory_detail(f)),
+                f.confidence.name,
+            )
+        body.append(table)
+    display(Panel(
+        RenderGroup(*body),
+        title=f"[bold]SMB Inventory — {target}[/bold]",
+        border_style="dim",
+    ))
+
+
+def _render_smb_results(target: str, findings: list, session_id: str) -> None:
+    """Render SMB results: unified inventory section, security findings, session."""
     if not findings:
         display(f"[yellow]No SMB findings for {target}.[/yellow]")
         display(f"[bold green]Session :[/bold green] {session_id}")
         return
 
-    # ── A. Inventory / configuration panel ──────────────────────────────
-    from detect.smb_enum import normalize_smb_output
-    # Extract inventory info directly from first finding's evidence
-    # (re-derive from findings metadata)
-    domain_names = [f.target_service for f in findings
-                    if f.module == "smb_enum" and f.category.value == "network"
-                    and f.target_service not in ("smb_access_refused", "smb_anonymous_share_access",
-                                                  "smb_users_enumerated")]
-    users_findings = [f for f in findings if f.target_service == "smb_users_enumerated"]
-    policy_findings = [f for f in findings if f.target_service == "smb_weak_password_policy"]
+    security = [f for f in findings if not _is_inventory_observation(f)]
+    inventory = [f for f in findings if _is_inventory_observation(f)]
+    security.sort(key=lambda f: _SEVERITY_RANK.get(f.severity, len(_SEVERITY_RANK)))
 
-    inv_lines: list = []
-    if domain_names:
-        inv_lines.append(f"  [bold]Workgroup/Domain :[/bold] {domain_names[0]}")
-    if users_findings:
-        import json as _json
-        try:
-            ev = _json.loads(users_findings[0].evidence.raw)
-            usernames = ev.get("users", [])
-            count = ev.get("count", len(usernames))
-            inv_lines.append(f"  [bold]Users found      :[/bold] {count}")
-            if usernames:
-                inv_lines.append(f"  [bold]Usernames        :[/bold] {', '.join(str(u) for u in usernames)}")
-        except Exception:
-            pass
-    if policy_findings:
-        import json as _json
-        try:
-            ev = _json.loads(policy_findings[0].evidence.raw)
-            pol_parts = []
-            if "min_password_length" in ev:
-                pol_parts.append(f"min_len={ev['min_password_length']}")
-            if "lockout_threshold" in ev:
-                pol_parts.append(f"lockout={ev['lockout_threshold']}")
-            if pol_parts:
-                inv_lines.append(f"  [bold]Password policy  :[/bold] {', '.join(pol_parts)}")
-        except Exception:
-            pass
-
-    share_findings = [f for f in findings
-                      if f.module == "smb_enum" and f.category.value in ("service", "credential")
-                      and f.target_service not in ("smb_anonymous_share_access",
-                                                     "smb_weak_password_policy",
-                                                     "smb_signing_not_required", "SMBv1")]
-    if share_findings:
-        import json as _json
-        inv_lines.append("  [bold]Shares           :[/bold]")
-        for sf in share_findings:
-            try:
-                ev = _json.loads(sf.evidence.raw)
-                accessible = ev.get("accessible")
-                acc_str = " [accessible]" if accessible is True else (" [denied]" if accessible is False else "")
-            except Exception:
-                acc_str = ""
-            inv_lines.append(f"    {sf.target_service}{acc_str}")
-
-    if inv_lines:
-        display(Panel(
-            "\n".join(inv_lines),
-            title=f"[bold]SMB Inventory — {target}[/bold]",
-            border_style="dim",
-        ))
+    # ── A. Unified SMB inventory section ────────────────────────────────
+    _render_smb_inventory_section(
+        target, inventory, _smb_policy_summary(findings),
+    )
 
     # ── B. Security Findings ─────────────────────────────────────────────
-    security = [f for f in findings
-                if f.severity.value not in ("info",)
-                or f.target_service in ("SMBv1", "smb_signing_not_required",
-                                         "smb_anonymous_share_access", "smb_weak_password_policy",
-                                         "smb_share_writable")]
-    if security:
-        _render_findings_table(security)
-    elif findings:
-        display("[dim]No critical security issues detected.[/dim]")
+    _render_security_block(security)
 
     # ── C. Session info ──────────────────────────────────────────────────
     display(f"[bold green]Session :[/bold green] {session_id}")
-    if findings:
-        first = findings[0]
-        display(
-            f"[dim]netlab findings show {format_finding_id(first.id)} --session {session_id}[/dim]"
-        )
+    first = findings[0]
+    display(
+        f"[dim]netlab findings show {format_finding_id(first.id)} --session {session_id}[/dim]"
+    )
 
 
 def _require_unprivileged_credentials() -> None:
@@ -1008,18 +1042,26 @@ def _host_sort_key(value: str):
     return (address.version, int(address), "")
 
 
+_SCAN_CONFIRM_LABELS = {
+    "tcp_scan": "Analyse TCP",
+    "udp_scan": "Analyse UDP",
+}
+
+
 def _confirm_batch_scan(module: str, ips: List[str], ports: str, profile: str) -> bool:
     """One consent for every active host of one scanner module (T25).
 
     Aborts raised by Ctrl+C propagate to the pipeline, which records the
-    interrupted operations and stops.
+    interrupted operations and stops. The prompt uses a product label, not
+    the internal module name.
     """
+    label = _SCAN_CONFIRM_LABELS.get(module, module)
     display(
-        f"[bold]{module}[/bold] — {len(ips)} hôte(s) concerné(s) : "
+        f"[bold]{label}[/bold] — {len(ips)} hôte(s) concerné(s) : "
         f"{escape(', '.join(ips))}"
     )
     return typer.confirm(
-        f"[{module}] Lancer le scan sur ces hôtes (ports : {ports} ; profil : {profile}) ?"
+        f"[{label}] Lancer le scan sur ces hôtes (ports : {ports} ; profil : {profile}) ?"
     )
 
 
@@ -3135,11 +3177,25 @@ _SEVERITY_RANK = {
 # device_fingerprint Findings describe what exists on the network. They are
 # inventory observations, never security problems (same rule as reports/).
 _INVENTORY_MODULE = "device_fingerprint"
+# SMB inventory observations: INFO Findings in NETWORK or SERVICE category.
+_SMB_INVENTORY_MODULE = "smb_enum"
+_SMB_INVENTORY_CATEGORIES = (Category.NETWORK, Category.SERVICE)
 
 
 def _is_inventory_observation(finding: Finding) -> bool:
-    """Return True when a Finding is an inventory observation, not a security issue."""
-    return finding.module == _INVENTORY_MODULE
+    """Return True when a Finding is an inventory observation, not a security issue.
+
+    This is the single classification rule: device_fingerprint Findings are
+    inventory; smb_enum Findings are inventory only when they are INFO in the
+    NETWORK or SERVICE category. Every other Finding is security.
+    """
+    if finding.module == _INVENTORY_MODULE:
+        return True
+    return (
+        finding.module == _SMB_INVENTORY_MODULE
+        and finding.severity == Severity.INFO
+        and finding.category in _SMB_INVENTORY_CATEGORIES
+    )
 
 
 def _target_sort_key(target: str) -> tuple:
@@ -3326,7 +3382,7 @@ def _render_finding_detail(finding: object) -> None:
         f"  command : {f.evidence.command or '—'}",
         "  raw     : " + _format_evidence_raw(f.evidence.raw),
         "",
-        f"[dim]Severity: problem confirmed at this level | Confidence: how direct the proof is | CVSS max (external): external reference score | Score (SentinelX): SentinelX risk score (calculated by risk_scorer)[/dim]",
+        f"[dim]Severity: problem confirmed at this level | Confidence: how direct the proof is | CVSS max (external): external reference score | Score (SentinelX): SentinelX risk score (calculated by risk_scorer) | State: lifecycle of the Finding — OPEN=actif, VERIFIED=confirmé par rescan, REMEDIATED=corrigé et vérifié, ACCEPTED=risque accepté[/dim]",
     ]
     display(Panel("\n".join(lines), title="Finding Detail", border_style="cyan"))
 
