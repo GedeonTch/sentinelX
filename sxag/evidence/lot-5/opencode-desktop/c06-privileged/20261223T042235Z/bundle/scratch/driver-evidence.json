@@ -1,0 +1,395 @@
+{
+  "mac": "da4aff159c52c276e0909cff5446e9ed725b484628d9a57c66f6fa8c506a9e97",
+  "payload": {
+    "cap_eff": "0000000000000000",
+    "cgroup": "0::/system.slice/c06-5170363a2cd5.scope",
+    "code_root": "/run/sxag-c06/5170363a-2cd5-4f88-9b2a-decb4eb34375/code",
+    "db_verification": [
+      {
+        "expected_path": "/home/c06-5170363a2cd5/.netlab/sentinel/c06net5170363a.db",
+        "paths_match": true,
+        "pragma_path": "/home/c06-5170363a2cd5/.netlab/sentinel/c06net5170363a.db",
+        "realpath": "/home/c06-5170363a2cd5/.netlab/sentinel/c06net5170363a.db",
+        "role": "sentinel",
+        "stat": {
+          "gid": 1003,
+          "mode": "0o600",
+          "path": "/home/c06-5170363a2cd5/.netlab/sentinel/c06net5170363a.db",
+          "uid": 1003
+        },
+        "under_home": true,
+        "wal_shm": []
+      },
+      {
+        "expected_path": "/home/c06-5170363a2cd5/.netlab/sessions/c06sess5170363a.db",
+        "paths_match": true,
+        "pragma_path": "/home/c06-5170363a2cd5/.netlab/sessions/c06sess5170363a.db",
+        "realpath": "/home/c06-5170363a2cd5/.netlab/sessions/c06sess5170363a.db",
+        "role": "session",
+        "stat": {
+          "gid": 1003,
+          "mode": "0o600",
+          "path": "/home/c06-5170363a2cd5/.netlab/sessions/c06sess5170363a.db",
+          "uid": 1003
+        },
+        "under_home": true,
+        "wal_shm": [
+          {
+            "gid": 1003,
+            "mode": "0o600",
+            "path": "/home/c06-5170363a2cd5/.netlab/sessions/c06sess5170363a.db-wal",
+            "uid": 1003
+          },
+          {
+            "gid": 1003,
+            "mode": "0o600",
+            "path": "/home/c06-5170363a2cd5/.netlab/sessions/c06sess5170363a.db-shm",
+            "uid": 1003
+          }
+        ]
+      },
+      {
+        "role": "home_scan",
+        "stray_databases": []
+      }
+    ],
+    "descendants": [
+      {
+        "cgroup": "0::/system.slice/c06-5170363a2cd5.scope",
+        "gid": 1003,
+        "index": 0,
+        "pid": 86433,
+        "ppid": 1,
+        "sid": 86431,
+        "uid": 1003
+      },
+      {
+        "cgroup": "0::/system.slice/c06-5170363a2cd5.scope",
+        "gid": 1003,
+        "index": 1,
+        "pid": 86436,
+        "ppid": 1,
+        "sid": 86434,
+        "uid": 1003
+      }
+    ],
+    "e_after": [
+      "17743550-09e5-48ac-8b94-8076fc41b74a",
+      "2555d27a-47b2-4215-a1b2-6fcb20bc075a",
+      "3289d6c5-4cd1-47a2-8d6b-f78392ab55a5",
+      "726f939a-c701-4d83-9a9f-8b48d13b1ba8",
+      "f2202747-2668-4e6c-9dbf-7da10b799e64",
+      "f42e01d3-914b-4f39-8ed4-2db4590300a7",
+      "fe2daa13-37b6-40a9-a9ba-1890a363c3e7"
+    ],
+    "e_before": [],
+    "e_new_ids": [
+      "17743550-09e5-48ac-8b94-8076fc41b74a",
+      "2555d27a-47b2-4215-a1b2-6fcb20bc075a",
+      "3289d6c5-4cd1-47a2-8d6b-f78392ab55a5",
+      "726f939a-c701-4d83-9a9f-8b48d13b1ba8",
+      "f2202747-2668-4e6c-9dbf-7da10b799e64",
+      "f42e01d3-914b-4f39-8ed4-2db4590300a7",
+      "fe2daa13-37b6-40a9-a9ba-1890a363c3e7"
+    ],
+    "e_new_rows": [
+      {
+        "asset_id": null,
+        "details": {
+          "detail": "mac changed from aa:aa:aa:aa:aa:aa to bb:bb:bb:bb:bb:bb",
+          "finding_id": "ebeeb89f-1137-4831-8216-62bf4ad345c3",
+          "ip": "192.0.2.12",
+          "notification": {
+            "decided_at": "2026-12-23T04:23:28.791521+00:00",
+            "emitted_at": "2026-12-23T04:23:28.890073+00:00",
+            "state": "confirmed",
+            "version": 1
+          },
+          "whitelisted": false
+        },
+        "id": "17743550-09e5-48ac-8b94-8076fc41b74a",
+        "resolved": 0,
+        "timestamp": "2026-12-23T04:23:28.446884+00:00",
+        "type": "mac_change"
+      },
+      {
+        "asset_id": null,
+        "details": {
+          "detail": "host not observed",
+          "ip": "192.0.2.13",
+          "notification": {
+            "decided_at": "2026-12-23T04:23:29.102721+00:00",
+            "emitted_at": "2026-12-23T04:23:29.189829+00:00",
+            "state": "confirmed",
+            "version": 1
+          },
+          "whitelisted": false
+        },
+        "id": "2555d27a-47b2-4215-a1b2-6fcb20bc075a",
+        "resolved": 0,
+        "timestamp": "2026-12-23T04:23:29.016221+00:00",
+        "type": "host_not_observed"
+      },
+      {
+        "asset_id": null,
+        "details": {
+          "detail": "new host observed",
+          "initial_ports": null,
+          "initial_ports_known": false,
+          "ip": "192.0.2.14",
+          "notification": {
+            "decided_at": "2026-12-23T04:23:29.405081+00:00",
+            "state": "whitelisted",
+            "version": 1
+          },
+          "whitelisted": true
+        },
+        "id": "3289d6c5-4cd1-47a2-8d6b-f78392ab55a5",
+        "resolved": 1,
+        "timestamp": "2026-12-23T04:23:29.405081+00:00",
+        "type": "new_host"
+      },
+      {
+        "asset_id": null,
+        "details": {
+          "detail": "initialization",
+          "initial_ports": [
+            22,
+            80
+          ],
+          "initial_ports_known": true,
+          "ip": "192.0.2.10",
+          "notification": {
+            "decided_at": "2026-12-23T04:23:29.281070+00:00",
+            "state": "whitelisted",
+            "version": 1
+          },
+          "whitelisted": false
+        },
+        "id": "726f939a-c701-4d83-9a9f-8b48d13b1ba8",
+        "resolved": 1,
+        "timestamp": "2026-12-23T04:23:29.281070+00:00",
+        "type": "host_ports_initialized"
+      },
+      {
+        "asset_id": null,
+        "details": {
+          "detail": "new host observed",
+          "finding_id": "6e63d8e0-63c8-4536-8e94-abe5e4446f0b",
+          "initial_ports": null,
+          "initial_ports_known": false,
+          "ip": "192.0.2.10",
+          "notification": {
+            "decided_at": "2026-12-23T04:23:27.691357+00:00",
+            "emitted_at": "2026-12-23T04:23:27.821076+00:00",
+            "state": "confirmed",
+            "version": 1
+          },
+          "whitelisted": false
+        },
+        "id": "f2202747-2668-4e6c-9dbf-7da10b799e64",
+        "resolved": 0,
+        "timestamp": "2026-12-23T04:23:26.196618+00:00",
+        "type": "new_host"
+      },
+      {
+        "asset_id": null,
+        "details": {
+          "detail": "new host observed",
+          "ip": "192.0.2.15",
+          "notification": {
+            "decided_at": "2026-12-23T04:23:29.728231+00:00",
+            "emitted_at": "2026-12-23T04:23:29.911013+00:00",
+            "state": "confirmed",
+            "version": 1
+          },
+          "whitelisted": false
+        },
+        "id": "f42e01d3-914b-4f39-8ed4-2db4590300a7",
+        "resolved": 0,
+        "timestamp": "2026-12-23T04:23:29.517642+00:00",
+        "type": "new_host"
+      },
+      {
+        "asset_id": null,
+        "details": {
+          "detail": "port 8080 opened",
+          "finding_id": "9f4c11cb-537a-4971-8fac-3b374478c18d",
+          "ip": "192.0.2.11",
+          "notification": {
+            "decided_at": "2026-12-23T04:23:28.246999+00:00",
+            "emitted_at": "2026-12-23T04:23:28.334432+00:00",
+            "state": "confirmed",
+            "version": 1
+          },
+          "port": 8080,
+          "whitelisted": false
+        },
+        "id": "fe2daa13-37b6-40a9-a9ba-1890a363c3e7",
+        "resolved": 0,
+        "timestamp": "2026-12-23T04:23:27.957909+00:00",
+        "type": "new_port"
+      }
+    ],
+    "env_checks": {
+      "account_derivation": "c06-5170363a2cd5",
+      "code_under_staging": true,
+      "home_base": "/home",
+      "home_matches": true,
+      "home_realpath": true,
+      "module_paths": {
+        "core.database": "/run/sxag-c06/5170363a-2cd5-4f88-9b2a-decb4eb34375/code/core/database.py",
+        "core.finding": "/run/sxag-c06/5170363a-2cd5-4f88-9b2a-decb4eb34375/code/core/finding.py",
+        "core.logger": "/run/sxag-c06/5170363a-2cd5-4f88-9b2a-decb4eb34375/code/core/logger.py",
+        "sentinel.alerting": "/run/sxag-c06/5170363a-2cd5-4f88-9b2a-decb4eb34375/code/sentinel/alerting.py",
+        "sentinel.monitor": "/run/sxag-c06/5170363a-2cd5-4f88-9b2a-decb4eb34375/code/sentinel/monitor.py",
+        "sentinel.notifications": "/run/sxag-c06/5170363a-2cd5-4f88-9b2a-decb4eb34375/code/sentinel/notifications.py",
+        "sentinel.whitelist": "/run/sxag-c06/5170363a-2cd5-4f88-9b2a-decb4eb34375/code/sentinel/whitelist.py"
+      },
+      "network_id": "c06net5170363a",
+      "not_root": true,
+      "session_id": "c06sess5170363a",
+      "sudo_vars_absent": true,
+      "sudo_vars_present": [],
+      "uid_matches": true
+    },
+    "error": "",
+    "exit_code": 0,
+    "expected_event_count": 7,
+    "findings": [
+      {
+        "category": "network",
+        "confidence": 1.0,
+        "created_at": "2026-12-23T04:23:26.196618+00:00",
+        "evidence_raw": "synthetic C06 validation run (aucun trafic r\u00e9seau)",
+        "exposure": "internal",
+        "id": "6e63d8e0-63c8-4536-8e94-abe5e4446f0b",
+        "module": "sentinel.new_host",
+        "session_id": "c06sess5170363a",
+        "severity": "medium",
+        "status": "open",
+        "target_ip": "192.0.2.10",
+        "target_port": null,
+        "target_service": ""
+      },
+      {
+        "category": "network",
+        "confidence": 1.0,
+        "created_at": "2026-12-23T04:23:27.957909+00:00",
+        "evidence_raw": "synthetic C06 validation run (aucun trafic r\u00e9seau)",
+        "exposure": "internal",
+        "id": "9f4c11cb-537a-4971-8fac-3b374478c18d",
+        "module": "sentinel.new_port",
+        "session_id": "c06sess5170363a",
+        "severity": "high",
+        "status": "open",
+        "target_ip": "192.0.2.11",
+        "target_port": 8080,
+        "target_service": ""
+      },
+      {
+        "category": "network",
+        "confidence": 1.0,
+        "created_at": "2026-12-23T04:23:28.446884+00:00",
+        "evidence_raw": "synthetic C06 validation run (aucun trafic r\u00e9seau)",
+        "exposure": "internal",
+        "id": "ebeeb89f-1137-4831-8216-62bf4ad345c3",
+        "module": "sentinel.mac_change",
+        "session_id": "c06sess5170363a",
+        "severity": "high",
+        "status": "open",
+        "target_ip": "192.0.2.12",
+        "target_port": null,
+        "target_service": ""
+      },
+      {
+        "category": "network",
+        "confidence": 1.0,
+        "created_at": "2026-12-23T04:23:29.622194+00:00",
+        "evidence_raw": "synthetic C06 validation run (aucun trafic r\u00e9seau)",
+        "exposure": "internal",
+        "id": "21c18208-54d5-4e41-ae69-3eab76c47e2c",
+        "module": "sentinel.new_host",
+        "session_id": "c06sess5170363a",
+        "severity": "medium",
+        "status": "open",
+        "target_ip": "192.0.2.15",
+        "target_port": null,
+        "target_service": ""
+      }
+    ],
+    "finished_at": "2026-12-23T04:23:30.006731+00:00",
+    "gid": 1003,
+    "home": "/home/c06-5170363a2cd5",
+    "magic": "sxag-c06-driver-proof-v1",
+    "pid": 86424,
+    "ppid": 86410,
+    "queries": {
+      "exact": "SELECT id, timestamp, type, asset_id, details, resolved FROM events ORDER BY id"
+    },
+    "run_id": "5170363a-2cd5-4f88-9b2a-decb4eb34375",
+    "scenario_claims": {
+      "case_a": [
+        {
+          "asset_ip": "192.0.2.10",
+          "change_type": "new_host"
+        },
+        {
+          "asset_ip": "192.0.2.11",
+          "change_type": "new_port",
+          "port": 8080
+        },
+        {
+          "asset_ip": "192.0.2.12",
+          "change_type": "mac_change"
+        }
+      ],
+      "case_a_finding_ids": [
+        "6e63d8e0-63c8-4536-8e94-abe5e4446f0b",
+        "9f4c11cb-537a-4971-8fac-3b374478c18d",
+        "ebeeb89f-1137-4831-8216-62bf4ad345c3"
+      ],
+      "case_b": {
+        "observation": {
+          "asset_ip": "192.0.2.13",
+          "change_type": "host_not_observed"
+        },
+        "silent": {
+          "asset_ip": "192.0.2.10",
+          "change_type": "host_ports_initialized"
+        },
+        "whitelisted": {
+          "asset_ip": "192.0.2.14",
+          "change_type": "new_host"
+        }
+      },
+      "case_c": {
+        "asset_ip": "192.0.2.15",
+        "claimed_event_id": "f42e01d3-914b-4f39-8ed4-2db4590300a7",
+        "claimed_finding_id": "21c18208-54d5-4e41-ae69-3eab76c47e2c",
+        "link_called": false
+      },
+      "shown_counts": {
+        "case_a": 3,
+        "case_b_observation": 0,
+        "case_b_silent": 0,
+        "case_b_whitelisted": 0
+      }
+    },
+    "self_observations": {
+      "cap_eff": "0000000000000000",
+      "cgroup": "0::/system.slice/c06-5170363a2cd5.scope",
+      "cwd": "/run/sxag-c06/5170363a-2cd5-4f88-9b2a-decb4eb34375/scratch",
+      "gid": 1003,
+      "pid": 86424,
+      "ppid": 86410,
+      "sid": 86409,
+      "uid": 1003,
+      "umask": "0o077"
+    },
+    "started_at": "2026-12-23T04:23:24.395451+00:00",
+    "uid": 1003,
+    "umask": "0o077",
+    "version": 1
+  }
+}

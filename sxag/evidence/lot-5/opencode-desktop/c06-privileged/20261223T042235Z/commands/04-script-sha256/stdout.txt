@@ -1,0 +1,1 @@
+d83b6ed5a21f59d9b95b999e12c286f1ae047e0dcc7d23107a4d06c25a85d21a  /home/anonymous/sentinelx-final-unblock-activation-02/scripts/sxag-c06-privileged-validation.sh

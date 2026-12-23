@@ -1,0 +1,12 @@
+schema: sxag-c06-privileged-wrapper-v2
+mode: execute
+repo_root: /home/anonymous/sentinelx-final-unblock-activation-02
+current_user: anonymous
+script_path: /home/anonymous/sentinelx-final-unblock-activation-02/scripts/sxag-c06-privileged-validation.sh
+script_sha256: d83b6ed5a21f59d9b95b999e12c286f1ae047e0dcc7d23107a4d06c25a85d21a
+python: /home/anonymous/sentinelX/venv/bin/python3 (PATH)
+python_module: /home/anonymous/sentinelx-final-unblock-activation-02/sxag/harness/c06_linux/installer.py
+git_head: b05b35f1bb60a947cb724eff4a1269d2f0db7c52
+git_branch: sxag/final-unblock-activation-02
+git_dirty: dirty
+evidence_dir: /home/anonymous/sentinelx-final-unblock-activation-02/sxag/evidence/lot-5/opencode-desktop/c06-privileged/20261223T042235Z

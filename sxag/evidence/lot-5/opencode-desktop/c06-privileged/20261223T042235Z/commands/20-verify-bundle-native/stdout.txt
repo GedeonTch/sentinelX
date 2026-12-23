@@ -1,0 +1,8 @@
+{
+  "verify": "ok",
+  "evidence_dir": "/home/anonymous/sentinelX-lot4b/sxag/evidence/lot-4b/5170363a-2cd5-4f88-9b2a-decb4eb34375",
+  "run_id": "5170363a-2cd5-4f88-9b2a-decb4eb34375",
+  "verdict": "FAIL",
+  "files_checked": 14,
+  "errors": []
+}

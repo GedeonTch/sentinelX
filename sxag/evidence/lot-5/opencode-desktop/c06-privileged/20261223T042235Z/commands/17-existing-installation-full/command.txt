@@ -1,0 +1,4 @@
+label: existing-installation-full
+workdir: /home/anonymous/sentinelx-final-unblock-activation-02
+sudo: 0
+argv: /home/anonymous/sentinelX/venv/bin/python3 /home/anonymous/sentinelx-final-unblock-activation-02/sxag/evidence/lot-5/opencode-desktop/c06-privileged/20261223T042235Z/tools/verify_existing_install.py --phase full --user anonymous --repo-root /home/anonymous/sentinelx-final-unblock-activation-02 --sudoers-content /home/anonymous/sentinelx-final-unblock-activation-02/sxag/evidence/lot-5/opencode-desktop/c06-privileged/20261223T042235Z/existing-install-sudoers.txt --install-record-content /home/anonymous/sentinelx-final-unblock-activation-02/sxag/evidence/lot-5/opencode-desktop/c06-privileged/20261223T042235Z/existing-install-record.json

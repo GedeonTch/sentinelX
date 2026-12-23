@@ -322,6 +322,22 @@ Prochain arrêt (historique L3) : décision propriétaire explicite sur le manda
 
 ---
 
+### D3-ADDENDUM-2026-12-23 — Exécution C06 privilégiée réelle (détection négative attendue)
+
+**Objectif :** Enregistrer l'exécution réelle du wrapper C06 par le propriétaire dans un terminal interactif, sans conversion du verdict, et l'impact sur la gate Lot 6.
+**Branche :** `sxag/final-unblock-activation-02` (mission `SXAG-FINAL-UNBLOCK-AND-ACTIVATION-02`)
+**Document :** `agent-exchange/sxag-operational-setup/SXAG-FINAL-UNBLOCK-AND-ACTIVATION-02-C06-EXECUTION-ADDENDUM-2026-12-23.md`
+**Statut :** `[x]` EXÉCUTION PRIVILÉGIÉE RÉELLE EFFECTUÉE (2026-12-23) — verdict brut `FAIL` = détection négative attendue (cas C construit) ; C06 gate reste `BLOCKED` ; verdict final **`BLOCKED`**
+
+- [x] Exécution gardée `scripts/sxag-c06-privileged-validation.sh --execute` confirmée par le propriétaire ; mot de passe sudo saisi uniquement dans le terminal, jamais lu/journalisé/transmis
+  - Proof: ✓ wrapper `summary.json` SHA-256 `b5b3236d4b2aa47b6d9298edf835b41e9705fd3d75af4462279559a2eadd0aa4`, préconditions `PASS`, tests C06 `178 passed, 1 skipped`, installation Lot 4B réutilisée sans install/uninstall, preuves protégées `PASS` ; run refusé distinct `20261223T042111Z` conservé `NOT_EXECUTED`/`BLOCKED`
+- [x] Nouveau bundle réel distinct `5170363a-2cd5-4f88-9b2a-decb4eb34375` : `FAIL` attendu, I01–I10 `PASS`, driver `exit_code=0`, 7/7 événements, 4 Findings, 0 non attribuable, cas C construit sans `finding_id` ; `verify-bundle` 14 fichiers `PASS`, copie identique au natif ; `verify_c06_bundle()` `FAIL` (motifs `verdict C06 non PASS: FAIL`, `classification C06 non PASS presente`)
+  - Proof: ✓ `sxag/evidence/lot-5/opencode-desktop/c06-privileged/20261223T042235Z/` ; preuve SHA-256 `5788d49d…`, manifeste `16c7424c…` ; bundle historique `48bcecae-f9b8-4c55-822e-222ee68bc996` intact et `FAIL`
+- [ ] C06 sémantique `PASS` pour la gate Lot 6 : `BLOCKED` — le harnais C06 construit le cas C qui impose `FAIL` par conception ; aucun affaiblissement, aucune conversion `FAIL` → `PASS`, aucune modification du harnais/juge/vérificateur ; décision propriétaire distincte requise pour une évolution de contrat si un `PASS` est exigé
+  - Proof: ✓ C11 externe toujours `PASS` (`verify_c11_evidence`, review `1703f508…`, RunResult `293fd287…` inchangé) ; Registry réel non muté (`status=OK`, 2 événements, digest `f2b3303d…`, fichiers inchangés) ; `activation_authorization_ref=null` ; aucune activation
+
+---
+
 ### SM-MVP-01 — Shared Memory MVP (memoire partagee entre agents)
 
 **Objectif :** Fournir un mecanisme de handoff structure, immutable et verifiable entre agents, sans daemon ni dependance externe.

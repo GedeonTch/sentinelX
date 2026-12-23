@@ -1,11 +1,13 @@
 # SXAG-FINAL-UNBLOCK-AND-ACTIVATION-02 — Rapport final de déblocage et d'activation
 
-**Date :** 2026-12-22
+**Date :** 2026-12-22 (mise à jour C06 réelle : 2026-12-23)
 **Mission :** `SXAG-FINAL-UNBLOCK-AND-ACTIVATION-02` (mission autorisée par le propriétaire)
 **Branche de travail :** `sxag/final-unblock-activation-02`
 **Worktree isolé :** `/home/anonymous/sentinelx-final-unblock-activation-02`
 **Dépôt réel cible :** `/home/anonymous/sentinelX` (aucune écriture suivie par la mission ; checkpoints Shared Memory locaux non suivis)
 **Statut final :** **`BLOCKED`**
+
+> **Mise à jour 2026-12-23 — exécution C06 réelle :** le propriétaire a exécuté `bash scripts/sxag-c06-privileged-validation.sh --execute` dans son terminal interactif. Le nouveau run réel `5170363a-2cd5-4f88-9b2a-decb4eb34375` rend un verdict launcher `FAIL` (détection négative attendue du cas C construit, I01–I10 `PASS`, driver `exit_code=0`, 7/7 événements) et `verify_c06_bundle()` retourne `FAIL`. Détails et hashes dans `agent-exchange/sxag-operational-setup/SXAG-FINAL-UNBLOCK-AND-ACTIVATION-02-C06-EXECUTION-ADDENDUM-2026-12-23.md`. C06 pour la gate Lot 6 reste `BLOCKED`, le Registry réel reste non muté et le verdict final reste **`BLOCKED`**. Les sections ci-dessous décrivent l'état au 2026-12-22 avant cette exécution.
 
 > Aucune capacité `FULL` n'est déclarée. Aucun statut `PASS`, aucune autorisation d'activation, aucun bundle C06 `PASS` et aucun événement d'activation n'ont été fabriqués. Les états `PENDING`, `BLOCKED`, `PARTIAL`, `FAIL`, `NOT EXECUTED` et `NOT ESTABLISHED` restent distincts et inchangés dans les preuves historiques.
 

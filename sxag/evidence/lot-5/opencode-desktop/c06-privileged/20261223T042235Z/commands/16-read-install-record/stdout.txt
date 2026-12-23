@@ -1,0 +1,21 @@
+{
+  "installed_at": "2026-12-13T22:13:34.203608+00:00",
+  "installed_by_uid": 0,
+  "launcher_path": "/usr/local/sbin/sxag-c06-run",
+  "launcher_sha256": "d52e4e79857bb1f7c653660ff7cef4ab812aa1f8d6d2653c58250991b866d799",
+  "magic": "sxag-c06-install-record-v1",
+  "repo_path": "/home/anonymous/sentinelX-lot4b",
+  "runtime_python": "/opt/sxag-c06/venv/bin/python",
+  "runtime_venv": "/opt/sxag-c06/venv",
+  "sudo_rule_user": "anonymous",
+  "sudoers_path": "/etc/sudoers.d/sxag-c06",
+  "sudoers_sha256": "6d442578e13ca57cc947154bcfb1cf537ac39490202fcd2a0ea763c3d900baa1",
+  "suite_version": "4b.1",
+  "trusted_dir": "/opt/sxag-c06/trusted",
+  "trusted_sha256": {
+    "constants.py": "9e969b33603a04e5ff17a0f1ded94672a7e23aeff4eea4f08dd3ca72d3f4bd24",
+    "proof.py": "f8fd688b87b8c330442ab8889ef0223c1c474c2b3cb7a3f46b5997d98fa5cf2b",
+    "verify.py": "0da034c32f12242f2992a18711f7bb04c894a2abc861a15bdfd535300b8a2010"
+  },
+  "version": 1
+}

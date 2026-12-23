@@ -1,0 +1,4 @@
+label: script-sha256
+workdir: /home/anonymous/sentinelx-final-unblock-activation-02
+sudo: 0
+argv: sha256sum -- /home/anonymous/sentinelx-final-unblock-activation-02/scripts/sxag-c06-privileged-validation.sh

@@ -1,0 +1,4 @@
+label: protected-hashes-diff
+workdir: /home/anonymous/sentinelx-final-unblock-activation-02
+sudo: 0
+argv: diff -u -- /home/anonymous/sentinelx-final-unblock-activation-02/sxag/evidence/lot-5/opencode-desktop/c06-privileged/20261223T042235Z/protected-hashes-before.txt /home/anonymous/sentinelx-final-unblock-activation-02/sxag/evidence/lot-5/opencode-desktop/c06-privileged/20261223T042235Z/protected-hashes-after.txt

@@ -1,0 +1,4 @@
+label: verify-bundle-native
+workdir: /home/anonymous/sentinelx-final-unblock-activation-02
+sudo: 0
+argv: /home/anonymous/sentinelX/venv/bin/python3 -m sxag.harness.c06_linux.runner verify-bundle --evidence-dir /home/anonymous/sentinelX-lot4b/sxag/evidence/lot-4b/5170363a-2cd5-4f88-9b2a-decb4eb34375

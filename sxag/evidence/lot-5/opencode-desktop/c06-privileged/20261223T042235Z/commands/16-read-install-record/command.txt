@@ -1,0 +1,4 @@
+label: read-install-record
+workdir: /home/anonymous/sentinelx-final-unblock-activation-02
+sudo: 1
+argv: sudo -- /usr/bin/cat -- /etc/sxag/c06-install.json

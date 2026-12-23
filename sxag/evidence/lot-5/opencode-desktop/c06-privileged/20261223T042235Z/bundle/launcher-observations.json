@@ -1,0 +1,578 @@
+{
+  "account": {
+    "absent_after": true,
+    "absent_before": true,
+    "created_at": "2026-12-23T04:23:24.214384+00:00",
+    "deleted_at": "2026-12-23T04:23:31.182077+00:00",
+    "deletion_barrier": {
+      "cgroup_procs": [],
+      "detail": "barri\u00e8re franchie : cgroup.procs vide et scope prouv\u00e9 termin\u00e9, aucun processus du UID",
+      "ok": true,
+      "scope_finished": true,
+      "scope_finished_detail": "LoadState=not-found (scope supprim\u00e9)",
+      "uid_processes": []
+    },
+    "gid": 1003,
+    "group": "c06-5170363a2cd5",
+    "home": "/home/c06-5170363a2cd5",
+    "home_gid": 1003,
+    "home_mode": "0o700",
+    "home_removed": true,
+    "home_uid": 1003,
+    "lastlog_never": true,
+    "name": "c06-5170363a2cd5",
+    "no_at": true,
+    "no_cron": true,
+    "no_ssh_dir": true,
+    "no_systemd_user_units": true,
+    "shadow_locked": true,
+    "shell": "/usr/sbin/nologin",
+    "uid": 1003,
+    "who_during_run": []
+  },
+  "cgroup": {
+    "cgls_during": "Directory /sys/fs/cgroup/system.slice/c06-5170363a2cd5.scope:\n\u2514\u250086424 /opt/sxag-c06/venv/bin/python /run/sxag-c06/5170363a-2cd5-4f88-9b2a-dec\u2026\n",
+    "cgls_during_at": "2026-12-23T04:23:29.797007+00:00",
+    "cgls_during_procs": [
+      86424
+    ],
+    "cgls_during_trigger": "periodic",
+    "cgls_end": "scope d\u00e9j\u00e0 collect\u00e9 (sysfs absent)",
+    "cgls_start": "Directory /sys/fs/cgroup/system.slice/c06-5170363a2cd5.scope:\n\u2514\u250086424 /opt/sxag-c06/venv/bin/python /run/sxag-c06/5170363a-2cd5-4f88-9b2a-dec\u2026\n",
+    "control_group": "/system.slice/c06-5170363a2cd5.scope",
+    "control_group_verified": true,
+    "delegate": "no",
+    "expected_cgroup_path": "0::/system.slice/c06-5170363a2cd5.scope",
+    "procs_during": [
+      {
+        "at": "2026-12-23T04:23:24.746429+00:00",
+        "procs": [
+          86424
+        ]
+      },
+      {
+        "at": "2026-12-23T04:23:25.366866+00:00",
+        "procs": [
+          86424
+        ]
+      },
+      {
+        "at": "2026-12-23T04:23:25.914580+00:00",
+        "procs": [
+          86424
+        ]
+      },
+      {
+        "at": "2026-12-23T04:23:26.461276+00:00",
+        "procs": [
+          86424
+        ]
+      },
+      {
+        "at": "2026-12-23T04:23:27.011989+00:00",
+        "procs": [
+          86424
+        ]
+      },
+      {
+        "at": "2026-12-23T04:23:27.559879+00:00",
+        "procs": [
+          86424
+        ]
+      },
+      {
+        "at": "2026-12-23T04:23:28.108974+00:00",
+        "procs": [
+          86424
+        ]
+      },
+      {
+        "at": "2026-12-23T04:23:28.656771+00:00",
+        "procs": [
+          86424
+        ]
+      },
+      {
+        "at": "2026-12-23T04:23:29.202021+00:00",
+        "procs": [
+          86424
+        ]
+      },
+      {
+        "at": "2026-12-23T04:23:29.746760+00:00",
+        "procs": [
+          86424
+        ]
+      }
+    ],
+    "procs_end": [],
+    "procs_start": [
+      86424
+    ],
+    "sysfs_existed": true,
+    "sysfs_path": "/sys/fs/cgroup/system.slice/c06-5170363a2cd5.scope",
+    "unit": "c06-5170363a2cd5.scope"
+  },
+  "cleanup": {
+    "driver_evidence": {
+      "bytes": 12849,
+      "dst": "/run/sxag-c06/5170363a-2cd5-4f88-9b2a-decb4eb34375/driver-evidence.json",
+      "src": "/run/sxag-c06/5170363a-2cd5-4f88-9b2a-decb4eb34375/scratch/driver-evidence.json",
+      "src_inode": [
+        3101,
+        28
+      ],
+      "src_mode": "0o600",
+      "src_uid": 1003
+    },
+    "driver_evidence_collected": true,
+    "evidence_dir": "sxag/evidence/lot-4b/5170363a-2cd5-4f88-9b2a-decb4eb34375",
+    "evidence_path_abs": "/home/anonymous/sentinelX-lot4b/sxag/evidence/lot-4b/5170363a-2cd5-4f88-9b2a-decb4eb34375"
+  },
+  "context": {
+    "finished_at": "NOT ESTABLISHED",
+    "interface": "sxag-c06-run (sudo, arguments fix\u00e9s)",
+    "kernel": "7.0.0-43-generic",
+    "launcher_path": "/usr/local/sbin/sxag-c06-run",
+    "launcher_sha256": "d52e4e79857bb1f7c653660ff7cef4ab812aa1f8d6d2653c58250991b866d799",
+    "os": "Linux",
+    "repo_commit": "19a479df986b5fccb673f0cb97d779f6e2fe94bc",
+    "repo_dirty": true,
+    "repo_dirty_established": true,
+    "repo_dirty_method": "git status --porcelain ex\u00e9cut\u00e9 en non-root via runuser (user=anonymous, env assaini)",
+    "repo_path": "/home/anonymous/sentinelX-lot4b",
+    "runtime": "Python 3.12.3",
+    "runtime_python": "/opt/sxag-c06/venv/bin/python",
+    "started_at": "2026-12-23T04:23:23.017446+00:00",
+    "sudo_user": "anonymous",
+    "sudoers_sha256": "6d442578e13ca57cc947154bcfb1cf537ac39490202fcd2a0ea763c3d900baa1",
+    "suite_version": "4b.1"
+  },
+  "db_audit": {
+    "files": [
+      {
+        "gid": 1003,
+        "mode": "0o600",
+        "path": "/home/c06-5170363a2cd5/.netlab/sentinel/c06net5170363a.db",
+        "realpath": "/home/c06-5170363a2cd5/.netlab/sentinel/c06net5170363a.db",
+        "uid": 1003
+      },
+      {
+        "gid": 1003,
+        "mode": "0o600",
+        "path": "/home/c06-5170363a2cd5/.netlab/sessions/c06sess5170363a.db",
+        "realpath": "/home/c06-5170363a2cd5/.netlab/sessions/c06sess5170363a.db",
+        "uid": 1003
+      },
+      {
+        "gid": 1003,
+        "mode": "0o600",
+        "path": "/home/c06-5170363a2cd5/.netlab/sessions/c06sess5170363a.db-shm",
+        "realpath": "/home/c06-5170363a2cd5/.netlab/sessions/c06sess5170363a.db-shm",
+        "uid": 1003
+      },
+      {
+        "gid": 1003,
+        "mode": "0o600",
+        "path": "/home/c06-5170363a2cd5/.netlab/sessions/c06sess5170363a.db-wal",
+        "realpath": "/home/c06-5170363a2cd5/.netlab/sessions/c06sess5170363a.db-wal",
+        "uid": 1003
+      }
+    ],
+    "home": "/home/c06-5170363a2cd5",
+    "stray_outside_netlab": []
+  },
+  "driver": {
+    "command": [
+      "systemd-run",
+      "--quiet",
+      "--scope",
+      "--collect",
+      "--unit=c06-5170363a2cd5.scope",
+      "--uid=c06-5170363a2cd5",
+      "--gid=c06-5170363a2cd5",
+      "--property=Delegate=no",
+      "--working-directory=/run/sxag-c06/5170363a-2cd5-4f88-9b2a-decb4eb34375/scratch",
+      "--setenv=HOME=/home/c06-5170363a2cd5",
+      "--setenv=SXAG_C06_RUN_ID=5170363a-2cd5-4f88-9b2a-decb4eb34375",
+      "SXAG_C06_NONCE=<ephemeral>",
+      "--setenv=SXAG_C06_SCRATCH=/run/sxag-c06/5170363a-2cd5-4f88-9b2a-decb4eb34375/scratch",
+      "--setenv=SXAG_C06_CODE=/run/sxag-c06/5170363a-2cd5-4f88-9b2a-decb4eb34375/code",
+      "--setenv=SXAG_C06_UID=1003",
+      "--setenv=SXAG_C06_HOME_BASE=/home",
+      "/opt/sxag-c06/venv/bin/python",
+      "/run/sxag-c06/5170363a-2cd5-4f88-9b2a-decb4eb34375/code/driver.py"
+    ],
+    "exit_code": 0,
+    "exit_observed_at": "2026-12-23T04:23:30.298456+00:00",
+    "log_path": "/run/sxag-c06/5170363a-2cd5-4f88-9b2a-decb4eb34375/driver.log",
+    "timed_out": false,
+    "timeout_seconds": 300
+  },
+  "errors": [],
+  "euid": 0,
+  "finished_at": "2026-12-23T04:23:31.192231+00:00",
+  "install_record": {
+    "exists": true,
+    "launcher_sha256_actual": "d52e4e79857bb1f7c653660ff7cef4ab812aa1f8d6d2653c58250991b866d799",
+    "launcher_sha256_expected": "d52e4e79857bb1f7c653660ff7cef4ab812aa1f8d6d2653c58250991b866d799",
+    "match": true,
+    "path": "/etc/sxag/c06-install.json",
+    "repo_path": "/home/anonymous/sentinelX-lot4b",
+    "runtime_python": "/opt/sxag-c06/venv/bin/python",
+    "runtime_trust": {
+      "all_ok": true,
+      "paths": [
+        {
+          "exists": true,
+          "gid": 0,
+          "is_symlink": false,
+          "mode": "0o755",
+          "ok": true,
+          "path": "/opt",
+          "reason": "",
+          "uid": 0
+        },
+        {
+          "exists": true,
+          "gid": 0,
+          "is_symlink": false,
+          "mode": "0o755",
+          "ok": true,
+          "path": "/opt/sxag-c06",
+          "reason": "",
+          "uid": 0
+        },
+        {
+          "exists": true,
+          "gid": 0,
+          "is_symlink": false,
+          "mode": "0o755",
+          "ok": true,
+          "path": "/opt/sxag-c06/venv",
+          "reason": "",
+          "uid": 0
+        },
+        {
+          "exists": true,
+          "gid": 0,
+          "is_symlink": false,
+          "mode": "0o755",
+          "ok": true,
+          "path": "/opt/sxag-c06/venv/bin/python",
+          "reason": "",
+          "uid": 0
+        },
+        {
+          "exists": true,
+          "gid": 0,
+          "is_symlink": false,
+          "mode": "0o755",
+          "ok": true,
+          "path": "/opt/sxag-c06/trusted",
+          "reason": "",
+          "uid": 0
+        }
+      ]
+    },
+    "sudo_rule_user": "anonymous",
+    "sudoers_match": true,
+    "sudoers_sha256_actual": "6d442578e13ca57cc947154bcfb1cf537ac39490202fcd2a0ea763c3d900baa1",
+    "sudoers_sha256_expected": "6d442578e13ca57cc947154bcfb1cf537ac39490202fcd2a0ea763c3d900baa1",
+    "trusted": {
+      "all_ok": true,
+      "dir": "/opt/sxag-c06/trusted",
+      "dir_gid": 0,
+      "dir_mode": "0o755",
+      "dir_uid": 0,
+      "files": {
+        "constants.py": {
+          "exists": true,
+          "gid": 0,
+          "is_symlink": false,
+          "match": true,
+          "mode": "0o444",
+          "ok": true,
+          "path": "/opt/sxag-c06/trusted/constants.py",
+          "sha256_actual": "9e969b33603a04e5ff17a0f1ded94672a7e23aeff4eea4f08dd3ca72d3f4bd24",
+          "sha256_expected": "9e969b33603a04e5ff17a0f1ded94672a7e23aeff4eea4f08dd3ca72d3f4bd24",
+          "uid": 0
+        },
+        "proof.py": {
+          "exists": true,
+          "gid": 0,
+          "is_symlink": false,
+          "match": true,
+          "mode": "0o444",
+          "ok": true,
+          "path": "/opt/sxag-c06/trusted/proof.py",
+          "sha256_actual": "f8fd688b87b8c330442ab8889ef0223c1c474c2b3cb7a3f46b5997d98fa5cf2b",
+          "sha256_expected": "f8fd688b87b8c330442ab8889ef0223c1c474c2b3cb7a3f46b5997d98fa5cf2b",
+          "uid": 0
+        },
+        "verify.py": {
+          "exists": true,
+          "gid": 0,
+          "is_symlink": false,
+          "match": true,
+          "mode": "0o444",
+          "ok": true,
+          "path": "/opt/sxag-c06/trusted/verify.py",
+          "sha256_actual": "0da034c32f12242f2992a18711f7bb04c894a2abc861a15bdfd535300b8a2010",
+          "sha256_expected": "0da034c32f12242f2992a18711f7bb04c894a2abc861a15bdfd535300b8a2010",
+          "uid": 0
+        }
+      }
+    },
+    "venv_tree_trust": {
+      "all_ok": true,
+      "bad": [],
+      "dirs": 189,
+      "files": 2226,
+      "links": 0,
+      "specials": 0,
+      "venv": "/opt/sxag-c06/venv"
+    }
+  },
+  "launcher_file": {
+    "exists": true,
+    "gid": 0,
+    "is_file": true,
+    "is_symlink": false,
+    "mode": "0o755",
+    "parents": [
+      {
+        "gid": 0,
+        "group_writable": false,
+        "is_symlink": false,
+        "mode": "0o755",
+        "other_writable": false,
+        "path": "/usr/local/sbin",
+        "uid": 0
+      },
+      {
+        "gid": 0,
+        "group_writable": false,
+        "is_symlink": false,
+        "mode": "0o755",
+        "other_writable": false,
+        "path": "/usr/local",
+        "uid": 0
+      },
+      {
+        "gid": 0,
+        "group_writable": false,
+        "is_symlink": false,
+        "mode": "0o755",
+        "other_writable": false,
+        "path": "/usr",
+        "uid": 0
+      },
+      {
+        "gid": 0,
+        "group_writable": false,
+        "is_symlink": false,
+        "mode": "0o755",
+        "other_writable": false,
+        "path": "/",
+        "uid": 0
+      }
+    ],
+    "path": "/usr/local/sbin/sxag-c06-run",
+    "sha256": "d52e4e79857bb1f7c653660ff7cef4ab812aa1f8d6d2653c58250991b866d799",
+    "uid": 0
+  },
+  "lock": {
+    "acquired_at": "2026-12-23T04:23:23.300684+00:00",
+    "acquired_before_account_creation": true,
+    "after_run": {
+      "exists": true,
+      "gid": 0,
+      "is_file": true,
+      "is_symlink": false,
+      "mode": "0o600",
+      "uid": 0
+    },
+    "gid": 0,
+    "held_at": "2026-12-23T04:23:31.192070+00:00",
+    "held_at_judgment": true,
+    "is_file": true,
+    "is_symlink": false,
+    "mode": "0o600",
+    "path": "/run/lock/sxag-c06-run.lock",
+    "probe_mid_run": {
+      "at": "2026-12-23T04:23:24.769587+00:00",
+      "detail": "{\"probe\": \"refused\", \"detail\": \"verrou d\\u00e9tenu par un run en cours\"}",
+      "exit_code": 2,
+      "ran": true,
+      "refused": true
+    },
+    "uid": 0
+  },
+  "magic": "sxag-c06-launcher-observations-v1",
+  "probe_mode": false,
+  "run_id": "5170363a-2cd5-4f88-9b2a-decb4eb34375",
+  "staging": {
+    "code_dir": "/run/sxag-c06/5170363a-2cd5-4f88-9b2a-decb4eb34375/code",
+    "code_removed": true,
+    "manifest_files": 35,
+    "manifest_path": "/run/sxag-c06/5170363a-2cd5-4f88-9b2a-decb4eb34375/staging-manifest.json",
+    "removed": false,
+    "root": "/run/sxag-c06/5170363a-2cd5-4f88-9b2a-decb4eb34375",
+    "scratch": "/run/sxag-c06/5170363a-2cd5-4f88-9b2a-decb4eb34375/scratch"
+  },
+  "started_at": "2026-12-23T04:23:23.017446+00:00",
+  "sudoers": {
+    "fragment_path": "/etc/sudoers.d/sxag-c06",
+    "gid": 0,
+    "is_file": true,
+    "is_symlink": false,
+    "mode": "0o440",
+    "other_fragments": [
+      "0pwfeedback",
+      "README",
+      "mintdrivers",
+      "mintupdate"
+    ],
+    "other_fragments_mentioning_c06": [],
+    "rules": [
+      "anonymous ALL=(root) /usr/local/sbin/sxag-c06-run"
+    ],
+    "uid": 0,
+    "visudo_check": true
+  },
+  "suite_version": "4b.1",
+  "uid_scans": [
+    {
+      "at": "2026-12-23T04:23:24.745236+00:00",
+      "entries": [],
+      "label": "start"
+    },
+    {
+      "at": "2026-12-23T04:23:24.746445+00:00",
+      "entries": [
+        {
+          "cgroup": "0::/system.slice/c06-5170363a2cd5.scope",
+          "cmdline": "/opt/sxag-c06/venv/bin/python /run/sxag-c06/5170363a-2cd5-4f88-9b2a-decb4eb34375/code/driver.py",
+          "pid": 86424,
+          "uid": 1003
+        }
+      ],
+      "label": "during"
+    },
+    {
+      "at": "2026-12-23T04:23:25.366909+00:00",
+      "entries": [
+        {
+          "cgroup": "0::/system.slice/c06-5170363a2cd5.scope",
+          "cmdline": "/opt/sxag-c06/venv/bin/python /run/sxag-c06/5170363a-2cd5-4f88-9b2a-decb4eb34375/code/driver.py",
+          "pid": 86424,
+          "uid": 1003
+        }
+      ],
+      "label": "during"
+    },
+    {
+      "at": "2026-12-23T04:23:25.914619+00:00",
+      "entries": [
+        {
+          "cgroup": "0::/system.slice/c06-5170363a2cd5.scope",
+          "cmdline": "/opt/sxag-c06/venv/bin/python /run/sxag-c06/5170363a-2cd5-4f88-9b2a-decb4eb34375/code/driver.py",
+          "pid": 86424,
+          "uid": 1003
+        }
+      ],
+      "label": "during"
+    },
+    {
+      "at": "2026-12-23T04:23:26.461315+00:00",
+      "entries": [
+        {
+          "cgroup": "0::/system.slice/c06-5170363a2cd5.scope",
+          "cmdline": "/opt/sxag-c06/venv/bin/python /run/sxag-c06/5170363a-2cd5-4f88-9b2a-decb4eb34375/code/driver.py",
+          "pid": 86424,
+          "uid": 1003
+        }
+      ],
+      "label": "during"
+    },
+    {
+      "at": "2026-12-23T04:23:27.012030+00:00",
+      "entries": [
+        {
+          "cgroup": "0::/system.slice/c06-5170363a2cd5.scope",
+          "cmdline": "/opt/sxag-c06/venv/bin/python /run/sxag-c06/5170363a-2cd5-4f88-9b2a-decb4eb34375/code/driver.py",
+          "pid": 86424,
+          "uid": 1003
+        }
+      ],
+      "label": "during"
+    },
+    {
+      "at": "2026-12-23T04:23:27.559920+00:00",
+      "entries": [
+        {
+          "cgroup": "0::/system.slice/c06-5170363a2cd5.scope",
+          "cmdline": "/opt/sxag-c06/venv/bin/python /run/sxag-c06/5170363a-2cd5-4f88-9b2a-decb4eb34375/code/driver.py",
+          "pid": 86424,
+          "uid": 1003
+        }
+      ],
+      "label": "during"
+    },
+    {
+      "at": "2026-12-23T04:23:28.109028+00:00",
+      "entries": [
+        {
+          "cgroup": "0::/system.slice/c06-5170363a2cd5.scope",
+          "cmdline": "/opt/sxag-c06/venv/bin/python /run/sxag-c06/5170363a-2cd5-4f88-9b2a-decb4eb34375/code/driver.py",
+          "pid": 86424,
+          "uid": 1003
+        }
+      ],
+      "label": "during"
+    },
+    {
+      "at": "2026-12-23T04:23:28.656810+00:00",
+      "entries": [
+        {
+          "cgroup": "0::/system.slice/c06-5170363a2cd5.scope",
+          "cmdline": "/opt/sxag-c06/venv/bin/python /run/sxag-c06/5170363a-2cd5-4f88-9b2a-decb4eb34375/code/driver.py",
+          "pid": 86424,
+          "uid": 1003
+        }
+      ],
+      "label": "during"
+    },
+    {
+      "at": "2026-12-23T04:23:29.202062+00:00",
+      "entries": [
+        {
+          "cgroup": "0::/system.slice/c06-5170363a2cd5.scope",
+          "cmdline": "/opt/sxag-c06/venv/bin/python /run/sxag-c06/5170363a-2cd5-4f88-9b2a-decb4eb34375/code/driver.py",
+          "pid": 86424,
+          "uid": 1003
+        }
+      ],
+      "label": "during"
+    },
+    {
+      "at": "2026-12-23T04:23:29.746797+00:00",
+      "entries": [
+        {
+          "cgroup": "0::/system.slice/c06-5170363a2cd5.scope",
+          "cmdline": "/opt/sxag-c06/venv/bin/python /run/sxag-c06/5170363a-2cd5-4f88-9b2a-decb4eb34375/code/driver.py",
+          "pid": 86424,
+          "uid": 1003
+        }
+      ],
+      "label": "during"
+    },
+    {
+      "at": "2026-12-23T04:23:30.298611+00:00",
+      "entries": [],
+      "label": "end"
+    }
+  ],
+  "version": 1
+}

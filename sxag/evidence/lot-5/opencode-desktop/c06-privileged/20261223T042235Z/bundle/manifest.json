@@ -1,0 +1,18 @@
+{
+  "files": {
+    "c06-linux-proof.json": "5788d49df51eb1977e6989d0ec2a9581c9638c8271a4fdd9b263a8f43bcec404",
+    "driver-evidence.json": "8206c555607b802e605d1431adc1440c778ffc77a24867c7eef46891c8741172",
+    "driver.log": "de7cebfb355a3fa5cc91d6bd011a1967615ac99abcb4d155781a470d09e3ec8f",
+    "launcher-observations.json": "600272b80bfb8ecbaa26b63b8735084554a791d489d769abd11ede041f62511f",
+    "scratch/db-snapshot/c06net5170363a.db": "77859c80c1e5058fd5e342612ffad4a1fd43ff2f083e44f538f77db522ad9f5d",
+    "scratch/db-snapshot/c06sess5170363a.db": "39a7db5bd9f53a21674b38b1f90af74628a84c25a9b5049348e3ae50f37138af",
+    "scratch/db-snapshot/c06sess5170363a.db-shm": "fd4c9fda9cd3f9ae7c962b0ddf37232294d55580e1aa165aa06129b8549389eb",
+    "scratch/db-snapshot/c06sess5170363a.db-wal": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "scratch/descendants/desc-0.json": "25cf3d2d600df6a9073261d877b767be49320efa4a5c3abb96aad3ca0ba60785",
+    "scratch/descendants/desc-1.json": "78b7a0df5493436bc319793bed2855513b2aed4ec3422a7959189af3f3f70d57",
+    "scratch/driver-evidence.json": "8206c555607b802e605d1431adc1440c778ffc77a24867c7eef46891c8741172",
+    "scratch/e-new-events.json": "419f7a1e9000bdece9b854f7fb50d5806127e0dee2afdd289ca24dbeecde80c0",
+    "staging-manifest.json": "b32c175ae0f1e05b26c5f178ab5fcbdc37a7d905157679df38e6fe36dabd3b26",
+    "verdict.json": "53e32d96ef607935d7b3a5f9923bda79d80f006a20f25ad1ee3ebe12cf070989"
+  }
+}
