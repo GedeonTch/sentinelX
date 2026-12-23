@@ -266,3 +266,95 @@ def test_no_schema_change_and_legacy_whitelist_does_not_reserve(store):
         assert [tuple(r) for r in conn.execute("SELECT name,sql FROM sqlite_master ORDER BY name")] == before
     finally:
         conn.close()
+
+
+# ---------------------------------------------------------------------------
+# T23-B-SILENT-EVENT-STATE-01 — host_summary silent state
+# ---------------------------------------------------------------------------
+
+SILENT_IP = '192.0.2.99'
+PORTS_INIT = NetworkChange('host_ports_initialized', SILENT_IP, 'ports initialized', 'simulated',
+                           initial_ports=[22, 80], initial_ports_known=True)
+
+
+def _silent_event(now_iso: str) -> dict:
+    """Build a minimal persisted host_ports_initialized event record as stored by alerting."""
+    return {
+        'ip': SILENT_IP,
+        'whitelisted': False,
+        'notification': {'version': 1, 'state': 'silent', 'decided_at': now_iso},
+    }
+
+
+def test_silent_state_consumes_no_quota_slot(store):
+    """state='silent' must not increment displayed, masked, reserved, or unknown."""
+    c = AlertCounter(clock=store)
+    send(c, change=PORTS_INIT)
+    row = c.summary().get(SILENT_IP, {})
+    assert row.get('displayed', 0) == 0
+    assert row.get('masked', 0) == 0
+    assert row.get('reserved', 0) == 0
+    assert row.get('unknown', 0) == 0
+
+
+def test_silent_state_no_quota_slot_after_rebuild(store):
+    """After a NotificationWindow rebuild, state='silent' still consumes no slot."""
+    send(AlertCounter(clock=store), change=PORTS_INIT)
+    # Rebuild simulates a process restart
+    c2 = AlertCounter(clock=store)
+    c2.bind(NET)
+    row = c2.summary().get(SILENT_IP, {})
+    assert row.get('displayed', 0) == 0
+    assert row.get('masked', 0) == 0
+    assert row.get('reserved', 0) == 0
+    assert row.get('unknown', 0) == 0
+
+
+def test_silent_state_via_host_summary_directly(store):
+    """host_summary() ignores a raw 'silent' event injected directly."""
+    now_iso = store().isoformat()
+    db.sentinel_save_event(NET, 'silent-direct-1', 'host_ports_initialized',
+                           now_iso, None, _silent_event(now_iso), True)
+    summary = host_summary(db.sentinel_network_snapshot(NET)['events'], store())
+    row = summary.get(SILENT_IP, {})
+    assert row.get('displayed', 0) == 0
+    assert row.get('masked', 0) == 0
+    assert row.get('reserved', 0) == 0
+    assert row.get('unknown', 0) == 0
+
+
+def test_silent_does_not_affect_other_host_quota(store):
+    """A silent event for one IP does not consume a slot for another host."""
+    c = AlertCounter(clock=store)
+    send(c, change=PORTS_INIT)
+    # The normal host should still have all 3 slots available
+    row = c.summary().get(HOST, {})
+    assert row is None or row.get('available', 3) == 3
+
+
+def test_legacy_whitelisted_still_compatible(store):
+    """Historical events with state='whitelisted' (pre-T23-B-SILENT) still skip quota."""
+    now_iso = store().isoformat()
+    db.sentinel_save_event(NET, 'legacy-wl-silent-1', 'host_ports_initialized',
+                           now_iso, None,
+                           {'ip': SILENT_IP,
+                            'whitelisted': False,
+                            'notification': {'version': 1, 'state': 'whitelisted',
+                                             'decided_at': now_iso}},
+                           True)
+    summary = host_summary(db.sentinel_network_snapshot(NET)['events'], store())
+    row = summary.get(SILENT_IP, {})
+    assert row.get('displayed', 0) == 0
+    assert row.get('reserved', 0) == 0
+
+
+def test_genuine_whitelisted_event_state_is_whitelisted(store):
+    """A genuine whitelist-authorized event stores state='whitelisted', not 'silent'."""
+    from sentinel.whitelist import Whitelist
+    wl = Whitelist(allowed_new_hosts=[HOST])
+    send(AlertCounter(clock=store), change=NetworkChange('new_host', HOST, 'new host', 'test'),
+         whitelist=wl)
+    events = db.sentinel_get_events(NET)
+    wl_events = [e for e in events if e['details'].get('notification', {}).get('state') == 'whitelisted']
+    assert len(wl_events) == 1
+    assert wl_events[0]['details'].get('whitelisted') is True
