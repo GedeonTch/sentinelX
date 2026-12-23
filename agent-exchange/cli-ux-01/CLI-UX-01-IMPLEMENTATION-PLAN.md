@@ -1,7 +1,7 @@
 # CLI-UX-01 — Plan d'implémentation : Harmonisation globale de la CLI SentinelX
 
 **Branche de référence :** `a4-arena`  
-**HEAD connu :** `73303f0472b64cf8595cb0c3481374893605d2a6`  
+**HEAD connu :** `73303f0472b64cf8595cb0c3481374893605d2a6`
 **Date :** 2026-12-23  
 **Statut :** READ ONLY — Plan pour approbation propriétaire
 
