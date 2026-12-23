@@ -119,15 +119,19 @@ The five T24 reservations are explicitly preserved and not addressed by this int
 
 | Item | Value |
 |---|---|
-| Integration branch HEAD | `c7ed823927ce0747b451a3f597115c4c5e9b15ce` |
-| origin/a4-arena HEAD (after push) | `c7ed823927ce0747b451a3f597115c4c5e9b15ce` |
-| Source branch `t24/final-validation` | Retained (not deleted) |
+| Merge commit (T24 into a4-arena) | `c7ed823927ce0747b451a3f597115c4c5e9b15ce` |
+| Integration report commit | `b4cd1b8` |
+| Update merge (onto current a4-arena) | `be6772fdfb1ad2bd1ec7e913daf3441da639004f` |
+| **Final HEAD on `origin/a4-arena`** | **`be6772fdfb1ad2bd1ec7e913daf3441da639004f`** |
+| Source branch `t24/final-validation` | Retained at `64dda32e9b4d2f63a33c38b64f046055671089e2` (not deleted) |
+
+**Note on update merge:** Between the initial merge of T24 and the push, 54 commits were added to `origin/a4-arena` by other integrations (sxag, tool-01, cli-ux-01, netid). None touched `recon/dns_enum.py` or the T24 scope. A second merge commit (`be6772f`) was created to incorporate those commits before pushing, keeping the push as a fast-forward to the remote.
 
 ---
 
 ## Sync Status
 
-Fast-forward push from integration branch to `origin/a4-arena`. Local and remote HEADs equal after push.
+Local HEAD `be6772fdfb1ad2bd1ec7e913daf3441da639004f` equals `origin/a4-arena` after push. Verified by `git fetch origin && git rev-parse origin/a4-arena`.
 
 ---
 
