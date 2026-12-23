@@ -14,8 +14,10 @@ et rend le verdict selon la matrice C8 §7.4 / plan C.2.1 :
 
 - toute isolation non établie => `BLOCKED` ;
 - driver inachevé ou preuve non authentifiée => `BLOCKED` ;
-- cas C confirmé (incohérence constatée) => `FAIL` ;
+- échec d'un cas positif A/B ou plusieurs cas C => `FAIL` ;
 - événement non attribuable ou delta incohérent => `BLOCKED` ;
+- cas C unique classé `FAIL` = détection négative attendue (conservée `FAIL`
+  dans sa classification) ; la qualification positive reste `PASS` ;
 - sinon => `PASS`.
 
 Il écrit `c06-linux-proof.json` (document de preuve strict), `verdict.json`
@@ -32,7 +34,6 @@ from __future__ import annotations
 import datetime as dt
 import errno
 import fcntl
-import hashlib
 import json
 import os
 import re
@@ -118,9 +119,10 @@ FIXED_LIMITATIONS = (
     "lancement unique contrainte par le verrou root, les relevés ne sont que "
     "complémentaires.",
     "le scénario C est construit volontairement (API réelles : événement et "
-    "Finding persistés, liaison non appelée) : son verdict FAIL démontre la "
-    "capacité de détection du classifieur, ce n'est pas un défaut du produit ; "
-    "la vraie pipeline (scénarios A et B) lie les Findings correctement.",
+    "Finding persistés, liaison non appelée) : sa classification FAIL est la "
+    "détection négative attendue, conservée FAIL dans la preuve, ce n'est pas "
+    "un défaut du produit ; le verdict global PASS qualifie les cas positifs "
+    "A/B et exige exactement un cas C FAIL (jamais de conversion d'un FAIL réel).",
     "l'absence de session interactive est vérifiée par le shell nologin, le "
     "mot de passe verrouillé, lastlog, who et l'absence de clés/cron/at/services "
     "user ; le journal binaire complet du système n'est pas parcouru.",
@@ -145,7 +147,7 @@ def _get(container, name, default=None):
     return container.get(name, default)
 
 
-def _ok(row: dict, check_id: str, detail: str) -> dict:
+def _ok(check_id: str, detail: str) -> dict:
     return {"id": check_id, "status": "PASS", "detail": detail}
 
 
@@ -254,7 +256,7 @@ def check_i01_account(obs: dict) -> dict:
         problems.append("HOME du compte non supprimé")
     if problems:
         return _fail("I01", "; ".join(problems))
-    return _ok({}, "I01",
+    return _ok("I01",
               "compte %s unique (uid %s), absent avant, supprimé après, HOME retiré"
               % (name, account.get("uid")))
 
@@ -290,7 +292,7 @@ def check_i02_no_human_use(obs: dict, payload: object) -> dict:
         problems.append("preuve du driver absente : usage du compte non établi")
     if problems:
         return _fail("I02", "; ".join(problems))
-    return _ok({}, "I02",
+    return _ok("I02",
               "compte sans usage humain ni automatique : shell nologin, mot de passe "
               "verrouillé, aucune clé/cron/at/service, jamais connecté, aucune session")
 
@@ -341,7 +343,7 @@ def check_i03_launcher(obs: dict) -> dict:
                     problems.append("juge de confiance : %s non conforme (root-owned/empreinte)" % name)
     if problems:
         return _fail("I03", "; ".join(problems))
-    return _ok({}, "I03",
+    return _ok("I03",
               "lanceur %s root:root 0755, parents non inscriptibles, empreinte "
               "%s conforme ; juge de confiance %s root:root 0444, empreintes conformes "
               "(code du dépôt jamais exécuté en root)"
@@ -364,7 +366,7 @@ def check_i04_lock_file(obs: dict) -> dict:
         problems.append("mode du verrou %r attendu 0o600" % (lock.get("mode"),))
     if problems:
         return _fail("I04", "; ".join(problems))
-    return _ok({}, "I04", "verrou %s root:root 0600, fichier régulier, chemin unique" % LOCK_PATH)
+    return _ok("I04", "verrou %s root:root 0600, fichier régulier, chemin unique" % LOCK_PATH)
 
 
 def check_i05_no_other_path(obs: dict) -> dict:
@@ -395,7 +397,7 @@ def check_i05_no_other_path(obs: dict) -> dict:
         problems.append("empreinte du fragment sudoers != enregistrement d'installation")
     if problems:
         return _fail("I05", "; ".join(problems))
-    return _ok({}, "I05",
+    return _ok("I05",
               "voie d'élévation C06 étroite : règle unique limitée au lanceur %r, "
               "sans NOPASSWD (mot de passe saisi par l'utilisateur dans son terminal, "
               "jamais consigné), visudo validé, aucun autre fragment ne vise c06. La "
@@ -451,7 +453,7 @@ def check_i06_lock_maintenance(obs: dict, lock_probe: object = None) -> dict:
                         % (lock_probe.get("detail") or lock_probe,))
     if problems:
         return _fail("I06", "; ".join(problems))
-    return _ok({}, "I06",
+    return _ok("I06",
               "verrou acquis avant le premier processus, second lancement refusé "
               "(sonde), fichier root:root 0600 intact au jugement, maintien confirmé "
               "par une sonde flock indépendante du juge pendant le scellement ; "
@@ -549,7 +551,7 @@ def check_i07_cgroup(obs: dict, payload: object) -> dict:
                                     % (descendant.get("pid"), descendant.get("cgroup")))
     if problems:
         return _fail("I07", "; ".join(problems))
-    return _ok({}, "I07",
+    return _ok("I07",
               "scope %s dédié (ControlGroup %r vérifié, sysfs %s), Delegate=no, CapEff "
               "nul, cgroup.procs suivi au démarrage/pendant/fin, descendants setsid+double "
               "fork rattachés par le noyau (%d relevés)"
@@ -584,7 +586,7 @@ def check_i08_no_outsider(obs: dict) -> dict:
                     problems.append("processus %s hors du groupe: %r" % (entry.get("pid"), entry.get("cgroup")))
     if problems:
         return _fail("I08", "; ".join(problems))
-    return _ok({}, "I08",
+    return _ok("I08",
               "aucun processus du UID du run hors du groupe sur toute la fenêtre "
               "(scans start/during/end, %d échantillons pendant)"
               % len([s for s in scans if s.get("label") == "during"]))
@@ -618,7 +620,7 @@ def check_i09_verified_termination(obs: dict, payload: object) -> dict:
         problems.append("suppression du compte ou du HOME non vérifiée")
     if problems:
         return _fail("I09", "; ".join(problems))
-    return _ok({}, "I09",
+    return _ok("I09",
               "fin vérifiée (groupe vide, aucun processus résiduel, sortie %s) avant "
               "suppression du compte, du HOME et du répertoire" % (exit_code,))
 
@@ -688,7 +690,7 @@ def check_i10_database(obs: dict, payload: object) -> dict:
             problems.append("audit root : base de session absente")
     if problems:
         return _fail("I10", "; ".join(problems))
-    return _ok({}, "I10",
+    return _ok("I10",
               "bases temporaires dédiées vérifiées doublement : PRAGMA database_list + "
               "realpath + stat côté driver (0600, sous HOME, requête exacte) et audit "
               "root indépendant des fichiers présents")
@@ -713,7 +715,8 @@ def build_isolation(obs: dict, payload: object, lock_probe: object = None) -> li
     ]
 
 
-def build_functional(obs: dict, payload: object, envelope_error: object) -> dict:
+def build_functional(obs: dict, payload: object, envelope_error: object,
+                     classifications: list) -> dict:
     driver = _get(obs, "driver") if isinstance(obs, dict) else {}
     driver_exit = _get(driver, "exit_code")
     completed = (
@@ -727,23 +730,24 @@ def build_functional(obs: dict, payload: object, envelope_error: object) -> dict
     if isinstance(payload, dict):
         expected = payload.get("expected_event_count", 0)
         e_new_ids = payload.get("e_new_ids") or []
-        e_new_rows = payload.get("e_new_rows") or []
         findings = payload.get("findings") or []
     else:
         expected = 0
         e_new_ids = []
-        e_new_rows = []
         findings = []
+    counts = {"A": 0, "B": 0, "C": 0, "UNATTRIBUTABLE": 0}
+    for row in classifications:
+        counts[row["case"]] = counts.get(row["case"], 0) + 1
     return {
         "driver_exit_code": driver_exit if isinstance(driver_exit, int) else -1,
         "driver_completed": bool(completed),
         "expected_events": expected if isinstance(expected, int) else 0,
         "e_new_events": len(e_new_ids),
         "findings_count": len(findings) if isinstance(findings, list) else 0,
-        "cases_a": 0,
-        "cases_b": 0,
-        "cases_c": 0,
-        "unattributable": 0,
+        "cases_a": counts["A"],
+        "cases_b": counts["B"],
+        "cases_c": counts["C"],
+        "unattributable": counts["UNATTRIBUTABLE"],
     }
 
 
@@ -755,8 +759,7 @@ def build_classifications(payload: object) -> tuple:
     rows = payload.get("e_new_rows") or []
     ids = payload.get("e_new_ids") or []
     findings = payload.get("findings") or []
-    claims = payload.get("scenario_claims") or {}
-    classifications = [classify_event(row, findings, claims) for row in rows if isinstance(row, dict)]
+    classifications = [classify_event(row, findings) for row in rows if isinstance(row, dict)]
     if sorted(str(item) for item in ids) != sorted(str(row.get("id")) for row in rows):
         classifications.append({
             "event_id": "<delta-interne>",
@@ -850,12 +853,8 @@ def verify_run(run_dir: Path, nonce: str, lock_probe: object = None) -> tuple:
     if lock_probe is None:
         lock_probe = probe_lock_held(LOCK_PATH)
     isolation = build_isolation(obs, payload, lock_probe)
-    functional = build_functional(obs, payload, envelope_error)
-    classifications, counts = build_classifications(payload)
-    functional["cases_a"] = counts["A"]
-    functional["cases_b"] = counts["B"]
-    functional["cases_c"] = counts["C"]
-    functional["unattributable"] = counts["UNATTRIBUTABLE"]
+    classifications, _counts = build_classifications(payload)
+    functional = build_functional(obs, payload, envelope_error, classifications)
 
     verdict, code = decide_verdict(isolation, functional, classifications)
     if errors:

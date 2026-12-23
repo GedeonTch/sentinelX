@@ -8,8 +8,9 @@ Ce module est la mémoire du contrat pour le Lot 4B :
 - classification des événements de `E_new` en cas A, B ou C (plan C.2.1) par
   delta d'identifiants, jamais par horodatage ;
 - checklist d'isolation (I01–I10, table des preuves C8 §7.4) ;
-- matrice de verdicts : isolation incomplète => `BLOCKED` ; isolation complète +
-  cas C confirmé => `FAIL` ; isolation complète + fonctionnel complet => `PASS`.
+- matrice de verdicts : isolation incomplète => `BLOCKED` ; échec d'un cas positif
+  A/B ou plusieurs cas C => `FAIL` ; cas C unique classé `FAIL` = détection négative
+  attendue, conservée `FAIL` dans sa classification, qualification positive `PASS`.
 
 Autonome côté dépendances : bibliothèque standard seule. Imports relatifs au
 paquet, avec repli en import absolu pour le mode script (`verify.py` exécuté
@@ -279,15 +280,13 @@ def validate_verdict_document(doc: object) -> dict:
     return doc
 
 
-def classify_event(event: dict, findings: list, claims: dict) -> dict:
+def classify_event(event: dict, findings: list) -> dict:
     """Classe un événement de `E_new` en cas A, B ou C (plan C.2.1).
 
     `event` : ligne brute {id, timestamp, type, asset_id, details (dict parsé),
     resolved}. `findings` : Findings persistés relus par la porte certifiée.
-    `claims` : claims du scénario (non make-types : ce module juge, le driver
-    déclare). Le classement utilise le type, l'état whitelist, l'appartenance au
-    delta et la présence réelle du Finding lié — jamais l'intention ni
-    l'horodatage.
+    Le classement utilise le type, l'état whitelist, l'appartenance au delta et
+    la présence réelle du Finding lié — jamais l'intention ni l'horodatage.
     """
     reasons = []
     event_id = event.get("id")
@@ -416,13 +415,17 @@ def classify_event(event: dict, findings: list, claims: dict) -> dict:
 
 
 def decide_verdict(isolation: list, functional: dict, classifications: list) -> tuple:
-    """Matrice de verdicts C8 §7.4 / plan C.2.1.
+    """Matrice de verdicts C8 §7.4 / plan C.2.1 — qualification positive.
 
     - toute isolation non PASS => `BLOCKED` (l'isolation n'est pas établie ;
       permissions ou relevés seuls ne donnent jamais PASS) ;
     - driver inachevé ou preuve non authentifiée => `BLOCKED` ;
-    - cas C confirmé (ou toute violation fonctionnelle constatée) => `FAIL` ;
+    - échec d'un cas positif A/B, ou plus d'un cas C (incohérence réelle
+      inattendue) => `FAIL` ;
     - événement non attribuable ou delta incohérent => `BLOCKED` ;
+    - cas C unique classé `FAIL` = détection négative attendue : ce `FAIL`
+      reste réel dans sa classification, la qualification positive qui
+      l'accompagne reste `PASS` ;
     - sinon => `PASS`.
     """
     blocked_reasons = []
@@ -435,16 +438,26 @@ def decide_verdict(isolation: list, functional: dict, classifications: list) -> 
     if not functional["driver_completed"]:
         return "BLOCKED", VERDICT_CODES["BLOCKED"]
 
-    fail_reasons = [
-        "%s (%s) : %s" % (row["event_id"], row["case"], "; ".join(row["reasons"]))
-        for row in classifications if row["verdict"] == "FAIL"
-    ]
+    fail_reasons = []
+    case_c_fails = 0
+    for row in classifications:
+        if row["verdict"] != "FAIL":
+            continue
+        if row["case"] == "C":
+            case_c_fails += 1
+            continue
+        fail_reasons.append(
+            "%s (%s) : %s" % (row["event_id"], row["case"], "; ".join(row["reasons"]))
+        )
+    if case_c_fails > 1:
+        fail_reasons.append("plusieurs cas C FAIL : incohérence réelle inattendue")
     if fail_reasons:
         return "FAIL", VERDICT_CODES["FAIL"]
 
     blocked_event_reasons = [
         "%s : %s" % (row["event_id"], "; ".join(row["reasons"]))
-        for row in classifications if row["verdict"] == "BLOCKED"
+        for row in classifications
+        if row["verdict"] == "BLOCKED" or (row["case"] == "C" and row["verdict"] != "FAIL")
     ]
     if blocked_event_reasons:
         return "BLOCKED", VERDICT_CODES["BLOCKED"]

@@ -27,7 +27,6 @@ RUNTIME_PYTHON = RUNTIME_VENV + "/bin/python"
 TRUSTED_DIR = RUNTIME_ROOT + "/trusted"
 TRUSTED_FILES = ("verify.py", "proof.py", "constants.py")
 LOCK_PATH = "/run/lock/sxag-c06-run.lock"
-LOCK_DIR = "/run/lock"
 STAGING_ROOT = "/run/sxag-c06"
 NOLOGIN = "/usr/sbin/nologin"
 

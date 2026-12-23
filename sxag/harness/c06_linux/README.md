@@ -89,21 +89,28 @@ retire le répertoire installé.
   (état documenté « liaison non fatale absente ») → `FAIL`. Le driver reproduit
   cet état via les APIs réelles ; la classification le détecte côté root.
 
-Un run réel contenant le cas C construit rend donc un verdict global `FAIL` par
-conception : c'est une **détection démontrée**, pas une régression. Les
-contrôles d'isolation I01–I10 peuvent être intégralement `PASS` dans ce run.
+Le cas C reste donc un **`FAIL` réel dans sa classification** : c'est la
+**détection négative attendue**, pas une régression. La qualification positive
+(A et B) est évaluée séparément ; le cas C unique classé `FAIL` ne la fait pas
+échouer, mais un cas A/B en échec ou plusieurs cas C produisent un `FAIL`.
+Les contrôles d'isolation I01–I10 peuvent être intégralement `PASS` dans ce run.
 
 ## Verdicts
 
 | Verdict   | Code | Sens                                                        |
 |-----------|------|-------------------------------------------------------------|
-| `PASS`    | 0    | toutes les isolation + validations fonctionnelles démontrées |
-| `FAIL`    | 1    | échec fonctionnel (cas C confirmé, incohérence)              |
-| `BLOCKED` | 2    | garanties/preuves non établies (isolation, verrou, compte,driver incomplet…) |
+| `PASS`    | 0    | isolation établie + cas positifs A/B réussis + exactement un cas C détecté `FAIL` (ou aucun cas C pour une qualification strictement positive) |
+| `FAIL`    | 1    | échec d'un cas positif A/B ou plusieurs cas C (incohérence réelle inattendue) |
+| `BLOCKED` | 2    | garanties/preuves non établies (isolation, verrou, compte, driver incomplet…) |
 
 Matrice `decide_verdict` : toute isolation non-`PASS` → `BLOCKED` ; driver
-incomplet/non authentifié → `BLOCKED` ; toute classification `FAIL` → `FAIL` ;
-toute classification `BLOCKED` ou delta incohérent → `BLOCKED` ; sinon `PASS`.
+incomplet/non authentifié → `BLOCKED` ; classification A/B `FAIL` ou plus d'un
+cas C `FAIL` → `FAIL` ; classification `BLOCKED` ou delta incohérent →
+`BLOCKED` ; sinon `PASS`. La ligne de classification du cas C conserve son
+verdict `FAIL` dans la preuve.
+
+La gate Lot 6 exige en plus une preuve C06 `PASS`, les cas A/B présents et un
+seul cas C classé `FAIL` (détection négative démontrée).
 
 ## Installation et exécution
 

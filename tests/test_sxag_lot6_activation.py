@@ -232,26 +232,35 @@ def _write_c06_bundle(root: Path, *, verdict: str = "PASS") -> Path:
         "unattributable": 0,
     }
     classifications = []
-    if verdict == "FAIL":
+    positive_rows = [
+        ("new_host", "A"), ("new_port", "A"), ("mac_change", "A"),
+        ("host_not_observed", "B"), ("new_host", "B"), ("host_ports_initialized", "B"),
+    ]
+    for index, (event_type, case) in enumerate(positive_rows, start=1):
+        row_verdict = "PASS"
+        reasons = ["cas positif verifie"]
+        if verdict == "FAIL" and index == 1:
+            row_verdict = "FAIL"
+            reasons = ["echec reel du cas positif A"]
         classifications.append(
             {
-                "event_id": "e-1",
-                "event_type": "new_host",
-                "case": "C",
-                "verdict": "FAIL",
-                "reasons": ["scenario C negatif attendu"],
+                "event_id": "e-%d" % index,
+                "event_type": event_type,
+                "case": case,
+                "verdict": row_verdict,
+                "reasons": reasons,
             }
         )
-    else:
-        classifications.append(
-            {
-                "event_id": "e-1",
-                "event_type": "new_host",
-                "case": "A",
-                "verdict": "PASS",
-                "reasons": ["Finding cree et lie"],
-            }
-        )
+    # Detection negative attendue : cas C conserve son verdict FAIL.
+    classifications.append(
+        {
+            "event_id": "e-c",
+            "event_type": "new_host",
+            "case": "C",
+            "verdict": "FAIL",
+            "reasons": ["scenario C negatif attendu"],
+        }
+    )
     computed_verdict, _ = c06_proof.decide_verdict(isolation, functional, classifications)
     assert computed_verdict == verdict
     context = {
@@ -515,6 +524,16 @@ def test_activation_is_idempotent_and_refuses_other_authorization(tmp_path):
 
 
 # ------------------------------------------------------- preuves C06 / C11
+
+def test_c06_pass_bundle_keeps_negative_case_c_fail(tmp_path):
+    fx = _fixture(tmp_path)
+    c06 = verify_c06_bundle(fx["c06_dir"])
+    assert c06["result"] == "PASS"
+    proof = json.loads((fx["c06_dir"] / "c06-linux-proof.json").read_text(encoding="utf-8"))
+    case_c = [row for row in proof["event_classifications"] if row["case"] == "C"]
+    assert len(case_c) == 1
+    assert case_c[0]["verdict"] == "FAIL"
+
 
 def test_c06_fail_bundle_is_never_converted_to_pass(tmp_path):
     fx = _fixture(tmp_path, c06_verdict="FAIL")

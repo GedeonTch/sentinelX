@@ -581,7 +581,7 @@ def test_envelope_rejects_malformed():
 def test_case_a_pass():
     finding = make_finding()
     event = make_event("new_host", finding_id=finding["id"], notification_state="confirmed")
-    result = classify_event(event, [finding], {})
+    result = classify_event(event, [finding])
     assert result["case"] == "A"
     assert result["verdict"] == "PASS"
 
@@ -589,7 +589,7 @@ def test_case_a_pass():
 def test_case_a_severity_and_target_checked():
     finding = make_finding(severity="high")  # new_host attendu medium
     event = make_event("new_host", finding_id=finding["id"])
-    result = classify_event(event, [finding], {})
+    result = classify_event(event, [finding])
     assert result["case"] == "A"
     assert result["verdict"] == "FAIL"
     assert any("sévérité" in reason for reason in result["reasons"])
@@ -597,7 +597,7 @@ def test_case_a_severity_and_target_checked():
 
 def test_case_a_finding_id_unmatched():
     event = make_event("new_host", finding_id=str(uuid.uuid4()))
-    result = classify_event(event, [make_finding()], {})
+    result = classify_event(event, [make_finding()])
     assert result["case"] == "A"
     assert result["verdict"] == "FAIL"
 
@@ -606,7 +606,7 @@ def test_case_a_new_port_high():
     finding = make_finding(module="sentinel.new_port", target_ip="192.0.2.11", severity="high")
     event = make_event("new_port", ip="192.0.2.11", finding_id=finding["id"],
                        extra_details={"port": 8080})
-    result = classify_event(event, [finding], {})
+    result = classify_event(event, [finding])
     assert result["case"] == "A"
     assert result["verdict"] == "PASS"
 
@@ -614,7 +614,7 @@ def test_case_a_new_port_high():
 def test_case_b_whitelisted_pass():
     event = make_event("new_host", ip="192.0.2.14", resolved=1, whitelisted=True,
                        notification_state="whitelisted")
-    result = classify_event(event, [], {})
+    result = classify_event(event, [])
     assert result["case"] == "B"
     assert result["verdict"] == "PASS"
 
@@ -622,7 +622,7 @@ def test_case_b_whitelisted_pass():
 def test_case_b_whitelisted_with_finding_fails():
     event = make_event("new_host", ip="192.0.2.14", resolved=1, whitelisted=True,
                        finding_id=str(uuid.uuid4()), notification_state="whitelisted")
-    result = classify_event(event, [], {})
+    result = classify_event(event, [])
     assert result["case"] == "B"
     assert result["verdict"] == "FAIL"
 
@@ -632,7 +632,7 @@ def test_case_b_whitelisted_ignores_other_asset_finding():
     finding = make_finding(module="sentinel.new_host", target_ip="192.0.2.10")
     event = make_event("new_host", ip="192.0.2.14", resolved=1, whitelisted=True,
                        notification_state="whitelisted")
-    result = classify_event(event, [finding], {})
+    result = classify_event(event, [finding])
     assert result["case"] == "B"
     assert result["verdict"] == "PASS"
 
@@ -640,14 +640,14 @@ def test_case_b_whitelisted_ignores_other_asset_finding():
 def test_case_b_observation_pass():
     event = make_event("host_not_observed", ip="192.0.2.13", resolved=0,
                        notification_state="confirmed")
-    result = classify_event(event, [], {})
+    result = classify_event(event, [])
     assert result["case"] == "B"
     assert result["verdict"] == "PASS"
 
 
 def test_case_b_observation_with_finding_id_fails():
     event = make_event("host_not_observed", resolved=0, finding_id=str(uuid.uuid4()))
-    result = classify_event(event, [], {})
+    result = classify_event(event, [])
     assert result["case"] == "B"
     assert result["verdict"] == "FAIL"
 
@@ -656,7 +656,7 @@ def test_case_b_silent_pass():
     event = make_event("host_ports_initialized", resolved=1, whitelisted=False,
                        notification_state="whitelisted",
                        extra_details={"initial_ports": [22, 80], "initial_ports_known": True})
-    result = classify_event(event, [], {})
+    result = classify_event(event, [])
     assert result["case"] == "B"
     assert result["verdict"] == "PASS"
 
@@ -664,7 +664,7 @@ def test_case_b_silent_pass():
 def test_case_b_silent_wrong_resolved_fails():
     event = make_event("host_ports_initialized", resolved=0, whitelisted=False,
                        notification_state="whitelisted")
-    result = classify_event(event, [], {})
+    result = classify_event(event, [])
     assert result["verdict"] == "FAIL"
 
 
@@ -672,7 +672,7 @@ def test_case_c_orphan_finding_confirmed():
     finding = make_finding(module="sentinel.new_host", target_ip="192.0.2.15")
     event = make_event("new_host", ip="192.0.2.15", resolved=0,
                        notification_state="confirmed")  # pas de finding_id
-    result = classify_event(event, [finding], {})
+    result = classify_event(event, [finding])
     assert result["case"] == "C"
     assert result["verdict"] == "FAIL"
     assert any("liaison absente" in reason for reason in result["reasons"])
@@ -680,7 +680,7 @@ def test_case_c_orphan_finding_confirmed():
 
 def test_case_c_no_finding_at_all():
     event = make_event("new_host", ip="192.0.2.16", resolved=0)
-    result = classify_event(event, [], {})
+    result = classify_event(event, [])
     assert result["case"] == "C"
     assert result["verdict"] == "FAIL"
 
@@ -689,14 +689,14 @@ def test_case_c_does_not_consume_other_asset_finding():
     # Un Finding d'un autre asset ne confirme pas le cas C.
     finding = make_finding(module="sentinel.new_host", target_ip="192.0.2.99")
     event = make_event("new_host", ip="192.0.2.15", resolved=0)
-    result = classify_event(event, [finding], {})
+    result = classify_event(event, [finding])
     assert result["case"] == "C"
     assert result["verdict"] == "FAIL"
 
 
 def test_unattributable_unknown_type():
     event = make_event("type_inconnu", resolved=0)
-    result = classify_event(event, [], {})
+    result = classify_event(event, [])
     assert result["case"] == "UNATTRIBUTABLE"
     assert result["verdict"] == "BLOCKED"
 
@@ -704,7 +704,7 @@ def test_unattributable_unknown_type():
 def test_unattributable_missing_detail_key():
     event = make_event("new_host", resolved=0)
     event["details"].pop("whitelisted")
-    result = classify_event(event, [], {})
+    result = classify_event(event, [])
     assert result["case"] == "UNATTRIBUTABLE"
     assert result["verdict"] == "BLOCKED"
 
@@ -712,7 +712,7 @@ def test_unattributable_missing_detail_key():
 def test_unattributable_details_not_dict():
     event = make_event("new_host", resolved=0)
     event["details"] = "illisible"
-    result = classify_event(event, [], {})
+    result = classify_event(event, [])
     assert result["case"] == "UNATTRIBUTABLE"
     assert result["verdict"] == "BLOCKED"
 
@@ -748,12 +748,27 @@ def test_verdict_matrix_driver_incomplete_blocked():
     assert verdict == "BLOCKED"
 
 
-def test_verdict_matrix_case_c_fail():
+def test_verdict_matrix_expected_case_c_negative_detection_passes():
     classifications = pass_classification() + [{
         "event_id": str(uuid.uuid4()), "event_type": "new_host", "case": "C",
         "verdict": "FAIL", "reasons": ["liaison absente, incohérence confirmée"],
     }]
-    functional = make_functional(expected_events=3, e_new_events=3, cases_a=1, cases_b=1, cases_c=1)
+    functional = make_functional(expected_events=2, e_new_events=2, cases_a=1, cases_b=1, cases_c=1)
+    verdict, code = decide_verdict(make_isolation(), functional, classifications)
+    assert verdict == "PASS"
+    assert code == 0
+    assert classifications[-1]["verdict"] == "FAIL"
+
+
+def test_verdict_matrix_multiple_case_c_fails():
+    classifications = pass_classification() + [{
+        "event_id": "c-1", "event_type": "new_host", "case": "C",
+        "verdict": "FAIL", "reasons": ["liaison absente"],
+    }, {
+        "event_id": "c-2", "event_type": "new_host", "case": "C",
+        "verdict": "FAIL", "reasons": ["liaison absente"],
+    }]
+    functional = make_functional(expected_events=3, e_new_events=3, cases_a=1, cases_b=0, cases_c=2)
     verdict, code = decide_verdict(make_isolation(), functional, classifications)
     assert verdict == "FAIL"
     assert code == 1
@@ -830,17 +845,23 @@ def test_verify_run_pass_without_case_c(tmp_path):
     assert proof_doc["evidence_files"]
 
 
-def test_verify_run_case_c_fail(tmp_path):
+def test_verify_run_positive_qualification_with_case_c_negative(tmp_path):
     from sxag.harness.c06_linux.verify import verify_run
 
+    event_a = make_event("new_host", ip="192.0.2.10")
+    finding_a = make_finding(module="sentinel.new_host", target_ip="192.0.2.10")
+    event_a["details"]["finding_id"] = finding_a["id"]
+    event_b = make_event("host_not_observed", ip="192.0.2.13", resolved=0)
     event_c = make_event("new_host", ip="192.0.2.15", resolved=0)
     orphan = make_finding(module="sentinel.new_host", target_ip="192.0.2.15")
+    rows = [event_a, event_b, event_c]
     payload = make_payload(
-        e_after=[event_c["id"]],
-        e_new_ids=[event_c["id"]],
-        e_new_rows=[event_c],
-        expected_event_count=1,
-        findings=[orphan],
+        e_before=[],
+        e_after=[event["id"] for event in rows],
+        e_new_ids=[event["id"] for event in rows],
+        e_new_rows=rows,
+        expected_event_count=3,
+        findings=[finding_a, orphan],
         descendants=[
             {"index": 0, "pid": 4243, "ppid": 1, "uid": 1001, "gid": 1001, "sid": 4243,
              "cgroup": "0::/system.slice/c06-3d1d6418ab5f.scope"},
@@ -867,11 +888,61 @@ def test_verify_run_case_c_fail(tmp_path):
     )
     write_run_bundle(tmp_path, make_obs(), payload)
     verdict, code, proof_doc, _, _ = verify_run(tmp_path, NONCE)
+    # Qualification positive PASS ; le cas C reste un FAIL réel dans sa preuve.
+    assert verdict == "PASS"
+    assert code == 0
+    assert proof_doc["functional"]["cases_a"] == 1
+    assert proof_doc["functional"]["cases_b"] == 1
+    assert proof_doc["functional"]["cases_c"] == 1
+    case_c = [row for row in proof_doc["event_classifications"] if row["case"] == "C"]
+    assert len(case_c) == 1
+    assert case_c[0]["verdict"] == "FAIL"
+
+
+def test_verify_run_case_a_failure_still_fails(tmp_path):
+    from sxag.harness.c06_linux.verify import verify_run
+
+    event_a = make_event("new_host", ip="192.0.2.10")
+    finding_a = make_finding(module="sentinel.new_host", target_ip="192.0.2.10", severity="high")
+    event_a["details"]["finding_id"] = finding_a["id"]
+    event_c = make_event("new_host", ip="192.0.2.15", resolved=0)
+    orphan = make_finding(module="sentinel.new_host", target_ip="192.0.2.15")
+    rows = [event_a, event_c]
+    payload = make_payload(
+        e_before=[],
+        e_after=[event["id"] for event in rows],
+        e_new_ids=[event["id"] for event in rows],
+        e_new_rows=rows,
+        expected_event_count=2,
+        findings=[finding_a, orphan],
+        descendants=[
+            {"index": 0, "pid": 4243, "ppid": 1, "uid": 1001, "gid": 1001, "sid": 4243,
+             "cgroup": "0::/system.slice/c06-3d1d6418ab5f.scope"},
+            {"index": 1, "pid": 4244, "ppid": 1, "uid": 1001, "gid": 1001, "sid": 4243,
+             "cgroup": "0::/system.slice/c06-3d1d6418ab5f.scope"},
+        ],
+        db_verification=[
+            {"role": "sentinel", "expected_path": "/home/c06-3d1d6418ab5f/.netlab/sentinel/x.db",
+             "pragma_path": "/home/c06-3d1d6418ab5f/.netlab/sentinel/x.db",
+             "realpath": "/home/c06-3d1d6418ab5f/.netlab/sentinel/x.db",
+             "paths_match": True,
+             "stat": {"path": "/home/c06-3d1d6418ab5f/.netlab/sentinel/x.db", "uid": 1001,
+                      "gid": 1001, "mode": "0o600"},
+             "under_home": True, "wal_shm": []},
+            {"role": "session", "expected_path": "/home/c06-3d1d6418ab5f/.netlab/sessions/y.db",
+             "pragma_path": "/home/c06-3d1d6418ab5f/.netlab/sessions/y.db",
+             "realpath": "/home/c06-3d1d6418ab5f/.netlab/sessions/y.db",
+             "paths_match": True,
+             "stat": {"path": "/home/c06-3d1d6418ab5f/.netlab/sessions/y.db", "uid": 1001,
+                      "gid": 1001, "mode": "0o600"},
+             "under_home": True, "wal_shm": []},
+            {"role": "home_scan", "stray_databases": []},
+        ],
+    )
+    write_run_bundle(tmp_path, make_obs(), payload)
+    verdict, code, _, _, _ = verify_run(tmp_path, NONCE)
     assert verdict == "FAIL"
     assert code == 1
-    assert proof_doc["functional"]["cases_c"] == 1
-    assert any(row["case"] == "C" and row["verdict"] == "FAIL"
-               for row in proof_doc["event_classifications"])
 
 
 def test_verify_run_missing_envelope_blocked(tmp_path):

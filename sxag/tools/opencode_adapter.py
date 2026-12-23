@@ -1204,11 +1204,12 @@ def validate_activation_authorization(
 def verify_c06_bundle(evidence_dir: Path) -> dict:
     """Verifie un bundle C06 complet, au-dela de la seule forme du verify-bundle.
 
-    La verification exige : manifeste de digests valide, preuve et verdict
-    coherents, verdict PASS, I01-I10 tous PASS, driver acheve sans erreur,
-    delta E_new coherent, aucune classification FAIL/BLOCKED et sortie PASS de
-    la matrice canonique `decide_verdict`. Un bundle FAIL reste FAIL et n'est
-    jamais converti en PASS.
+    La qualification positive exige : manifeste de digests valide, preuve et
+    verdict coherents, verdict PASS, I01-I10 tous PASS, driver acheve sans
+    erreur, delta E_new coherent, cas positifs A/B tous PASS et exactement un
+    cas C classe FAIL (detection negative attendue, conservee FAIL dans sa
+    classification), sortie PASS de la matrice canonique `decide_verdict`. Un
+    bundle FAIL reste FAIL et n'est jamais converti en PASS.
     """
     from sxag.harness.c06_linux import constants as c06_constants
     from sxag.harness.c06_linux import proof as c06_proof
@@ -1273,10 +1274,19 @@ def verify_c06_bundle(evidence_dir: Path) -> dict:
     for relative, expected in sorted(evidence_files.items()):
         if files.get(relative) != expected:
             reasons.append("preuve C06 non couverte par le manifeste: %s" % relative)
-    if _sha256_file(directory / "c06-linux-proof.json") != files.get("c06-linux-proof.json"):
-        reasons.append("empreinte de la preuve C06 divergente du manifeste")
 
     functional = proof_doc["functional"]
+    classifications = proof_doc["event_classifications"]
+    counts = {"A": 0, "B": 0, "C": 0, "UNATTRIBUTABLE": 0}
+    for row in classifications:
+        counts[row["case"]] = counts.get(row["case"], 0) + 1
+    if (
+        counts["A"] != functional["cases_a"]
+        or counts["B"] != functional["cases_b"]
+        or counts["C"] != functional["cases_c"]
+        or counts["UNATTRIBUTABLE"] != functional["unattributable"]
+    ):
+        reasons.append("compteurs C06 divergents des classifications: %r" % counts)
     if proof_doc["verdict"] != "PASS":
         reasons.append("verdict C06 non PASS: %s" % proof_doc["verdict"])
     if any(row["status"] != "PASS" for row in proof_doc["isolation"]):
@@ -1293,14 +1303,32 @@ def verify_c06_bundle(evidence_dir: Path) -> dict:
         )
     if functional["unattributable"] != 0:
         reasons.append("evenements C06 non attribuables: %r" % functional["unattributable"])
-    for name in ("cases_a", "cases_b", "cases_c"):
+    for name in ("cases_a", "cases_b"):
         if functional[name] < 1:
             reasons.append("scenario C06 %s non execute" % name)
-    if any(row["verdict"] != "PASS" for row in proof_doc["event_classifications"]):
-        reasons.append("classification C06 non PASS presente")
+    case_c_rows = [row for row in classifications if row["case"] == "C"]
+    if functional["cases_c"] != 1 or len(case_c_rows) != 1:
+        reasons.append(
+            "scenario C06 C: detection negative attendue exactement une fois "
+            "(cases_c=%r, classifications=%r)"
+            % (functional["cases_c"], len(case_c_rows))
+        )
+    elif case_c_rows[0]["verdict"] != "FAIL":
+        reasons.append(
+            "scenario C06 C: detection negative attendue FAIL, observee %r"
+            % case_c_rows[0]["verdict"]
+        )
+    for row in classifications:
+        if row["case"] == "C":
+            continue
+        if row["verdict"] != "PASS":
+            reasons.append(
+                "classification C06 non PASS presente: %s (%s)"
+                % (row["event_id"], row["verdict"])
+            )
     try:
         computed, _ = c06_proof.decide_verdict(
-            proof_doc["isolation"], functional, proof_doc["event_classifications"]
+            proof_doc["isolation"], functional, classifications
         )
     except Exception as exc:
         reasons.append("matrice de verdict C06 illisible: %s" % exc)

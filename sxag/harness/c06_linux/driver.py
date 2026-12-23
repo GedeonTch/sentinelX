@@ -476,32 +476,6 @@ def main() -> int:
         ]
         _log("Findings persistés relus: %d" % len(payload["findings"]))
 
-        payload["scenario_claims"] = {
-            "case_a": [
-                {"change_type": "new_host", "asset_ip": IP_A_HOST},
-                {"change_type": "new_port", "asset_ip": IP_A_PORT, "port": 8080},
-                {"change_type": "mac_change", "asset_ip": IP_A_MAC},
-            ],
-            "case_a_finding_ids": [finding.id for finding in shown_a],
-            "case_b": {
-                "observation": {"change_type": "host_not_observed", "asset_ip": IP_B_OBSERVATION},
-                "silent": {"change_type": "host_ports_initialized", "asset_ip": IP_B_SILENT},
-                "whitelisted": {"change_type": "new_host", "asset_ip": IP_B_WHITELISTED},
-            },
-            "case_c": {
-                "asset_ip": IP_CASE_C,
-                "claimed_event_id": event_id_c,
-                "claimed_finding_id": finding_c.id,
-                "link_called": False,
-            },
-            "shown_counts": {
-                "case_a": len(shown_a),
-                "case_b_observation": len(shown_b1),
-                "case_b_silent": len(shown_b2),
-                "case_b_whitelisted": len(shown_b3),
-            },
-        }
-
         # --- vérification des bases réellement ouvertes (étape 10) ----------
         home_real = os.path.realpath(home)
         db_verification = []
