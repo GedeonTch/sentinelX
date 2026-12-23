@@ -37,6 +37,19 @@ EVENT_MEMBERS = (
     "event_hash",
 )
 TRANSACTION_TYPES = ("PREPARE", "COMMIT", "RECOVERY_COMMIT", "TX_ABORT")
+# Lot 6 : evenements de gouvernance. Ils cloturent une transaction PREPARE a la
+# place de COMMIT lorsque l'operation est une transition controlee du catalogue
+# (activation, revocation, echec, rollback partiel, invalidation). Le type est
+# conserve tel quel dans `events.jsonl` ; aucun evenement anterieur n'est modifie.
+GOVERNANCE_EVENT_TYPES = (
+    "activation_authorized",
+    "activation_revoked",
+    "runtime_failure_recorded",
+    "rollback_partial",
+    "registry_revoked",
+    "activation_stale_recorded",
+)
+EVENT_TYPES = TRANSACTION_TYPES + GOVERNANCE_EVENT_TYPES
 DECLARED_ROLES = (
     "implementer",
     "manifest_author",
@@ -70,7 +83,7 @@ def build_event(
     """Construit un evenement complet et calcule son `event_hash`."""
     if not isinstance(seq, int) or isinstance(seq, bool) or seq < 1:
         raise BlockedError("seq invalide: %r" % (seq,))
-    if event_type not in TRANSACTION_TYPES:
+    if event_type not in EVENT_TYPES:
         raise BlockedError("event_type hors liste: %r" % (event_type,))
     for name, value in (
         ("journal_id", journal_id),

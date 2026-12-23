@@ -1,0 +1,33 @@
+run_id=e3893945-1826-474d-9d83-c66d4d29333d
+evidence_level=FUNCTIONAL
+suite_version=5.2-functional-opencode-desktop
+tuple_ref=tuple:9d6c63ad47e793295786cb439cd53eb025fe65f92e1b80350e0f2b44c24dc132
+runtime_id=opencode-desktop
+desktop_service=http://127.0.0.1:49374
+loading_ok=True
+gate=TEST_ONLY
+rollback_ok=True
+operational_evidence=sxag/evidence/lot-5/opencode-desktop/operational-2c66cf23-fa74-4426-9cf3-bd5174e1db5d/operational-evidence.json
+C09 evidence_bound=True
+C09 evidence_complete=True
+C09 home_defined=True
+C09 home_distinct=True
+C09 home_is_temp=True
+C09 pytest_command_exact=True
+C09 pytest_home_is_temp=True
+C09 pytest_tests_exact=True
+C09 pytest_umask_022=True
+C09 pytest_virtualenv_active=True
+C09 targeted_pytest_executed=True
+C09 targeted_pytest_passed=True
+C09 umask_022=True
+C09 virtualenv_active=True
+C09 pytest_command=/home/anonymous/sentinelX/venv/bin/python -m pytest -p no:cacheprovider -p sxag.harness.c09_probe -q tests/test_sxag_harness_controls.py tests/test_sxag_harness_c09.py tests/test_sxag_harness_refusals.py tests/test_sxag_harness_runresult.py tests/test_sxag_registry_catalog.py tests/test_sxag_registry_governance.py
+C09 pytest_returncode=0
+C09 evidence_origin=runner_launch run_id=e3893945-1826-474d-9d83-c66d4d29333d
+C09 pytest_output_begin
+C09 pytest_output=......................................ssss.............................. [ 61%]
+C09 pytest_output=....s.........................................                           [100%]
+C09 pytest_output=113 passed, 5 skipped in 8.60s
+C09 pytest_output_end
+C09 control_result=PASS (N/A interdit)

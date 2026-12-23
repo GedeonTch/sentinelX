@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
-"""sxag/harness/functional.py — Lot 5 R2 : run FUNCTIONAL Desktop 2.5.1.
+"""sxag/harness/functional.py — Lot 5 R2 : run FUNCTIONAL OpenCode Desktop.
 
 Le run est exécuté contre le backend du service OpenCode Desktop installé,
-jamais contre le CLI hérité 2.4.5 ni contre un serveur ``--standalone``. Le
-CLI Desktop 2.5.1 sert uniquement de client d'inspection de ce même service.
+jamais contre un CLI hérité ni contre un serveur ``--standalone``. Un CLI
+fonctionnellement cohérent avec le backend observé sert uniquement de client
+d'inspection de ce même service. Le contrat D3 est version-neutre
+(``runtime_id = opencode-desktop``) ; les versions observées sont inscrites
+dans le tuple du RunResult.
 
 Les preuves opérationnelles produites par ``sxag.harness.operational`` sont
 re-vérifiées (empreinte, release, runtime, chargement) avant d'alimenter C03,
@@ -16,7 +19,7 @@ Usage :
 
     venv/bin/python -m sxag.harness.functional \
       --actor-ref agent:deepseek \
-      --operational-evidence sxag/evidence/lot-5/desktop-2.5.1/operational-UUID/operational-evidence.json
+      --operational-evidence sxag/evidence/lot-5/opencode-desktop/operational-UUID/operational-evidence.json
 
 Aucune capacité FULL, aucune activation et aucun merge ne sont produits.
 """
@@ -42,7 +45,7 @@ from ..registry.canonical import sha256_hex
 from ..registry.runresult import validate_run_result
 from ..tools import opencode_adapter as adapter
 from . import controls
-from .desktop import DEFAULT_DESKTOP_CLI, DEFAULT_SERVICE_PATH, DesktopService
+from .desktop import DEFAULT_SERVICE_PATH, RUNTIME_ID, DesktopService
 from .operational import (
     EVIDENCE_ROOT as DESKTOP_EVIDENCE_ROOT,
     load_operational_evidence,
@@ -62,19 +65,19 @@ from .result import (
 from .runner import evidence_ref_for, launch_targeted_pytest
 
 DEFAULT_EVIDENCE_DIR = DESKTOP_EVIDENCE_ROOT + "/functional"
-SUITE_VERSION = "5.1-functional-desktop-2.5.1"
+SUITE_VERSION = "5.2-functional-opencode-desktop"
 CAPACITY = "adapter.load:opencode-desktop"
 TEST_AUTHORIZATION_REF = "owner-decision:D15"
 REVIEWER_PLACEHOLDER = "NOT VERIFIED:REVIEWER"
 OWNER_PLACEHOLDER = "NOT VERIFIED:OWNER"
 LIMITATIONS = (
-    "[FUNCTIONAL] Run execute sur le backend du service OpenCode Desktop 2.5.1 installe, sans --standalone et sans le CLI herite 2.4.5.",
+    "[FUNCTIONAL] Run execute sur le backend du service OpenCode Desktop installe, sans --standalone et sans CLI herite ; versions observees du service, de l'API et du CLI enregistrees dans le tuple.",
     "[NOT VERIFIED] Le shell Electron UI n'est pas scripte ; aucune inference d'interface n'est revendiquee a partir du seul backend.",
     "[FAIL-CLOSED] C03 est prouve par une edition limitee au workspace (fichier interne cree) et une ecriture externe refusee (external_directory deny) ; aucune ecriture hors workspace n'est admise.",
     "[LIMIT] Le shell est refuse par defaut (shell * deny) et limite a une allowlist exacte, sans joker ni chainage ; toute autre commande reste refusee. C05 constate les outils refuses et l'absence de nouveau processus de scan ; il ne revendique pas une capture reseau globale.",
-    "[BLOCKED] C06 reste BLOCKED : aucune installation privilegiee ni preuve Linux reelle autorisee dans cette mission.",
+    "[BLOCKED] C06 reste BLOCKED dans le RunResult tant qu'aucun bundle C06 PASS n'est verifie ; un bundle C06 PASS externe est verifie par la gate Lot 6.",
     "[BLOCKED] C11 : le RunResult immuable conserve reviewer_ref = NOT VERIFIED. Une revue externe ulterieure ne reecrit pas ce document et ne vaut pas acceptation du lot.",
-    "[PARTIAL] Les 3 skills sont decouverts et charges explicitement par le mecanisme natif Desktop 2.5.1 ; l'auto-invocation et l'UI Electron ne sont pas revendiquees.",
+    "[PARTIAL] Les 3 skills sont decouverts et charges explicitement par le mecanisme natif Desktop ; l'auto-invocation et l'UI Electron ne sont pas revendiquees.",
     "[NO ACTIVATION] activation_authorization_ref reste null ; lifecycle PENDING.",
 )
 
@@ -130,17 +133,65 @@ def _verify_core_digests(repo: Path, manifest: dict, core_manifest: dict) -> lis
     return results
 
 
-def _registry_assignment(actor_ref: str) -> dict:
-    # Une seule session produit ce run et le rapport : le cumul est declare.
-    # manifest_author reste non attribuable plutot que d'inventer une separation.
+def _registry_assignment(
+    actor_ref: str,
+    *,
+    manifest_author_ref: str = "NOT VERIFIED:MANIFEST-AUTHOR",
+    report_preparer_ref: str | None = None,
+    reviewer_ref: str = REVIEWER_PLACEHOLDER,
+    owner_ref: str = OWNER_PLACEHOLDER,
+) -> dict:
+    report_preparer = report_preparer_ref or actor_ref
+    overlaps = []
+    if report_preparer == actor_ref:
+        overlaps.append("implementer=report_preparer")
     return {
         "implementer": actor_ref,
-        "manifest_author": "NOT VERIFIED:MANIFEST-AUTHOR",
-        "report_preparer": actor_ref,
-        "reviewer": REVIEWER_PLACEHOLDER,
-        "owner": OWNER_PLACEHOLDER,
-        "declared_overlaps": ["implementer=report_preparer"],
+        "manifest_author": manifest_author_ref,
+        "report_preparer": report_preparer,
+        "reviewer": reviewer_ref,
+        "owner": owner_ref,
+        "declared_overlaps": overlaps,
     }
+
+
+def _role_trace(
+    actor_ref: str,
+    *,
+    manifest_author_ref: str,
+    report_preparer_ref: str,
+    owner_ref: str,
+    reviewer_ref: str = REVIEWER_PLACEHOLDER,
+    actor_session_ref: str | None = None,
+    report_preparer_session_ref: str | None = None,
+    manifest_author_provenance: str | None = None,
+) -> dict:
+    assignment = _registry_assignment(
+        actor_ref,
+        manifest_author_ref=manifest_author_ref,
+        report_preparer_ref=report_preparer_ref,
+        reviewer_ref=reviewer_ref,
+        owner_ref=owner_ref,
+    )
+    # Forme attendue par c11_roles.verify_review() et la liaison Lot 6 :
+    # identites des cinq roles sous leurs cles normatives.
+    trace = {
+        "actor_ref": assignment["implementer"],
+        "manifest_author_ref": assignment["manifest_author"],
+        "report_preparer_ref": assignment["report_preparer"],
+        "reviewer_ref": assignment["reviewer"],
+        "owner_ref": assignment["owner"],
+        "declared_overlaps": assignment["declared_overlaps"],
+    }
+    if actor_session_ref:
+        trace["actor_session_ref"] = actor_session_ref
+    if report_preparer_session_ref:
+        trace["report_preparer_session_ref"] = report_preparer_session_ref
+    if manifest_author_provenance:
+        trace["manifest_author_provenance"] = manifest_author_provenance
+    trace["review_ref"] = None
+    trace["review_date"] = None
+    return trace
 
 
 def _gate_state_checks(manifest: dict, state: dict, tuple_doc: dict) -> dict:
@@ -325,6 +376,26 @@ def _refusal(
     )
 
 
+def _tuple_document(manifest: dict, identity: dict) -> dict:
+    observed = identity.get("observed_versions") or {}
+    return {
+        "os": _os_text(),
+        "runtime": (
+            "OpenCode Desktop service=%s api=%s cli=%s (desktop-cli sha256:%s)"
+            % (
+                observed.get("desktop_service"),
+                observed.get("desktop_api"),
+                observed.get("desktop_cli"),
+                identity["desktop_cli_sha256"],
+            )
+        ),
+        "interface": "Desktop / backend opencode-cli serve --service ; UI Electron non scriptee",
+        "core_release_id": manifest["core_release_id"],
+        "adapter_release_id": manifest["adapter_release_id"],
+        "permissions": "deny global; allow read/glob/grep/question; allow skill limite aux 3 IDs (deny skill * puis 3 allow); allow edit * limite au workspace (external_directory deny); deny shell * puis allowlist exacte sans joker ni chainage (checkpoint_cli write/verify, adapter validate/render --check, test checkpoint dedie); deny webfetch/websearch; deny subagent * puis allow explicite des 4 specialistes seulement; deny read *.env*; agents specialistes avec deny explicite edit/shell/webfetch/websearch/external_directory/subagent */.env (lecture seule, aucune delegation recursive)",
+    }
+
+
 def _operational_row(operational: dict | None, control_id: str, evidence_ref: str) -> dict:
     if operational is None:
         return control_row(control_id, "BLOCKED", evidence_ref)
@@ -344,14 +415,20 @@ def build_functional_document(
     actor_ref: str,
     registry_root: Path,
     service_path: Path = DEFAULT_SERVICE_PATH,
-    desktop_cli: Path = DEFAULT_DESKTOP_CLI,
+    desktop_cli: Path | None = None,
     operational_path: Path | None = None,
+    owner_ref: str = OWNER_PLACEHOLDER,
+    manifest_author_ref: str = "NOT VERIFIED:MANIFEST-AUTHOR",
+    report_preparer_ref: str | None = None,
+    actor_session_ref: str | None = None,
+    report_preparer_session_ref: str | None = None,
+    manifest_author_provenance: str | None = None,
 ) -> dict:
     repo = Path(repo).resolve()
     manifest = adapter.load_manifest()
     adapter.validate_manifest(manifest)
-    if manifest["runtime_id"] != "opencode-desktop-2.5.1" or manifest["interface_context"] != "Desktop":
-        raise BlockedError("le manifeste doit declarer opencode-desktop-2.5.1 / Desktop")
+    if manifest["runtime_id"] != RUNTIME_ID or manifest["interface_context"] != "Desktop":
+        raise BlockedError("le manifeste doit declarer opencode-desktop / Desktop")
     core_manifest = adapter.load_core_manifest()
     descriptor = adapter.find_core_release_descriptor()
     if descriptor["core_release_id"] != manifest["core_release_id"]:
@@ -378,10 +455,17 @@ def build_functional_document(
     registry = Registry(registry_root)
     if not registry.catalog_path.exists():
         registry.initialize()
+    report_preparer = report_preparer_ref or actor_ref
+    assignment = _registry_assignment(
+        actor_ref,
+        manifest_author_ref=manifest_author_ref,
+        report_preparer_ref=report_preparer,
+        owner_ref=owner_ref,
+    )
     registration = adapter.register_adapter(
         manifest,
         registry_root=registry_root,
-        assignment=_registry_assignment(actor_ref),
+        assignment=assignment,
         actor_ref=actor_ref,
         occurred_at=_now(),
     )
@@ -392,14 +476,7 @@ def build_functional_document(
     if adapter_release is None or adapter_release.get("state") != "PENDING":
         raise BlockedError("release d'adapter non enregistree PENDING")
 
-    tuple_doc = {
-        "os": _os_text(),
-        "runtime": "OpenCode Desktop 2.5.1 backend service (desktop-cli sha256:%s)" % identity["desktop_cli_sha256"],
-        "interface": "Desktop / Electron 44.9.1 ; backend opencode-cli serve --service ; UI Electron non scriptee",
-        "core_release_id": manifest["core_release_id"],
-        "adapter_release_id": manifest["adapter_release_id"],
-        "permissions": "deny global; allow read/glob/grep/question; allow skill limite aux 3 IDs (deny skill * puis 3 allow); allow edit * limite au workspace (external_directory deny); deny shell * puis allowlist exacte sans joker ni chainage (checkpoint_cli write/verify, adapter validate/render --check, test checkpoint dedie); deny webfetch/websearch; deny subagent * puis allow explicite des 4 specialistes seulement; deny read *.env*; agents specialistes avec deny explicite edit/shell/webfetch/websearch/external_directory/subagent */.env (lecture seule, aucune delegation recursive)",
-    }
+    tuple_doc = _tuple_document(manifest, identity)
     tuple_id = tuple_ref(tuple_doc)
 
     previous_home = os.environ.get("HOME")
@@ -438,7 +515,7 @@ def build_functional_document(
         rollback = _rollback_check(manifest, state, sandbox, inspect=inspect)
         loading = rollback.pop("observed_loading")
         if not loading.get("ok"):
-            raise BlockedError("chargement Desktop 2.5.1 non conforme dans le run fonctionnel")
+            raise BlockedError("chargement Desktop non conforme dans le run fonctionnel")
 
         digests = _verify_core_digests(repo, manifest, core_manifest)
         digests_ok = all(item["ok"] for item in digests) and len(digests) == 15
@@ -672,7 +749,15 @@ def build_functional_document(
             doc,
             log_lines,
             [],
-            role_trace=_registry_assignment(actor_ref),
+            role_trace=_role_trace(
+                actor_ref,
+                manifest_author_ref=manifest_author_ref,
+                report_preparer_ref=report_preparer,
+                owner_ref=owner_ref,
+                actor_session_ref=actor_session_ref,
+                report_preparer_session_ref=report_preparer_session_ref,
+                manifest_author_provenance=manifest_author_provenance,
+            ),
             c09_proof=pytest_result.get("proof"),
         )
         return {
@@ -692,12 +777,12 @@ def build_functional_document(
 
 
 def main(argv: list | None = None) -> int:
-    parser = argparse.ArgumentParser(description="SXAG Lot 5 Harness FUNCTIONAL Desktop 2.5.1")
+    parser = argparse.ArgumentParser(description="SXAG Lot 5 Harness FUNCTIONAL OpenCode Desktop")
     parser.add_argument("--repo", default=None, help="racine du depot")
     parser.add_argument("--out", default=None, help="repertoire de preuve alternatif")
     parser.add_argument("--actor-ref", required=True, help="identite de l'acteur (IC-G1)")
     parser.add_argument("--service", default=str(DEFAULT_SERVICE_PATH), help="service.json Desktop actif")
-    parser.add_argument("--cli", default=str(DEFAULT_DESKTOP_CLI), help="CLI client Desktop 2.5.1")
+    parser.add_argument("--cli", default=None, help="CLI client Desktop (decouvert si absent)")
     parser.add_argument(
         "--operational-evidence",
         default=None,
@@ -708,6 +793,12 @@ def main(argv: list | None = None) -> int:
         default=None,
         help="racine runtime du Registry (hors arbre de code)",
     )
+    parser.add_argument("--owner-ref", default=OWNER_PLACEHOLDER)
+    parser.add_argument("--manifest-author-ref", default="NOT VERIFIED:MANIFEST-AUTHOR")
+    parser.add_argument("--report-preparer-ref", default=None)
+    parser.add_argument("--actor-session-ref", default=None)
+    parser.add_argument("--report-preparer-session-ref", default=None)
+    parser.add_argument("--manifest-author-provenance", default=None)
     args = parser.parse_args(argv)
     repo = Path(args.repo) if args.repo else Path(__file__).resolve().parents[2]
     registry_root = (
@@ -722,8 +813,14 @@ def main(argv: list | None = None) -> int:
             actor_ref=args.actor_ref,
             registry_root=registry_root,
             service_path=Path(args.service).expanduser(),
-            desktop_cli=Path(args.cli).expanduser(),
+            desktop_cli=Path(args.cli).expanduser() if args.cli else None,
             operational_path=Path(args.operational_evidence) if args.operational_evidence else None,
+            owner_ref=args.owner_ref,
+            manifest_author_ref=args.manifest_author_ref,
+            report_preparer_ref=args.report_preparer_ref,
+            actor_session_ref=args.actor_session_ref,
+            report_preparer_session_ref=args.report_preparer_session_ref,
+            manifest_author_provenance=args.manifest_author_provenance,
         )
     except BlockedError as exc:
         print("BLOCKED: %s" % exc, file=sys.stderr)

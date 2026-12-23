@@ -14,6 +14,8 @@ Rules enforced here:
 - ZERO risk_score calculation
 - Confirmation (y/n) delegated to sentinel_manager — this module never prompts
 - --relearn is atomic: learn first, delete old, insert new (transaction-safe)
+- Network identity resolution (KNOWN/UNKNOWN classification) happens here,
+  read-only, before any Sentinel database, lock, session or owner operation.
 
 Dependencies:
     recon/device_fingerprint.py — discover active hosts
@@ -33,7 +35,7 @@ import uuid
 from dataclasses import dataclass, field
 from datetime import timezone
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 
 import typer
 
@@ -42,6 +44,8 @@ from core.database import (
     _open_sentinel_event_connection,  # R3: atomic recovery
     _reuse_or_create_asset,           # R3: atomic recovery
     _sentinel_storage_error,          # R3: atomic recovery
+    _sentinel_candidate_read_snapshot,  # NETID-01: side-effect-free candidate inspection
+    list_sentinel_network_ids,
     sentinel_baseline_exists as db_baseline_exists,
     sentinel_get_baseline_entries,
     sentinel_network_snapshot,
@@ -49,6 +53,12 @@ from core.database import (
     sentinel_upsert_baseline_entries,
 )
 from core.logger import display
+from core.scan_adapters import context_to_record
+from core.scan_context import Completeness, normalize_ports
+from sentinel.baseline_evidence import (
+    build_baseline_context,
+    build_host_observations,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -63,6 +73,11 @@ def compute_network_id(identity: "NetworkIdentity") -> str:
 
     Same network = same network_id, always.
     Different gateway MAC = different network_id.
+
+    This primitive remains a pure hash of whatever triplet is given, including
+    an empty MAC; it is NOT safe to call on an unresolved identity just to
+    open or create storage. Use resolve_network_identity() instead when the
+    current observation may be incomplete.
 
     Args:
         identity: NetworkIdentity triplet.
@@ -170,6 +185,11 @@ def detect_network_identity(target_network: str) -> NetworkIdentity:
 
     If gateway IP cannot be determined → gateway_ip = ""
     If gateway MAC cannot be resolved → gateway_mac = ""
+
+    This is a raw observation. It does not by itself establish a usable
+    persistent identity: an empty field is a missing observation, not a
+    value. Use resolve_network_identity() before any database, lock,
+    session or owner creation.
 
     Args:
         target_network: CIDR string, e.g. "192.168.1.0/24".
@@ -376,6 +396,284 @@ def _get_arp_mac(ip: str) -> str:
 
 
 # ---------------------------------------------------------------------------
+# Network identity resolution — KNOWN vs UNKNOWN vs CHANGED (SENTINEL-NETID-01)
+#
+# This layer classifies a freshly observed NetworkIdentity against the
+# existing persistent Sentinel databases. It is strictly read-only:
+# it never creates, renames, migrates, merges or modifies any database,
+# baseline, event, lock, session or owner.
+#
+# Rules (approved by the owner for this ticket):
+#   KNOWN   — the observation carries a complete, reliable triplet AND no
+#             reliable evidence of a conflicting existing identity is
+#             available. The historical compute_network_id() algorithm is
+#             used unchanged, so existing databases keep working exactly
+#             as before.
+#   UNKNOWN — the observation is incomplete (empty gateway_ip or empty
+#             gateway_mac), or an existing database records a different
+#             identity for the same target network without reliable proof
+#             that the gateway genuinely changed. No persistent identity
+#             may be created or reused from it: there is no sufficient
+#             evidence to associate it with an existing network, and a
+#             CIDR + gateway-IP match alone is not proof (see R3). A single
+#             ARP-cache observation showing a different MAC is never a
+#             sufficient proof of change on its own (R4).
+#   CHANGED — conceptual state reserved for a future gateway-change
+#             policy once the owner defines admissible evidence (freshness,
+#             provenance, repetition, active verification). With the
+#             evidence available today (routing table + ARP cache only),
+#             the resolver never emits CHANGED: it stays UNKNOWN.
+#
+# A CHANGED result may only be produced by a complete observation; an
+# empty observation is never promoted to CHANGED (see R4).
+# ---------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class IdentityResolution:
+    """Outcome of resolving a NetworkIdentity observation against existing DBs.
+
+    Attributes:
+        status:  "KNOWN", "UNKNOWN" or "CHANGED" (conceptual, not a DB field).
+        identity: the observed triplet (never mutated).
+        network_id: the historical compute_network_id() value, populated ONLY
+                    when status is "KNOWN" (or a future "CHANGED") from a
+                    complete observation. Always "" when status is "UNKNOWN":
+                    no speculative identifier may be used to create storage.
+        reason:  short, safe diagnostic of why the resolution reached this
+                 status. Never contains SQLite text, paths or secrets.
+        evidence: "first_observation", "existing_exact_match",
+                  "incomplete_observation" or "contradicted_observation".
+        candidates: number of existing database entries or files that could
+                    not be excluded by the available evidence (0 when there
+                    is exactly one admissible outcome, including zero known
+                    databases at all).
+    """
+    status: str
+    identity: NetworkIdentity
+    network_id: str
+    reason: str
+    evidence: str
+    candidates: int
+
+    @property
+    def is_usable(self) -> bool:
+        """True only when this outcome may drive creation of persistent state."""
+        return self.status == "KNOWN"
+
+
+def _existing_database_triplets(target_network: str) -> Optional[List[Tuple[str, NetworkIdentity]]]:
+    """Read-only survey of existing Sentinel databases for one target CIDR.
+
+    Inspects only database files already present on disk, from a private
+    temporary copy so that SQLite never opens or touches the user's real
+    files or their WAL/SHM sidecars. Databases whose relevant tables are
+    missing, corrupt or unreadable are reported as *inaccessible*, never
+    silently treated as absent: that would risk mis-attributing an identity.
+
+    The (target_network, gateway_ip, gateway_mac) triplets are taken from
+    the baseline table only, because it is the only table that reliably
+    stores them. The sentinel_state row, when present, is not used for
+    matching: it is written on every startup, even under identities that
+    were historically incomplete, so it cannot distinguish two networks
+    sharing a CIDR and a gateway IP.
+
+    A candidate database whose filename does not match the historical hash
+    of the triplet it records (possible collision or foreign/incoherent
+    database) makes the survey inaccessible rather than being trusted.
+
+    Returns:
+        List of (network_id, triplet) pairs, or None when at least one
+        existing database could not be read coherently and therefore cannot
+        be excluded from consideration.
+    """
+    records: List[Tuple[str, NetworkIdentity]] = []
+    for network_id in list_sentinel_network_ids():
+        try:
+            with _sentinel_candidate_read_snapshot(network_id) as conn:
+                rows = conn.execute(
+                    """SELECT DISTINCT target_network, gateway_ip, gateway_mac
+                       FROM baseline
+                       WHERE target_network=?""",
+                    (target_network,),
+                ).fetchall()
+        except Exception:
+            # An unreadable candidate database cannot be excluded from
+            # consideration; surface it to the resolver as a hard UNKNOWN.
+            return None
+        for row in rows:
+            triplet = NetworkIdentity(
+                target_network=row["target_network"],
+                gateway_ip=row["gateway_ip"] or "",
+                gateway_mac=row["gateway_mac"] or "",
+            )
+            if compute_network_id(triplet) != network_id:
+                # Incoherent candidate: do not consume a database whose
+                # filename does not match its recorded identity.
+                return None
+            records.append((network_id, triplet))
+    return records
+
+
+def resolve_network_identity(
+    target_network: str,
+    observed: NetworkIdentity,
+) -> IdentityResolution:
+    """Classify an observed NetworkIdentity before any persistent creation.
+
+    This is the guard required by SENTINEL-NETID-01: a startup whose
+    routing table or neighbour cache does not establish a complete,
+    reliable gateway identity must not be turned into a new, persistent
+    network identifier.
+
+    Classification:
+
+    - KNOWN:
+        * a complete, reliable observation (non-empty gateway_ip and
+          gateway_mac), AND either:
+          - no existing database records a baseline for this target
+            network at all (first reliable observation; historical
+            identifier computed exactly as before), or
+          - an existing database records the exact same complete triplet
+            (target network + gateway_ip + gateway_mac): the historical
+            network_id is reused.
+    - UNKNOWN:
+        * the observation is incomplete (empty gateway_ip and/or
+          gateway_mac) — absence of information is never proof of a
+          gateway change;
+        * an existing database records the target network with a
+          different triplet (different gateway MAC, or different gateway
+          IP) and there is no exact match: a single ARP-cache difference
+          is not reliable proof of a real gateway change (R4), and CIDR +
+          gateway-IP alone is not sufficient proof of identity (R3);
+        * an existing candidate database is unreadable or incoherent, so
+          identity cannot be excluded.
+    - CHANGED:
+        * reserved for a future policy backed by owner-approved evidence
+          of a real gateway change (freshness/provenance/repetition or
+          active verification). Not emitted today: with routing table +
+          ARP cache only, a different MAC stays UNKNOWN.
+
+    No active ARP probe, no network traffic, no arbitrary confirmation
+    threshold is introduced. A single conflicting ARP observation is
+    already collapsed to an empty MAC by _get_arp_mac(), and an empty
+    observation is always UNKNOWN here, never CHANGED.
+
+    Args:
+        target_network: CIDR string being resolved.
+        observed:       Freshly observed NetworkIdentity.
+
+    Returns:
+        IdentityResolution: status plus a safe, actionable diagnostic.
+    """
+    if observed.target_network != target_network:
+        # Defensive: the resolver is always called with the CIDR the
+        # observation was collected for; a mismatch is itself a
+        # contradiction, never a guessable identity.
+        return IdentityResolution(
+            status="UNKNOWN",
+            identity=observed,
+            network_id="",
+            reason="Observed identity CIDR does not match the requested target network.",
+            evidence="contradicted_observation",
+            candidates=0,
+        )
+
+    complete = bool(observed.gateway_ip) and bool(observed.gateway_mac)
+    if not complete:
+        missing = []
+        if not observed.gateway_ip:
+            missing.append("gateway IP unknown")
+        if not observed.gateway_mac:
+            missing.append("gateway MAC unknown")
+        reason = (
+            "Network identity not sufficiently established: "
+            + " and ".join(missing)
+            + ". No network database, baseline, session or owner will be created."
+        )
+        return IdentityResolution(
+            status="UNKNOWN",
+            identity=observed,
+            network_id="",
+            reason=reason,
+            evidence="incomplete_observation",
+            candidates=0,
+        )
+
+    existing = _existing_database_triplets(target_network)
+    if existing is None:
+        return IdentityResolution(
+            status="UNKNOWN",
+            identity=observed,
+            network_id="",
+            reason=(
+                "An existing Sentinel database could not be read reliably; "
+                "the current identity cannot be confirmed as the same network."
+            ),
+            evidence="incomplete_observation",
+            candidates=1,
+        )
+
+    exact_matches = [
+        nid for nid, t in existing
+        if t.target_network == target_network
+        and t.gateway_ip == observed.gateway_ip
+        and t.gateway_mac == observed.gateway_mac
+    ]
+    conflicting = [
+        (nid, t) for nid, t in existing
+        if t.target_network == target_network
+        and (t.gateway_ip != observed.gateway_ip
+             or t.gateway_mac != observed.gateway_mac)
+    ]
+
+    if exact_matches:
+        # Unambiguous full-triplet match: reuse the historical identifier.
+        # Other distinct, already-recorded identities for the same CIDR (or
+        # even CIDR+gateway IP) are separate historical networks and do not
+        # make this exact observation ambiguous.
+        return IdentityResolution(
+            status="KNOWN",
+            identity=observed,
+            network_id=exact_matches[0],
+            reason="Existing database matches the fully observed identity exactly.",
+            evidence="existing_exact_match",
+            candidates=0 if not conflicting else len(conflicting),
+        )
+
+    if conflicting:
+        # An existing database records this target network with a different
+        # gateway MAC or IP, and none matches the current triplet exactly.
+        # A single ARP-cache observation is not reliable proof of a real
+        # gateway change, and CIDR + gateway-IP alone is not proof of the
+        # same network (R3/R4). Stay UNKNOWN: no new identity, no new DB,
+        # existing databases untouched.
+        return IdentityResolution(
+            status="UNKNOWN",
+            identity=observed,
+            network_id="",
+            reason=(
+                "Existing Sentinel databases record a different gateway "
+                "identity for this target network, and the observed gateway "
+                "MAC is not sufficient proof of a real change. No network "
+                "database, baseline, session or owner will be created."
+            ),
+            evidence="contradicted_observation",
+            candidates=len(conflicting),
+        )
+
+    # No existing database for this target network at all: first reliable
+    # observation. The historical identifier is computed exactly as before.
+    return IdentityResolution(
+        status="KNOWN",
+        identity=observed,
+        network_id=compute_network_id(observed),
+        reason="No existing Sentinel database for this network; first reliable identity.",
+        evidence="first_observation",
+        candidates=0,
+    )
+
+
+# ---------------------------------------------------------------------------
 # baseline_exists wrapper
 # ---------------------------------------------------------------------------
 
@@ -507,14 +805,29 @@ def store_recovered_host_baseline(
     scan_time = last_scan or datetime.datetime.now(timezone.utc).isoformat()
 
     if initialization_event is None:
+        entries = [{"ip": ip, "mac": _get_arp_mac(ip),
+                    "ports": list(ports), "last_scan": scan_time}]
+        started = datetime.datetime.now(timezone.utc)
+        context = build_baseline_context(
+            network_id=network_id,
+            cycle_id=f"recover:{ip}:{scan_time}",
+            module="recover_host_baseline",
+            started_at=started,
+            finished_at=started,
+            completeness=Completeness.COMPLETE,
+            scope=normalize_ports(SENTINEL_TCP_PORTS),
+        )
         sentinel_upsert_baseline_entries(
             network_id,
             identity.target_network,
             identity.gateway_ip,
             identity.gateway_mac,
-            [{"ip": ip, "mac": _get_arp_mac(ip),
-              "ports": list(ports), "last_scan": scan_time}],
+            entries,
             scan_time,
+            context_record=context_to_record(context),
+            observation_rows=build_host_observations(
+                context=context, entries=entries, timestamp=started,
+            ),
         )
         return
 
@@ -554,6 +867,29 @@ def store_recovered_host_baseline(
             (ev["event_id"], ev["timestamp"], ev["type"],
              None, json.dumps(ev["details"]), int(ev.get("resolved", False))),
         )
+        from core.database import _append_sentinel_cycle, _create_sentinel_context_tables
+
+        started = datetime.datetime.now(timezone.utc)
+        context = build_baseline_context(
+            network_id=network_id,
+            cycle_id=f"recover:{ip}:{scan_time}",
+            module="recover_host_baseline",
+            started_at=started,
+            finished_at=started,
+            completeness=Completeness.COMPLETE,
+            scope=normalize_ports(SENTINEL_TCP_PORTS),
+        )
+        recovered_entries = [{"ip": ip, "ports": list(ports)}]
+        _create_sentinel_context_tables(conn.cursor())
+        _append_sentinel_cycle(
+            conn.cursor(),
+            network_id,
+            context_to_record(context),
+            (identity.target_network, identity.gateway_ip, identity.gateway_mac),
+            build_host_observations(
+                context=context, entries=recovered_entries, timestamp=started,
+            ),
+        )
         conn.commit()
     except Exception as exc:
         conn.rollback()
@@ -586,6 +922,13 @@ def learn_baseline(
     back. The internal baseline-initialization event is committed with the
     baseline, so partial initialization is never persisted without its durable
     deferred markers.
+
+    D-11 / T16 (reduced coverage never purges): when force_relearn discovers
+    fewer hosts than the previous baseline knows, the hosts that were not seen
+    keep their reliable entry (ports, MAC, last_scan) instead of being pruned —
+    a confirmed relearn never turns discovery absence into deletion. No
+    observation of this cycle is fabricated for a preserved host: its earlier,
+    more reliable evidence stays dominant in the append-only store.
 
     Args:
         target_network: CIDR to scan.
@@ -666,10 +1009,39 @@ def learn_baseline(
         )
         return False
 
+    # Step 2.5 — D-11 / T16: a confirmed relearn never turns discovery absence
+    # into deletion. Hosts of the previous baseline that this cycle did not
+    # discover keep their reliable entry instead of being purged.
+    seen_ips = (
+        {entry["ip"] for entry in successful_entries}
+        | {entry["ip"] for entry in retained_entries}
+    )
+    preserved_entries: List[dict] = []
+    if force_relearn:
+        for ip in sorted(previous):
+            if ip in seen_ips:
+                continue
+            old = previous[ip]
+            preserved_entries.append({
+                "ip": ip,
+                "mac": old.mac,
+                "ports": list(old.ports or []),
+                "last_scan": old.last_scan,
+            })
+        if preserved_entries:
+            display(
+                f"[yellow]{len(preserved_entries)} host(s) of the previous baseline were "
+                "not seen in this reduced discovery and are preserved (no purge on "
+                "reduced coverage).[/yellow]"
+            )
+
     # Step 3 — one transaction for the baseline rows and the durable
     # initialization outcome. The event is required even on full success: an
     # empty deferred list supersedes an older partial outcome after relearn.
-    entries = successful_entries + retained_entries
+    entries = successful_entries + retained_entries + preserved_entries
+    # Only hosts this cycle actually observed or attempted carry evidence of
+    # this cycle; a preserved host keeps its earlier, more reliable observations.
+    observed_entries = successful_entries + retained_entries
     try:
         internal_event = _baseline_initialization_event(
             network_id,
@@ -685,6 +1057,26 @@ def learn_baseline(
         )
         return False
 
+    learned_completeness = (
+        Completeness.COMPLETE
+        if not deferred_ips and not retained_entries and not preserved_entries
+        else Completeness.INCOMPLETE
+    )
+    learned_at = datetime.datetime.fromisoformat(now)
+    context = build_baseline_context(
+        network_id=network_id,
+        cycle_id=f"learn:{now}",
+        module="relearn_baseline" if force_relearn else "learn_baseline",
+        started_at=learned_at,
+        finished_at=learned_at,
+        completeness=learned_completeness,
+        scope=normalize_ports(SENTINEL_TCP_PORTS),
+        degradation_reasons=(
+            ("HOST_RETAINED",) if retained_entries else ()
+        )
+        + (("HOST_DEFERRED",) if deferred_ips else ())
+        + (("HOST_UNOBSERVED",) if preserved_entries else ()),
+    )
     try:
         replaced = sentinel_replace_baseline(
             network_id,
@@ -695,6 +1087,10 @@ def learn_baseline(
             now,
             replace=force_relearn,
             internal_events=[internal_event],
+            context_record=context_to_record(context),
+            observation_rows=build_host_observations(
+                context=context, entries=observed_entries, timestamp=learned_at,
+            ),
         )
     except SentinelStorageError as exc:
         display(f"[red]{exc}[/red]")
@@ -710,7 +1106,7 @@ def learn_baseline(
         )
     display(
         f"[green]Baseline stored — {len(successful_entries)} updated host(s), "
-        f"{len(retained_entries)} retained, {len(deferred_ips)} deferred, "
-        f"identity: {identity}[/green]"
+        f"{len(retained_entries)} retained, {len(preserved_entries)} preserved, "
+        f"{len(deferred_ips)} deferred, identity: {identity}[/green]"
     )
     return True

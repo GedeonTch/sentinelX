@@ -8,6 +8,7 @@ produite par `python3 -m sxag.harness.functional`, pas par ces tests.
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import os
 import shutil
@@ -935,35 +936,94 @@ def test_functional_helpers_on_the_real_repository():
     assert adapter.evaluate_gate(manifest, stale)["status"] == "STALE"
 
 
-def test_functional_requires_the_declared_runtime_version(tmp_path):
+def test_functional_identity_is_version_neutral_and_records_observed_versions(tmp_path):
     from sxag.harness.desktop import verify_backend_identity
 
+    binary = b"opencode-desktop-test-binary\n"
     executable = tmp_path / "opencode-cli"
-    executable.write_bytes(b"desktop-2.5.1-test-binary\n")
+    executable.write_bytes(binary)
     service = {
         "id": "service-test",
-        "version": "2.4.5",
+        "version": "2.6.6",
         "url": "http://127.0.0.1:49374",
         "pid": 1234,
     }
-    info = {"version": "2.5.1", "pid": 1234, "hostname": "test", "urls": []}
+    info = {"version": "2.6.6", "pid": 1234, "hostname": "test", "urls": []}
+    # Le service et /api/info doivent decrire le meme backend.
+    mismatched = dict(service, version="2.4.5")
     with pytest.raises(BlockedError):
         verify_backend_identity(
-            service,
+            mismatched,
             info,
             executable=executable,
-            cli_version="opencode v2.5.1",
+            cli_version="opencode v2.6.6",
         )
-    service["version"] = "2.5.1"
     identity = verify_backend_identity(
+        service,
+        info,
+        executable=executable,
+        cli_version="opencode v2.6.6",
+    )
+    assert identity["runtime_id"] == "opencode-desktop"
+    assert identity["observed_versions"] == {
+        "desktop_service": "2.6.6",
+        "desktop_api": "2.6.6",
+        "desktop_cli": "opencode v2.6.6",
+    }
+    assert identity["desktop_cli_sha256"] == hashlib.sha256(binary).hexdigest()
+    assert identity["cli_version_matches_backend"] is True
+    assert identity["standalone"] is False
+    assert identity["electron_ui_automated"] is False
+    # Une version CLI differente est observee et enregistree sans etre bloquee
+    # par la seule egalite de version : la compatibilite est prouvee par les
+    # appels fonctionnels reels.
+    other_cli = verify_backend_identity(
         service,
         info,
         executable=executable,
         cli_version="opencode v2.5.1",
     )
-    assert identity["runtime_id"] == "opencode-desktop-2.5.1"
-    assert identity["standalone"] is False
-    assert identity["electron_ui_automated"] is False
+    assert other_cli["runtime_id"] == "opencode-desktop"
+    assert other_cli["observed_versions"]["desktop_cli"] == "opencode v2.5.1"
+    assert other_cli["cli_version_matches_backend"] is False
+
+
+def test_functional_role_trace_uses_c11_normative_keys():
+    from sxag.harness import functional
+    from sxag.harness.controls.c11_roles import ROLE_MEMBERS
+    from sxag.registry.roles import validate_assignment
+
+    trace = functional._role_trace(
+        "agent:deepseek",
+        manifest_author_ref="agent:deepseek:lot5-implementation",
+        report_preparer_ref="agent:deepseek",
+        owner_ref="owner:gedeon-tch",
+        actor_session_ref="opencode:ses_new-mission",
+        report_preparer_session_ref="opencode:ses_new-mission",
+        manifest_author_provenance="handoff:295252a9 session_id=lot5-implementation",
+    )
+    assert set(ROLE_MEMBERS) <= set(trace)
+    assert trace["actor_ref"] == "agent:deepseek"
+    assert trace["manifest_author_ref"] == "agent:deepseek:lot5-implementation"
+    assert trace["report_preparer_ref"] == "agent:deepseek"
+    assert trace["owner_ref"] == "owner:gedeon-tch"
+    assert trace["reviewer_ref"] == "NOT VERIFIED:REVIEWER"
+    assert trace["review_ref"] is None
+    assert trace["review_date"] is None
+    assert trace["actor_session_ref"] == "opencode:ses_new-mission"
+    assert trace["report_preparer_session_ref"] == "opencode:ses_new-mission"
+    assert "295252a9" in trace["manifest_author_provenance"]
+    normalized = validate_assignment(
+        {
+            "implementer": trace["actor_ref"],
+            "manifest_author": trace["manifest_author_ref"],
+            "report_preparer": trace["report_preparer_ref"],
+            "reviewer": trace["reviewer_ref"],
+            "owner": trace["owner_ref"],
+            "declared_overlaps": trace["declared_overlaps"],
+        }
+    )
+    assert normalized["declared_overlaps"] == ["implementer=report_preparer"]
 
 
 def test_functional_invariants_are_preserved():
@@ -973,7 +1033,7 @@ def test_functional_invariants_are_preserved():
     manifest = adapter.load_manifest()
     assert len(CONTROL_IDS) == 12
     assert len(REFUSAL_IDS) == 6
-    assert functional.SUITE_VERSION == "5.1-functional-desktop-2.5.1"
+    assert functional.SUITE_VERSION == "5.2-functional-opencode-desktop"
     assert functional.TEST_AUTHORIZATION_REF == "owner-decision:D15"
     assert any("[NOT VERIFIED]" in line for line in functional.LIMITATIONS)
     assert manifest["activation_authorization_ref"] is None

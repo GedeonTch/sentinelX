@@ -1,0 +1,4 @@
+label: launcher
+workdir: /home/anonymous/sentinelx-final-unblock-activation-02
+sudo: 1
+argv: sudo -- /usr/local/sbin/sxag-c06-run

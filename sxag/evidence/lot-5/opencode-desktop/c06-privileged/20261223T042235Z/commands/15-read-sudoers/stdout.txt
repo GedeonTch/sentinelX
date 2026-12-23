@@ -1,0 +1,5 @@
+# SXAG Lot 4B — C06 : voie d'élévation étroite (lanceur uniquement).
+# Généré par sxag.harness.c06_linux.installer — ne pas modifier à la main.
+# Pas de NOPASSWD : le mot de passe sudo est saisi par l'utilisateur dans son
+# terminal et n'est jamais demandé ni consigné par l'agent.
+anonymous ALL=(root) /usr/local/sbin/sxag-c06-run

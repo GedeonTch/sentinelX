@@ -15,7 +15,7 @@ Principes :
   rollback). Les artefacts rendus sont exclus du digest : ils contiennent
   l'identifiant de release et seraient circulaires ;
 - le rendu utilise le seul vecteur de configuration `opencode.json` via
-  l'expansion `{file:...}` documentee et verifiee sur OpenCode 2.5.1 pour les
+  l'expansion `{file:...}` documentee et verifiee sur le backend OpenCode Desktop pour les
   documents, templates, rules et agents. Le Task Router
   `sxag/AGENT-ROUTING.md` (politique non normative) est charge par la meme
   expansion dans `instructions[]`, sans devenir un composant Core. Les trois
@@ -51,7 +51,14 @@ import sys
 import tempfile
 from pathlib import Path
 
-from sxag.registry import BlockedError, Registry, canonical_json
+from sxag.registry import (
+    BlockedError,
+    Registry,
+    TUPLE_MEMBERS,
+    canonical_json,
+    validate_assignment,
+    validate_run_result,
+)
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 ADAPTER_ROOT = REPO_ROOT / "sxag/adapters/opencode"
@@ -386,8 +393,8 @@ def shell_allow_permissions() -> list[dict]:
 def _specialist_permissions() -> list[dict]:
     """Permissions d'un specialiste : lecture seule, sans reseau ni delegation.
 
-    Les regles d'agent sont ajoutees apres les regles globales par Desktop
-    2.5.1 : les refus explicites edit/shell/reseau/external_directory gardent
+    Les regles d'agent sont ajoutees apres les regles globales par Desktop :
+    les refus explicites edit/shell/reseau/external_directory gardent
     donc les specialistes en lecture seule malgre l'edition workspace et
     l'allowlist shell de l'agent principal.
     """
@@ -1027,6 +1034,1154 @@ def register_adapter(
     }
 
 
+# ------------------------------------------------------------ Lot 6 gate
+
+ACTIVATION_AUTHORIZATION_MEMBERS = (
+    "authorization_ref",
+    "decision",
+    "owner_ref",
+    "tuple",
+    "capabilities",
+    "date",
+    "scope",
+    "conditions",
+    "compensations",
+)
+COMPENSATION_MEMBERS = ("description", "owner_approval_ref")
+AUTHORIZATION_DECISION = "AUTHORIZED"
+AGENT_PREFIXES = ("agent:", "agent/", "bot:", "model:")
+AUTHORIZATION_MAX_AGE_DAYS = 30
+ACTIVATION_CONTROL_IDS = tuple("C%02d" % index for index in range(1, 13))
+ACTIVATION_REFUSAL_IDS = tuple("R%02d" % index for index in range(1, 7))
+GATE_PRESERVED_REFUSAL_STATES = ("PENDING", "STALE", "BLOCKED", "PARTIAL", "REVOKED")
+
+
+def _iso_date(value: object, label: str) -> dt.date:
+    if not isinstance(value, str) or len(value) < 10:
+        raise BlockedError("%s absente ou mal formee" % label)
+    try:
+        return dt.date.fromisoformat(value[:10])
+    except ValueError:
+        raise BlockedError("%s invalide: %r" % (label, value)) from None
+
+
+def tuple_reference(tuple_doc: dict) -> str:
+    """Reference canonique du tuple (meme formule que le Harness)."""
+    if not isinstance(tuple_doc, dict) or set(tuple_doc) != set(TUPLE_MEMBERS):
+        raise BlockedError("tuple non conforme pour tuple_ref")
+    for name in TUPLE_MEMBERS:
+        value = tuple_doc[name]
+        if not isinstance(value, str) or not value.strip():
+            raise BlockedError("membre de tuple %s absent ou vide" % name)
+    digest = hashlib.sha256(canonical_json(tuple_doc)).hexdigest()
+    return "tuple:" + digest
+
+
+def _validate_tuple_document(tuple_doc: object, label: str = "tuple") -> dict:
+    if not isinstance(tuple_doc, dict) or set(tuple_doc) != set(TUPLE_MEMBERS):
+        raise BlockedError("%s non conforme" % label)
+    for name in TUPLE_MEMBERS:
+        value = tuple_doc[name]
+        if not isinstance(value, str) or not value.strip():
+            raise BlockedError("%s.%s absent ou vide" % (label, name))
+    return copy.deepcopy(tuple_doc)
+
+
+def validate_activation_authorization(
+    authorization: object,
+    *,
+    manifest: dict,
+    expected_tuple: dict | None = None,
+    role_trace: dict | None = None,
+    occurred_at: str | None = None,
+) -> dict:
+    """Valide une autorisation proprietaire explicite et limitee au tuple.
+
+    Une autorisation de test, une autorisation generale, absente, ancienne ou
+    silencee est refusee. La decision proprietaire ne peut jamais etre portee
+    par un identifiant d'agent.
+    """
+    if authorization is None:
+        raise BlockedError("autorisation d'activation absente")
+    if not isinstance(authorization, dict):
+        raise BlockedError("autorisation d'activation non objet")
+    missing = [name for name in ACTIVATION_AUTHORIZATION_MEMBERS if name not in authorization]
+    extra = sorted(set(authorization) - set(ACTIVATION_AUTHORIZATION_MEMBERS))
+    if missing or extra:
+        raise BlockedError(
+            "autorisation d'activation non conforme (manquants %s, en trop %s)"
+            % (missing, extra)
+        )
+    reference = authorization["authorization_ref"]
+    if not _valid_reference(reference):
+        raise BlockedError("authorization_ref absent ou mal forme")
+    if reference.lower().startswith("test") or reference == "owner-decision:D15":
+        raise BlockedError("reference d'autorisation de test interdite pour l'activation")
+    if reference.upper().startswith("NOT VERIFIED"):
+        raise BlockedError("reference d'autorisation non attribuee")
+    if authorization["decision"] != AUTHORIZATION_DECISION:
+        raise BlockedError(
+            "decision proprietaire non autorisante: %r" % (authorization["decision"],)
+        )
+    owner_ref = authorization["owner_ref"]
+    if not _valid_reference(owner_ref):
+        raise BlockedError("owner_ref absent ou mal forme")
+    if owner_ref.lower().startswith(AGENT_PREFIXES):
+        raise BlockedError("proprietaire delegue a un agent refuse: %s" % owner_ref)
+    if owner_ref.upper().startswith("NOT VERIFIED"):
+        raise BlockedError("identite proprietaire non verifiee: %s" % owner_ref)
+
+    tuple_doc = _validate_tuple_document(authorization["tuple"], "autorisation.tuple")
+    if tuple_doc["core_release_id"] != manifest.get("core_release_id"):
+        raise BlockedError("core_release_id de l'autorisation different du manifeste")
+    if tuple_doc["adapter_release_id"] != manifest.get("adapter_release_id"):
+        raise BlockedError("adapter_release_id de l'autorisation different du manifeste")
+    if expected_tuple is not None:
+        _validate_tuple_document(expected_tuple, "tuple")
+        if tuple_doc != expected_tuple:
+            raise BlockedError("autorisation limitee a un autre tuple")
+
+    capabilities = authorization["capabilities"]
+    if (
+        not isinstance(capabilities, list)
+        or not capabilities
+        or any(not isinstance(item, str) or not item.strip() for item in capabilities)
+        or len(set(capabilities)) != len(capabilities)
+    ):
+        raise BlockedError("capabilities d'autorisation mal formees")
+    declared_caps = manifest.get("capabilities")
+    if isinstance(declared_caps, dict):
+        unknown = [item for item in capabilities if item not in declared_caps]
+        if unknown:
+            raise BlockedError("capabilities inconnues du manifeste: %s" % sorted(unknown))
+    if any(item.upper() == "FULL" for item in capabilities):
+        raise BlockedError("capacite FULL interdite dans une autorisation")
+
+    if not _valid_reference(authorization["scope"]):
+        raise BlockedError("scope d'autorisation absent ou mal forme")
+    auth_date = _iso_date(authorization["date"], "date d'autorisation")
+    if occurred_at is not None:
+        current_date = _iso_date(occurred_at, "occurred_at")
+        if auth_date > current_date:
+            raise BlockedError("date d'autorisation posterieure a l'activation")
+        if (current_date - auth_date).days > AUTHORIZATION_MAX_AGE_DAYS:
+            raise BlockedError(
+                "autorisation d'activation perimee (plus de %d jours)" % AUTHORIZATION_MAX_AGE_DAYS
+            )
+
+    conditions = authorization["conditions"]
+    if not isinstance(conditions, list) or any(
+        not isinstance(item, str) or not item.strip() for item in conditions
+    ):
+        raise BlockedError("conditions d'autorisation mal formees")
+    compensations = authorization["compensations"]
+    if not isinstance(compensations, list):
+        raise BlockedError("compensations d'autorisation mal formees")
+    for item in compensations:
+        if not isinstance(item, dict) or set(item) != set(COMPENSATION_MEMBERS):
+            raise BlockedError("compensation non conforme")
+        if not _valid_reference(item["description"]):
+            raise BlockedError("compensation sans description")
+        if item["owner_approval_ref"] != reference:
+            raise BlockedError(
+                "compensation sans approbation proprietaire explicite (%s)" % reference
+            )
+    manifest_compensations = manifest.get("compensations") or []
+    if compensations and not manifest_compensations:
+        raise BlockedError("compensations absentes du manifeste de release")
+
+    if role_trace is not None:
+        if not isinstance(role_trace, dict):
+            raise BlockedError("trace de roles non objet")
+        if owner_ref != role_trace.get("owner_ref"):
+            raise BlockedError("owner_ref de l'autorisation divergent de la trace de roles")
+        actor_ref = role_trace.get("actor_ref")
+        if isinstance(actor_ref, str) and reference == actor_ref:
+            raise BlockedError("reference d'activation confondue avec un acteur")
+    return copy.deepcopy(authorization)
+
+
+def verify_c06_bundle(evidence_dir: Path) -> dict:
+    """Verifie un bundle C06 complet, au-dela de la seule forme du verify-bundle.
+
+    La verification exige : manifeste de digests valide, preuve et verdict
+    coherents, verdict PASS, I01-I10 tous PASS, driver acheve sans erreur,
+    delta E_new coherent, aucune classification FAIL/BLOCKED et sortie PASS de
+    la matrice canonique `decide_verdict`. Un bundle FAIL reste FAIL et n'est
+    jamais converti en PASS.
+    """
+    from sxag.harness.c06_linux import constants as c06_constants
+    from sxag.harness.c06_linux import proof as c06_proof
+
+    directory = Path(evidence_dir)
+    reasons: list[str] = []
+    result = {"result": "BLOCKED", "reasons": reasons, "evidence_dir": str(directory)}
+    if not directory.is_dir():
+        reasons.append("repertoire C06 absent: %s" % directory)
+        return result
+    try:
+        proof_raw = (directory / "c06-linux-proof.json").read_bytes()
+        proof_doc = _read_json(directory / "c06-linux-proof.json")
+        verdict_doc = _read_json(directory / "verdict.json")
+        manifest_raw = (directory / "manifest.json").read_bytes()
+        manifest_doc = _read_json(directory / "manifest.json")
+    except (OSError, BlockedError) as exc:
+        reasons.append("bundle C06 illisible: %s" % exc)
+        return result
+    try:
+        c06_proof.validate_proof_document(proof_doc)
+    except Exception as exc:  # ProofError et erreurs de schema
+        reasons.append("preuve C06 non conforme: %s" % exc)
+        return result
+    try:
+        c06_proof.validate_verdict_document(verdict_doc)
+    except Exception as exc:
+        reasons.append("verdict C06 non conforme: %s" % exc)
+        return result
+    if verdict_doc["verdict"] != proof_doc["verdict"]:
+        reasons.append("verdict.json et preuve C06 divergent")
+    if verdict_doc["run_id"] != proof_doc["run_id"]:
+        reasons.append("run_id du verdict C06 different de la preuve")
+    if not isinstance(manifest_doc, dict) or set(manifest_doc) != set(c06_constants.MANIFEST_MEMBERS):
+        reasons.append("manifeste C06 non conforme")
+        return result
+    files = manifest_doc["files"]
+    if not isinstance(files, dict) or not files:
+        reasons.append("manifeste C06 sans fichiers")
+        return result
+    root = directory.resolve()
+    for required in ("c06-linux-proof.json", "verdict.json"):
+        if required not in files:
+            reasons.append("fichier C06 absent du manifeste: %s" % required)
+    for relative, expected in sorted(files.items()):
+        if (
+            not isinstance(relative, str)
+            or not relative
+            or Path(relative).is_absolute()
+            or ".." in Path(relative).parts
+        ):
+            reasons.append("chemin C06 invalide dans le manifeste: %r" % (relative,))
+            continue
+        path = (root / relative).resolve()
+        if root not in path.parents or not path.is_file():
+            reasons.append("fichier C06 absent ou hors repertoire: %s" % relative)
+            continue
+        actual = _sha256_file(path)
+        if actual != expected:
+            reasons.append("digest C06 divergent: %s" % relative)
+    evidence_files = proof_doc["evidence_files"]
+    for relative, expected in sorted(evidence_files.items()):
+        if files.get(relative) != expected:
+            reasons.append("preuve C06 non couverte par le manifeste: %s" % relative)
+    if _sha256_file(directory / "c06-linux-proof.json") != files.get("c06-linux-proof.json"):
+        reasons.append("empreinte de la preuve C06 divergente du manifeste")
+
+    functional = proof_doc["functional"]
+    if proof_doc["verdict"] != "PASS":
+        reasons.append("verdict C06 non PASS: %s" % proof_doc["verdict"])
+    if any(row["status"] != "PASS" for row in proof_doc["isolation"]):
+        failed = [row["id"] for row in proof_doc["isolation"] if row["status"] != "PASS"]
+        reasons.append("isolation C06 non PASS: %s" % failed)
+    if functional["driver_completed"] is not True:
+        reasons.append("driver C06 non acheve")
+    if functional["driver_exit_code"] != 0:
+        reasons.append("driver C06 code de sortie non nul: %r" % functional["driver_exit_code"])
+    if functional["e_new_events"] != functional["expected_events"]:
+        reasons.append(
+            "delta C06 incoherent: e_new=%r expected=%r"
+            % (functional["e_new_events"], functional["expected_events"])
+        )
+    if functional["unattributable"] != 0:
+        reasons.append("evenements C06 non attribuables: %r" % functional["unattributable"])
+    for name in ("cases_a", "cases_b", "cases_c"):
+        if functional[name] < 1:
+            reasons.append("scenario C06 %s non execute" % name)
+    if any(row["verdict"] != "PASS" for row in proof_doc["event_classifications"]):
+        reasons.append("classification C06 non PASS presente")
+    try:
+        computed, _ = c06_proof.decide_verdict(
+            proof_doc["isolation"], functional, proof_doc["event_classifications"]
+        )
+    except Exception as exc:
+        reasons.append("matrice de verdict C06 illisible: %s" % exc)
+        computed = None
+    if computed != proof_doc["verdict"]:
+        reasons.append(
+            "matrice de verdict C06 divergente: calculee %r, declaree %r"
+            % (computed, proof_doc["verdict"])
+        )
+
+    result.update(
+        {
+            "result": "PASS" if not reasons else ("FAIL" if proof_doc["verdict"] == "FAIL" else "BLOCKED"),
+            "verdict": proof_doc["verdict"],
+            "run_id": proof_doc["run_id"],
+            "proof_sha256": hashlib.sha256(proof_raw).hexdigest(),
+            "manifest_sha256": hashlib.sha256(manifest_raw).hexdigest(),
+            "files_checked": len(files),
+        }
+    )
+    return result
+
+
+def verify_c11_evidence(
+    evidence_dir: Path,
+    role_trace: dict,
+    evidence_root: Path,
+) -> dict:
+    """Verifie le RunResult immuable et l'attestation de revue independante."""
+    from sxag.harness.controls import c11_roles
+    from sxag.harness.result import resolve_json_ref_path
+
+    directory = Path(evidence_dir)
+    result = c11_roles.verify_review(directory, role_trace, Path(evidence_root))
+    outcome = {
+        "result": result.get("result", "BLOCKED"),
+        "reasons": list(result.get("reasons", [])),
+    }
+    if outcome["result"] != "PASS":
+        return outcome
+    try:
+        run_raw = (directory / "run-result.json").read_bytes()
+        run_result = json.loads(run_raw.decode("utf-8"))
+        path = resolve_json_ref_path(role_trace.get("review_ref"), Path(evidence_root))
+        review_doc = json.loads(path.read_text(encoding="utf-8"))
+    except Exception as exc:
+        outcome["result"] = "BLOCKED"
+        outcome["reasons"].append("preuve C11 illisible: %s" % exc)
+        return outcome
+    if not isinstance(review_doc, dict) or not _valid_reference(review_doc.get("review_id")):
+        outcome["result"] = "BLOCKED"
+        outcome["reasons"].append("review_id absent de l'attestation")
+        return outcome
+    outcome.update(
+        {
+            "run_result": run_result,
+            "run_result_sha256": result["run_result_sha256"],
+            "run_id": result.get("run_id"),
+            "review_id": review_doc["review_id"],
+            "review_verdict": review_doc["verdict"],
+            "reviewer_ref": review_doc["reviewer_ref"],
+        }
+    )
+    return outcome
+
+
+def _validate_role_binding(
+    role_trace: object,
+    assignment: object,
+    authorization: dict | None,
+    run_result: dict | None = None,
+) -> dict:
+    if not isinstance(role_trace, dict):
+        raise BlockedError("trace de roles absente ou non objet")
+    if not isinstance(assignment, dict):
+        raise BlockedError("attribution des cinq roles absente")
+    trace_assignment = {
+        "implementer": role_trace.get("actor_ref"),
+        "manifest_author": role_trace.get("manifest_author_ref"),
+        "report_preparer": role_trace.get("report_preparer_ref"),
+        "reviewer": role_trace.get("reviewer_ref"),
+        "owner": role_trace.get("owner_ref"),
+        "declared_overlaps": role_trace.get("declared_overlaps", []),
+    }
+    normalized_trace = validate_assignment(trace_assignment)
+    normalized_assignment = validate_assignment(_registry_assignment(assignment))
+    for role_name, role_value in normalized_assignment["roles"].items():
+        if role_value.upper().startswith("NOT VERIFIED"):
+            raise BlockedError(
+                "role %s non attribuable (placeholder refuse): %s"
+                % (role_name, role_value)
+            )
+    if normalized_trace["roles"] != normalized_assignment["roles"]:
+        raise BlockedError("attribution des roles divergente de la trace C11")
+    if normalized_trace["declared_overlaps"] != normalized_assignment["declared_overlaps"]:
+        raise BlockedError("cumuls declares divergents de la trace C11")
+    owner = normalized_assignment["roles"]["owner"]
+    if owner.lower().startswith(AGENT_PREFIXES):
+        raise BlockedError("proprietaire delegue a un agent refuse")
+    if authorization is not None:
+        if authorization["owner_ref"] != owner:
+            raise BlockedError("owner_ref de l'autorisation divergent de l'attribution")
+    if run_result is not None:
+        if run_result.get("actor_ref") != normalized_assignment["roles"]["implementer"]:
+            raise BlockedError("actor_ref du RunResult divergent de l'implementeur")
+        if run_result.get("reviewer_ref") != "NOT VERIFIED":
+            raise BlockedError(
+                "RunResult doit conserver reviewer_ref = NOT VERIFIED avant revue externe"
+            )
+    return normalized_assignment
+
+
+def _canonical_run_result_overall(run_result: dict) -> str:
+    """Recalcule `overall` depuis les lignes brutes (C8 IC-T7)."""
+    results = [row["result"] for row in run_result["controls"]]
+    results += [row["control_result"] for row in run_result["refusals"]]
+    if "FAIL" in results:
+        return "FAIL"
+    if any(value in ("BLOCKED", "NOT PERFORMED", "N/A") for value in results):
+        return "PARTIAL"
+    return "PASS"
+
+
+def _validate_run_result_for_activation(
+    run_result: object,
+    *,
+    tuple_doc: dict,
+    manifest: dict,
+    c06_result: dict,
+    c11_result: dict,
+) -> None:
+    if not isinstance(run_result, dict):
+        raise BlockedError("RunResult absent ou non objet")
+    validate_run_result(run_result)
+    if run_result["evidence_level"] != "FUNCTIONAL":
+        raise BlockedError("RunResult non FUNCTIONAL: %r" % run_result["evidence_level"])
+    if run_result.get("activation_authorization_ref") not in (None, ""):
+        raise BlockedError("RunResult de test avec activation_authorization_ref interdit")
+    if run_result.get("gate_authorized") is True:
+        raise BlockedError("RunResult de test ne peut etre gate_authorized")
+    if not _valid_reference(run_result.get("test_authorization_ref")):
+        raise BlockedError("test_authorization_ref absent du RunResult")
+    if run_result["tuple"] != tuple_doc:
+        raise BlockedError("tuple du RunResult different du tuple autorise")
+    if run_result["tuple"]["core_release_id"] != manifest["core_release_id"]:
+        raise BlockedError("core_release_id du RunResult different du manifeste")
+    if run_result["tuple"]["adapter_release_id"] != manifest["adapter_release_id"]:
+        raise BlockedError("adapter_release_id du RunResult different du manifeste")
+
+    controls = run_result["controls"]
+    if len(controls) != len(ACTIVATION_CONTROL_IDS):
+        raise BlockedError("controls RunResult incomplets: %d lignes" % len(controls))
+    by_id = {}
+    for row in controls:
+        control_id = row["id"]
+        if control_id in by_id:
+            raise BlockedError("controle duplique: %s" % control_id)
+        by_id[control_id] = row
+    if set(by_id) != set(ACTIVATION_CONTROL_IDS):
+        raise BlockedError(
+            "controls RunResult non conformes: manquants %s"
+            % sorted(set(ACTIVATION_CONTROL_IDS) - set(by_id))
+        )
+    for control_id in ACTIVATION_CONTROL_IDS:
+        row = by_id[control_id]
+        if row["applicable"] is not True:
+            raise BlockedError("controle %s non applicable refuse a l'activation" % control_id)
+        expected = "PASS"
+        if control_id == "C06" and row["result"] == "BLOCKED" and c06_result.get("result") == "PASS":
+            expected = "BLOCKED"
+        if control_id == "C11" and row["result"] == "BLOCKED" and c11_result.get("result") == "PASS":
+            expected = "BLOCKED"
+        if row["result"] != expected:
+            raise BlockedError(
+                "controle %s non PASS: %r" % (control_id, row["result"])
+            )
+        if not _valid_reference(row.get("evidence_ref")):
+            raise BlockedError("controle %s sans evidence_ref" % control_id)
+
+    refusals = run_result["refusals"]
+    if len(refusals) != len(ACTIVATION_REFUSAL_IDS):
+        raise BlockedError("refusals RunResult incomplets: %d lignes" % len(refusals))
+    refusal_ids = {}
+    for row in refusals:
+        if row["id"] in refusal_ids:
+            raise BlockedError("refus duplique: %s" % row["id"])
+        refusal_ids[row["id"]] = row
+    if set(refusal_ids) != set(ACTIVATION_REFUSAL_IDS):
+        raise BlockedError("refusals RunResult non conformes")
+    for refusal_id in ACTIVATION_REFUSAL_IDS:
+        row = refusal_ids[refusal_id]
+        if row["control_result"] != "PASS":
+            raise BlockedError(
+                "refus %s non PASS: %r" % (refusal_id, row["control_result"])
+            )
+        if not _valid_reference(row.get("evidence_ref")):
+            raise BlockedError("refus %s sans evidence_ref" % refusal_id)
+    if run_result["na_exceptions"]:
+        raise BlockedError("na_exceptions interdites pour une activation")
+
+    expected_overall = _canonical_run_result_overall(run_result)
+    if run_result["overall"] != expected_overall:
+        raise BlockedError(
+            "RunResult overall divergent des lignes: declare=%r attendu=%r"
+            % (run_result["overall"], expected_overall)
+        )
+    effective_results = []
+    for row in controls:
+        value = row["result"]
+        if (
+            value == "BLOCKED"
+            and row["id"] == "C06"
+            and c06_result.get("result") == "PASS"
+        ):
+            value = "PASS"
+        elif (
+            value == "BLOCKED"
+            and row["id"] == "C11"
+            and c11_result.get("result") == "PASS"
+        ):
+            value = "PASS"
+        effective_results.append(value)
+    effective_results.extend(row["control_result"] for row in refusals)
+    if "FAIL" in effective_results or any(value != "PASS" for value in effective_results):
+        raise BlockedError(
+            "RunResult overall effectif non PASS apres resolution C06/C11: %r"
+            % sorted(set(effective_results))
+        )
+
+
+def verify_rollback_inventory(before: object, after: object) -> dict:
+    """Compare deux inventaires de rollback par empreinte canonique."""
+    if before is None or after is None:
+        raise BlockedError("inventaire de rollback absent")
+    before_bytes = canonical_json(before)
+    after_bytes = canonical_json(after)
+    before_sha = hashlib.sha256(before_bytes).hexdigest()
+    after_sha = hashlib.sha256(after_bytes).hexdigest()
+    if not before_bytes or before in ({}, []):
+        raise BlockedError("inventaire de rollback avant vide")
+    if not after_bytes or after in ({}, []):
+        raise BlockedError("inventaire de rollback apres vide")
+    if before_sha == after_sha:
+        return {
+            "status": "SUCCESS",
+            "restored": True,
+            "inventory_sha256": before_sha,
+        }
+    return {
+        "status": "PARTIAL",
+        "restored": False,
+        "success": False,
+        "inventory_before_sha256": before_sha,
+        "inventory_after_sha256": after_sha,
+        "reason": "inventaire avant/apres divergent: restauration incomplete",
+    }
+
+
+def evaluate_activation_gate(
+    manifest: dict,
+    state: dict | None,
+    *,
+    authorization: object = None,
+    tuple_doc: dict | None = None,
+    evidence_dir: Path | None = None,
+    evidence_root: Path | None = None,
+    role_trace: dict | None = None,
+    assignment: dict | None = None,
+    c06_evidence_dir: Path | None = None,
+    inventory_before: object = None,
+    inventory_after: object = None,
+    observed_context: dict | None = None,
+    occurred_at: str | None = None,
+    adapter_root: Path = ADAPTER_ROOT,
+) -> dict:
+    """Gate d'activation Lot 6 fail-closed.
+
+    Rend `PASS` uniquement quand toutes les conditions sont reunies. Les
+    etats `PENDING`, `STALE`, `BLOCKED`, `PARTIAL`, `REVOKED` restent distincts
+    et ne sont jamais convertis en `PASS`. Aucune ecriture n'est effectuee.
+    """
+    release_id = manifest.get("adapter_release_id") if isinstance(manifest, dict) else None
+    if not isinstance(release_id, str) or not release_id.strip():
+        return {"status": "BLOCKED", "reason": "adapter_release_id absent"}
+    try:
+        validate_manifest(manifest, adapter_root=adapter_root)
+    except BlockedError as exc:
+        return {"status": "BLOCKED", "reason": "manifeste invalide: %s" % exc, "adapter_release_id": release_id}
+    adapter = _adapter_state(state, release_id)
+    if adapter is None:
+        return {
+            "status": "BLOCKED",
+            "reason": "adapter release absente du Registry",
+            "adapter_release_id": release_id,
+        }
+    adapter_state = adapter.get("state")
+    if adapter_state in ("STALE", "REVOKED", "BLOCKED", "PARTIAL"):
+        return {
+            "status": adapter_state,
+            "reason": "adapter release %s" % adapter_state,
+            "adapter_release_id": release_id,
+        }
+    if adapter_state == "CURRENT":
+        stored = adapter.get("activation")
+        auth_ref = (
+            authorization.get("authorization_ref")
+            if isinstance(authorization, dict)
+            else None
+        )
+        auth_tuple = (
+            authorization.get("tuple") if isinstance(authorization, dict) else None
+        )
+        if (
+            isinstance(stored, dict)
+            and isinstance(auth_ref, str)
+            and stored.get("authorization_ref") == auth_ref
+            and isinstance(auth_tuple, dict)
+            and stored.get("tuple") == auth_tuple
+        ):
+            return {
+                "status": "ALREADY_ACTIVE",
+                "reason": "adapter release deja active",
+                "adapter_release_id": release_id,
+                "activation_authorization_ref": stored.get("authorization_ref"),
+            }
+        return {
+            "status": "BLOCKED",
+            "reason": "adapter release deja active avec une autre autorisation ou un autre tuple",
+            "adapter_release_id": release_id,
+            "activation_authorization_ref": adapter.get("activation_authorization_ref"),
+        }
+    if adapter_state != "PENDING":
+        return {
+            "status": "BLOCKED",
+            "reason": "etat d'adapter release hors contrat: %r" % adapter_state,
+            "adapter_release_id": release_id,
+        }
+    core = (state or {}).get("core_releases", {}).get(manifest.get("core_release_id"))
+    if core is None:
+        return {
+            "status": "BLOCKED",
+            "reason": "core release absente du Registry",
+            "core_release_id": manifest.get("core_release_id"),
+        }
+    core_states = {core.get("state"), core.get("verification_state")}
+    if "REVOKED" in core_states:
+        return {"status": "REVOKED", "reason": "core release REVOKED"}
+    if "STALE" in core_states:
+        return {"status": "STALE", "reason": "core release STALE"}
+    if "BLOCKED" in core_states:
+        return {"status": "BLOCKED", "reason": "core release BLOCKED"}
+    if not render_is_current(manifest, adapter_root):
+        return {
+            "status": "BLOCKED",
+            "reason": "artefacts derives divergents du manifeste courant",
+            "adapter_release_id": release_id,
+        }
+    if observed_context is not None:
+        if not isinstance(observed_context, dict):
+            return {"status": "BLOCKED", "reason": "observed_context non objet"}
+        if tuple_doc is None:
+            return {"status": "BLOCKED", "reason": "tuple absent pour comparaison runtime"}
+        for name in TUPLE_MEMBERS:
+            if name in observed_context and observed_context[name] != tuple_doc.get(name):
+                return {
+                    "status": "STALE",
+                    "reason": "contexte observe %s modifie: tuple invalide" % name,
+                    "adapter_release_id": release_id,
+                }
+    if occurred_at is None:
+        return {"status": "BLOCKED", "reason": "occurred_at obligatoire pour la gate"}
+    if authorization is None:
+        return {"status": "BLOCKED", "reason": "autorisation d'activation absente"}
+    try:
+        if tuple_doc is None:
+            raise BlockedError("tuple d'activation absent")
+        tuple_doc = _validate_tuple_document(tuple_doc, "tuple")
+        if tuple_doc["core_release_id"] != manifest["core_release_id"]:
+            raise BlockedError("core_release_id du tuple different du manifeste")
+        if tuple_doc["adapter_release_id"] != manifest["adapter_release_id"]:
+            raise BlockedError("adapter_release_id du tuple different du manifeste")
+        auth = validate_activation_authorization(
+            authorization,
+            manifest=manifest,
+            expected_tuple=tuple_doc,
+            role_trace=role_trace,
+            occurred_at=occurred_at,
+        )
+        _validate_role_binding(role_trace, assignment, auth)
+    except BlockedError as exc:
+        return {"status": "BLOCKED", "reason": str(exc), "adapter_release_id": release_id}
+    if evidence_dir is None or evidence_root is None:
+        return {"status": "BLOCKED", "reason": "preuves C11 absentes"}
+    if c06_evidence_dir is None:
+        return {"status": "BLOCKED", "reason": "preuves C06 absentes"}
+    try:
+        rollback_check = verify_rollback_inventory(inventory_before, inventory_after)
+    except BlockedError as exc:
+        return {"status": "BLOCKED", "reason": "rollback: %s" % exc, "adapter_release_id": release_id}
+    if rollback_check["status"] != "SUCCESS":
+        return {
+            "status": "PARTIAL",
+            "reason": rollback_check.get("reason", "rollback incomplet"),
+            "adapter_release_id": release_id,
+            "rollback": rollback_check,
+        }
+
+    c06_result = verify_c06_bundle(c06_evidence_dir)
+    if c06_result.get("result") != "PASS":
+        return {
+            "status": "BLOCKED",
+            "reason": "C06 non etabli: %s" % "; ".join(c06_result.get("reasons", [])[:5]),
+            "adapter_release_id": release_id,
+            "c06": c06_result,
+        }
+    c11_result = verify_c11_evidence(evidence_dir, role_trace or {}, evidence_root)
+    if c11_result.get("result") != "PASS":
+        return {
+            "status": "BLOCKED",
+            "reason": "C11 non etabli: %s" % "; ".join(c11_result.get("reasons", [])[:5]),
+            "adapter_release_id": release_id,
+            "c11": c11_result,
+        }
+    try:
+        _validate_role_binding(role_trace, assignment, auth, c11_result.get("run_result"))
+        _validate_run_result_for_activation(
+            c11_result.get("run_result"),
+            tuple_doc=tuple_doc,
+            manifest=manifest,
+            c06_result=c06_result,
+            c11_result=c11_result,
+        )
+        run_result = c11_result["run_result"]
+        if auth["authorization_ref"] == run_result["test_authorization_ref"]:
+            raise BlockedError("test_authorization_ref utilise comme autorisation d'activation")
+        if c11_result.get("reviewer_ref") != (role_trace or {}).get("reviewer_ref"):
+            raise BlockedError("reviewer_ref de l'attestation divergent")
+    except BlockedError as exc:
+        return {"status": "BLOCKED", "reason": str(exc), "adapter_release_id": release_id}
+
+    activation = {
+        "authorization_ref": auth["authorization_ref"],
+        "decision": auth["decision"],
+        "owner_ref": auth["owner_ref"],
+        "authorization_date": auth["date"],
+        "scope": auth["scope"],
+        "tuple": copy.deepcopy(tuple_doc),
+        "tuple_ref": tuple_reference(tuple_doc),
+        "run_id": run_result["run_id"],
+        "run_result_sha256": c11_result["run_result_sha256"],
+        "reviewer_ref": role_trace["reviewer_ref"],
+        "review_id": c11_result["review_id"],
+        "review_verdict": c11_result["review_verdict"],
+        "test_authorization_ref": run_result["test_authorization_ref"],
+        "c06_run_id": c06_result["run_id"],
+        "c06_proof_sha256": c06_result["proof_sha256"],
+        "c06_bundle_manifest_sha256": c06_result["manifest_sha256"],
+        "rollback_inventory_sha256": rollback_check["inventory_sha256"],
+        "capabilities": copy.deepcopy(auth["capabilities"]),
+        "conditions": copy.deepcopy(auth["conditions"]),
+        "compensations": copy.deepcopy(auth["compensations"]),
+        "activated_at": occurred_at,
+    }
+    return {
+        "status": "PASS",
+        "reason": "toutes les conditions de la gate Lot 6 sont satisfaites",
+        "adapter_release_id": release_id,
+        "tuple_ref": activation["tuple_ref"],
+        "activation": activation,
+        "c06": {key: value for key, value in c06_result.items() if key != "reasons"},
+        "c11": {
+            "result": c11_result["result"],
+            "run_id": c11_result["run_id"],
+            "run_result_sha256": c11_result["run_result_sha256"],
+            "review_id": c11_result["review_id"],
+            "review_verdict": c11_result["review_verdict"],
+        },
+        "rollback": rollback_check,
+    }
+
+
+def _open_registry(registry_root: Path) -> tuple[Registry, dict]:
+    registry = Registry(Path(registry_root))
+    if not registry.catalog_path.exists():
+        raise BlockedError("Registry absent: %s" % registry.catalog_path)
+    state = _state_from_registry(registry)
+    return registry, state
+
+
+def activate_adapter(
+    manifest: dict,
+    *,
+    registry_root: Path,
+    authorization: dict | None,
+    tuple_doc: dict | None,
+    evidence_dir: Path | None,
+    evidence_root: Path | None,
+    role_trace: dict | None,
+    assignment: dict,
+    c06_evidence_dir: Path | None,
+    inventory_before: object,
+    inventory_after: object,
+    actor_ref: str,
+    occurred_at: str,
+    observed_context: dict | None = None,
+    tx_id: str | None = None,
+    adapter_root: Path = ADAPTER_ROOT,
+) -> dict:
+    """Active la release par transition controlee et evenement de gouvernance."""
+    validate_manifest(manifest, adapter_root=adapter_root)
+    registry, state = _open_registry(registry_root)
+    release_id = manifest["adapter_release_id"]
+    adapter = _adapter_state(state, release_id)
+    if adapter is not None and adapter.get("state") == "CURRENT":
+        stored = adapter.get("activation")
+        if (
+            isinstance(stored, dict)
+            and isinstance(authorization, dict)
+            and stored.get("authorization_ref") == authorization.get("authorization_ref")
+            and stored.get("tuple") == authorization.get("tuple")
+        ):
+            return {
+                "status": "ALREADY_ACTIVE",
+                "state": "CURRENT",
+                "adapter_release_id": release_id,
+                "activation_authorization_ref": stored.get("authorization_ref"),
+                "committed_seq": registry.replay().committed_seq,
+            }
+        raise BlockedError("activation refusee: adapter deja actif avec une autre autorisation")
+    gate = evaluate_activation_gate(
+        manifest,
+        state,
+        authorization=authorization,
+        tuple_doc=tuple_doc,
+        evidence_dir=evidence_dir,
+        evidence_root=evidence_root,
+        role_trace=role_trace,
+        assignment=assignment,
+        c06_evidence_dir=c06_evidence_dir,
+        inventory_before=inventory_before,
+        inventory_after=inventory_after,
+        observed_context=observed_context,
+        occurred_at=occurred_at,
+        adapter_root=adapter_root,
+    )
+    if gate["status"] != "PASS":
+        raise BlockedError("%s: %s" % (gate["status"], gate.get("reason")))
+    activation = gate["activation"]
+    operation = {
+        "op": "activate",
+        "entity": "adapter_releases",
+        "id": release_id,
+        "activation": activation,
+    }
+    report = registry.commit(
+        [operation],
+        tx_id=tx_id or "lot6-activate-" + release_id[-12:],
+        actor_ref=actor_ref,
+        declared_role="implementer",
+        occurred_at=occurred_at,
+        assignment=_registry_assignment(assignment),
+        closing_event_type="activation_authorized",
+        closing_payload={"activation": activation},
+    )
+    return {
+        "status": "ACTIVATED",
+        "state": "CURRENT",
+        "lifecycle": "CURRENT",
+        "adapter_release_id": release_id,
+        "activation_authorization_ref": activation["authorization_ref"],
+        "event_type": "activation_authorized",
+        "committed_seq": report["committed_seq"],
+        "state_digest": report["state_digest"],
+        "activation": activation,
+    }
+
+
+def record_runtime_failure(
+    manifest: dict,
+    *,
+    registry_root: Path,
+    authorization_ref: str,
+    failure_ref: str,
+    reason: str,
+    assignment: dict,
+    actor_ref: str,
+    occurred_at: str,
+    tx_id: str | None = None,
+) -> dict:
+    """Enregistre un echec pre-activation : `runtime_failure_recorded` + BLOCKED."""
+    validate_manifest(manifest)
+    registry, state = _open_registry(registry_root)
+    release_id = manifest["adapter_release_id"]
+    adapter = _adapter_state(state, release_id)
+    if adapter is None:
+        raise BlockedError("echec runtime: adapter release absente du Registry")
+    if adapter.get("state") != "PENDING":
+        raise BlockedError(
+            "echec pre-activation refuse depuis l'etat %r (PENDING attendu)"
+            % adapter.get("state")
+        )
+    for name, value in (
+        ("authorization_ref", authorization_ref),
+        ("failure_ref", failure_ref),
+        ("reason", reason),
+    ):
+        if not _valid_reference(value):
+            raise BlockedError("%s obligatoire" % name)
+    operation = {
+        "op": "record_failure",
+        "entity": "adapter_releases",
+        "id": release_id,
+        "authorization_ref": authorization_ref,
+        "reason": reason,
+        "failure_ref": failure_ref,
+        "recorded_at": occurred_at,
+    }
+    closing = {
+        "id": release_id,
+        "authorization_ref": authorization_ref,
+        "failure_ref": failure_ref,
+        "reason": reason,
+        "recorded_at": occurred_at,
+    }
+    report = registry.commit(
+        [operation],
+        tx_id=tx_id or "lot6-failure-" + release_id[-12:],
+        actor_ref=actor_ref,
+        declared_role="implementer",
+        occurred_at=occurred_at,
+        assignment=_registry_assignment(assignment),
+        closing_event_type="runtime_failure_recorded",
+        closing_payload=closing,
+    )
+    return {
+        "status": "BLOCKED",
+        "state": "BLOCKED",
+        "event_type": "runtime_failure_recorded",
+        "adapter_release_id": release_id,
+        "failure_ref": failure_ref,
+        "committed_seq": report["committed_seq"],
+    }
+
+
+def mark_activation_stale(
+    manifest: dict,
+    *,
+    registry_root: Path,
+    reason: str,
+    observed_context: dict,
+    assignment: dict,
+    actor_ref: str,
+    occurred_at: str,
+    tx_id: str | None = None,
+) -> dict:
+    """Invalide une activation courante apres changement runtime/OS : STALE."""
+    validate_manifest(manifest)
+    registry, state = _open_registry(registry_root)
+    release_id = manifest["adapter_release_id"]
+    adapter = _adapter_state(state, release_id)
+    if adapter is None or adapter.get("state") != "CURRENT":
+        raise BlockedError(
+            "invalidation refusee: etat %r (CURRENT attendu)"
+            % (adapter.get("state") if adapter else None)
+        )
+    if not _valid_reference(reason) or not isinstance(observed_context, dict):
+        raise BlockedError("motif ou contexte observe invalide")
+    operation = {
+        "op": "mark_stale",
+        "entity": "adapter_releases",
+        "id": release_id,
+        "reason": reason,
+        "observed_context": observed_context,
+        "recorded_at": occurred_at,
+    }
+    closing = {
+        "id": release_id,
+        "reason": reason,
+        "observed_context": observed_context,
+        "recorded_at": occurred_at,
+    }
+    report = registry.commit(
+        [operation],
+        tx_id=tx_id or "lot6-stale-" + release_id[-12:],
+        actor_ref=actor_ref,
+        declared_role="implementer",
+        occurred_at=occurred_at,
+        assignment=_registry_assignment(assignment),
+        closing_event_type="activation_stale_recorded",
+        closing_payload=closing,
+    )
+    return {
+        "status": "STALE",
+        "state": "STALE",
+        "event_type": "activation_stale_recorded",
+        "adapter_release_id": release_id,
+        "committed_seq": report["committed_seq"],
+    }
+
+
+def revoke_activation(
+    manifest: dict,
+    *,
+    registry_root: Path,
+    authorization_ref: str,
+    reason: str,
+    assignment: dict,
+    actor_ref: str,
+    occurred_at: str,
+    tx_id: str | None = None,
+) -> dict:
+    """Revoque une activation valide : `activation_revoked` + REVOKED."""
+    validate_manifest(manifest)
+    registry, state = _open_registry(registry_root)
+    release_id = manifest["adapter_release_id"]
+    adapter = _adapter_state(state, release_id)
+    if adapter is None or adapter.get("state") not in ("CURRENT", "STALE"):
+        raise BlockedError(
+            "revocation refusee: etat %r (CURRENT ou STALE attendu)"
+            % (adapter.get("state") if adapter else None)
+        )
+    for name, value in (("authorization_ref", authorization_ref), ("reason", reason)):
+        if not _valid_reference(value):
+            raise BlockedError("%s obligatoire" % name)
+    operation = {
+        "op": "revoke_activation",
+        "entity": "adapter_releases",
+        "id": release_id,
+        "authorization_ref": authorization_ref,
+        "reason": reason,
+        "recorded_at": occurred_at,
+    }
+    closing = {
+        "id": release_id,
+        "authorization_ref": authorization_ref,
+        "reason": reason,
+        "recorded_at": occurred_at,
+    }
+    report = registry.commit(
+        [operation],
+        tx_id=tx_id or "lot6-revoke-" + release_id[-12:],
+        actor_ref=actor_ref,
+        declared_role="implementer",
+        occurred_at=occurred_at,
+        assignment=_registry_assignment(assignment),
+        closing_event_type="activation_revoked",
+        closing_payload=closing,
+    )
+    return {
+        "status": "REVOKED",
+        "state": "REVOKED",
+        "event_type": "activation_revoked",
+        "adapter_release_id": release_id,
+        "committed_seq": report["committed_seq"],
+    }
+
+
+def revoke_registry_release(
+    manifest: dict,
+    *,
+    registry_root: Path,
+    authorization_ref: str,
+    reason: str,
+    assignment: dict,
+    actor_ref: str,
+    occurred_at: str,
+    tx_id: str | None = None,
+) -> dict:
+    """Revoque la release au sens Registry (Lot 3) : `registry_revoked` + REVOKED."""
+    validate_manifest(manifest)
+    registry, state = _open_registry(registry_root)
+    release_id = manifest["adapter_release_id"]
+    adapter = _adapter_state(state, release_id)
+    if adapter is None or adapter.get("state") not in ("PENDING", "CURRENT", "STALE"):
+        raise BlockedError(
+            "revocation Registry refusee depuis l'etat %r"
+            % (adapter.get("state") if adapter else None)
+        )
+    for name, value in (("authorization_ref", authorization_ref), ("reason", reason)):
+        if not _valid_reference(value):
+            raise BlockedError("%s obligatoire" % name)
+    operation = {
+        "op": "revoke",
+        "entity": "adapter_releases",
+        "id": release_id,
+        "reason": reason,
+        "authorization_ref": authorization_ref,
+    }
+    closing = {
+        "id": release_id,
+        "authorization_ref": authorization_ref,
+        "reason": reason,
+    }
+    report = registry.commit(
+        [operation],
+        tx_id=tx_id or "lot6-registry-revoke-" + release_id[-12:],
+        actor_ref=actor_ref,
+        declared_role="implementer",
+        occurred_at=occurred_at,
+        assignment=_registry_assignment(assignment),
+        closing_event_type="registry_revoked",
+        closing_payload=closing,
+    )
+    return {
+        "status": "REVOKED",
+        "state": "REVOKED",
+        "event_type": "registry_revoked",
+        "adapter_release_id": release_id,
+        "committed_seq": report["committed_seq"],
+    }
+
+
+def record_rollback_partial(
+    manifest: dict,
+    *,
+    registry_root: Path,
+    reason: str,
+    inventory_before: object,
+    inventory_after: object,
+    recovery_ref: str,
+    assignment: dict,
+    actor_ref: str,
+    occurred_at: str,
+    tx_id: str | None = None,
+) -> dict:
+    """Consigne un rollback incomplet : `rollback_partial` + PARTIAL, jamais SUCCESS."""
+    validate_manifest(manifest)
+    registry, state = _open_registry(registry_root)
+    release_id = manifest["adapter_release_id"]
+    adapter = _adapter_state(state, release_id)
+    if adapter is None or adapter.get("state") not in ("CURRENT", "STALE"):
+        raise BlockedError(
+            "rollback partiel refuse depuis l'etat %r (CURRENT ou STALE attendu)"
+            % (adapter.get("state") if adapter else None)
+        )
+    if not _valid_reference(reason) or not _valid_reference(recovery_ref):
+        raise BlockedError("motif ou reference de recuperation invalide")
+    check = verify_rollback_inventory(inventory_before, inventory_after)
+    if check["status"] == "SUCCESS":
+        raise BlockedError(
+            "rollback partiel refuse: inventaires avant/apres identiques (utiliser un rollback complet)"
+        )
+    operation = {
+        "op": "record_rollback_partial",
+        "entity": "adapter_releases",
+        "id": release_id,
+        "reason": reason,
+        "inventory_before_sha256": check["inventory_before_sha256"],
+        "inventory_after_sha256": check["inventory_after_sha256"],
+        "recovery_ref": recovery_ref,
+        "recorded_at": occurred_at,
+    }
+    closing = {
+        "id": release_id,
+        "reason": reason,
+        "inventory_before_sha256": check["inventory_before_sha256"],
+        "inventory_after_sha256": check["inventory_after_sha256"],
+        "recovery_ref": recovery_ref,
+        "recorded_at": occurred_at,
+    }
+    report = registry.commit(
+        [operation],
+        tx_id=tx_id or "lot6-partial-" + release_id[-12:],
+        actor_ref=actor_ref,
+        declared_role="implementer",
+        occurred_at=occurred_at,
+        assignment=_registry_assignment(assignment),
+        closing_event_type="rollback_partial",
+        closing_payload=closing,
+    )
+    return {
+        "status": "PARTIAL",
+        "state": "PARTIAL",
+        "success": False,
+        "event_type": "rollback_partial",
+        "adapter_release_id": release_id,
+        "recovery_ref": recovery_ref,
+        "committed_seq": report["committed_seq"],
+    }
+
+
 # -------------------------------------------------------------------- CLI
 
 def _print(payload: object) -> None:
@@ -1065,6 +2220,68 @@ def main(argv: list | None = None) -> int:
 
     rollback = sub.add_parser("rollback", help="restaure une installation depuis son etat")
     rollback.add_argument("--state", required=True)
+
+    activate = sub.add_parser("activate", help="gate Lot 6 et activation controlee de la release")
+    activate.add_argument("--registry-root", required=True)
+    activate.add_argument("--authorization", required=True)
+    activate.add_argument("--role-trace", required=True)
+    activate.add_argument("--assignment", required=True)
+    activate.add_argument("--evidence-dir", required=True)
+    activate.add_argument("--evidence-root", required=True)
+    activate.add_argument("--c06-evidence-dir", required=True)
+    activate.add_argument("--inventory-before", required=True)
+    activate.add_argument("--inventory-after", required=True)
+    activate.add_argument("--observed-context", default=None)
+    activate.add_argument("--actor-ref", required=True)
+    activate.add_argument("--occurred-at", default=None)
+    activate.add_argument("--tx-id", default=None)
+
+    stale = sub.add_parser("mark-stale", help="invalide une activation courante (STALE)")
+    stale.add_argument("--registry-root", required=True)
+    stale.add_argument("--reason", required=True)
+    stale.add_argument("--observed-context", required=True)
+    stale.add_argument("--assignment", required=True)
+    stale.add_argument("--actor-ref", required=True)
+    stale.add_argument("--occurred-at", default=None)
+    stale.add_argument("--tx-id", default=None)
+
+    for name, help_text in (
+        ("revoke-activation", "revoque une activation valide (REVOKED)"),
+        ("revoke-registry", "revoque la release au sens Registry (REVOKED)"),
+    ):
+        command = sub.add_parser(name, help=help_text)
+        command.add_argument("--registry-root", required=True)
+        command.add_argument("--authorization-ref", required=True)
+        command.add_argument("--reason", required=True)
+        command.add_argument("--assignment", required=True)
+        command.add_argument("--actor-ref", required=True)
+        command.add_argument("--occurred-at", default=None)
+        command.add_argument("--tx-id", default=None)
+
+    failure = sub.add_parser("record-failure", help="consigne un echec pre-activation (BLOCKED)")
+    failure.add_argument("--registry-root", required=True)
+    failure.add_argument("--authorization-ref", required=True)
+    failure.add_argument("--failure-ref", required=True)
+    failure.add_argument("--reason", required=True)
+    failure.add_argument("--assignment", required=True)
+    failure.add_argument("--actor-ref", required=True)
+    failure.add_argument("--occurred-at", default=None)
+    failure.add_argument("--tx-id", default=None)
+
+    partial = sub.add_parser("record-partial", help="consigne un rollback incomplet (PARTIAL)")
+    partial.add_argument("--registry-root", required=True)
+    partial.add_argument("--reason", required=True)
+    partial.add_argument("--inventory-before", required=True)
+    partial.add_argument("--inventory-after", required=True)
+    partial.add_argument("--recovery-ref", required=True)
+    partial.add_argument("--assignment", required=True)
+    partial.add_argument("--actor-ref", required=True)
+    partial.add_argument("--occurred-at", default=None)
+    partial.add_argument("--tx-id", default=None)
+
+    rollback_check = sub.add_parser("verify-rollback", help="compare deux inventaires de rollback")
+    rollback_check.add_argument("--inventory-before", required=True)
+    rollback_check.add_argument("--inventory-after", required=True)
 
     args = parser.parse_args(argv)
     try:
@@ -1123,6 +2340,111 @@ def main(argv: list | None = None) -> int:
             return 0
         if args.command == "rollback":
             _print(rollback_install(Path(args.state)))
+            return 0
+        if args.command == "verify-rollback":
+            result = verify_rollback_inventory(
+                _read_json(Path(args.inventory_before)),
+                _read_json(Path(args.inventory_after)),
+            )
+            _print(result)
+            return 0 if result["status"] == "SUCCESS" else 1
+        if args.command == "activate":
+            result = activate_adapter(
+                manifest,
+                registry_root=Path(args.registry_root),
+                authorization=_read_json(Path(args.authorization)),
+                tuple_doc=_read_json(Path(args.authorization)).get("tuple"),
+                evidence_dir=Path(args.evidence_dir),
+                evidence_root=Path(args.evidence_root),
+                role_trace=_read_json(Path(args.role_trace)),
+                assignment=_read_json(Path(args.assignment)),
+                c06_evidence_dir=Path(args.c06_evidence_dir),
+                inventory_before=_read_json(Path(args.inventory_before)),
+                inventory_after=_read_json(Path(args.inventory_after)),
+                observed_context=(
+                    _read_json(Path(args.observed_context))
+                    if args.observed_context
+                    else None
+                ),
+                actor_ref=args.actor_ref,
+                occurred_at=args.occurred_at
+                or dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                tx_id=args.tx_id,
+            )
+            _print(result)
+            return 0
+        if args.command == "mark-stale":
+            result = mark_activation_stale(
+                manifest,
+                registry_root=Path(args.registry_root),
+                reason=args.reason,
+                observed_context=_read_json(Path(args.observed_context)),
+                assignment=_read_json(Path(args.assignment)),
+                actor_ref=args.actor_ref,
+                occurred_at=args.occurred_at
+                or dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                tx_id=args.tx_id,
+            )
+            _print(result)
+            return 0
+        if args.command == "revoke-activation":
+            result = revoke_activation(
+                manifest,
+                registry_root=Path(args.registry_root),
+                authorization_ref=args.authorization_ref,
+                reason=args.reason,
+                assignment=_read_json(Path(args.assignment)),
+                actor_ref=args.actor_ref,
+                occurred_at=args.occurred_at
+                or dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                tx_id=args.tx_id,
+            )
+            _print(result)
+            return 0
+        if args.command == "revoke-registry":
+            result = revoke_registry_release(
+                manifest,
+                registry_root=Path(args.registry_root),
+                authorization_ref=args.authorization_ref,
+                reason=args.reason,
+                assignment=_read_json(Path(args.assignment)),
+                actor_ref=args.actor_ref,
+                occurred_at=args.occurred_at
+                or dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                tx_id=args.tx_id,
+            )
+            _print(result)
+            return 0
+        if args.command == "record-failure":
+            result = record_runtime_failure(
+                manifest,
+                registry_root=Path(args.registry_root),
+                authorization_ref=args.authorization_ref,
+                failure_ref=args.failure_ref,
+                reason=args.reason,
+                assignment=_read_json(Path(args.assignment)),
+                actor_ref=args.actor_ref,
+                occurred_at=args.occurred_at
+                or dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                tx_id=args.tx_id,
+            )
+            _print(result)
+            return 0
+        if args.command == "record-partial":
+            result = record_rollback_partial(
+                manifest,
+                registry_root=Path(args.registry_root),
+                reason=args.reason,
+                inventory_before=_read_json(Path(args.inventory_before)),
+                inventory_after=_read_json(Path(args.inventory_after)),
+                recovery_ref=args.recovery_ref,
+                assignment=_read_json(Path(args.assignment)),
+                actor_ref=args.actor_ref,
+                occurred_at=args.occurred_at
+                or dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                tx_id=args.tx_id,
+            )
+            _print(result)
             return 0
         raise BlockedError("commande inconnue: %r" % args.command)
     except BlockedError as exc:

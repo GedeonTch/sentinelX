@@ -1,0 +1,33 @@
+{
+  "account": "c06-5170363a2cd5",
+  "code": 1,
+  "errors": [],
+  "evidence_dir": "sxag/evidence/lot-4b/5170363a-2cd5-4f88-9b2a-decb4eb34375",
+  "evidence_path": "/home/anonymous/sentinelX-lot4b/sxag/evidence/lot-4b/5170363a-2cd5-4f88-9b2a-decb4eb34375",
+  "lock_release": {
+    "errors": [],
+    "evidence_dir": "/home/anonymous/sentinelX-lot4b/sxag/evidence/lot-4b/5170363a-2cd5-4f88-9b2a-decb4eb34375",
+    "evidence_present": true,
+    "held_before_release": true,
+    "journal_path": "/run/sxag-c06/release-5170363a-2cd5-4f88-9b2a-decb4eb34375.json",
+    "lock_file_after_release": {
+      "exists": true,
+      "gid": 0,
+      "is_file": true,
+      "is_symlink": false,
+      "mode": "0o600",
+      "uid": 0
+    },
+    "magic": "sxag-c06-lock-release-v1",
+    "manifest_sha256": "16c7424cd72ad4c79b24efac15463eade367d61333349eeba8d4275184315f93",
+    "release_verified": true,
+    "released_at": "2026-12-23T04:23:31.352636+00:00",
+    "run_dir_removed": true,
+    "run_id": "5170363a-2cd5-4f88-9b2a-decb4eb34375",
+    "verdict": "FAIL",
+    "version": 1
+  },
+  "run_id": "5170363a-2cd5-4f88-9b2a-decb4eb34375",
+  "unit": "c06-5170363a2cd5.scope",
+  "verdict": "FAIL"
+}

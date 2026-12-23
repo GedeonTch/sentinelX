@@ -1,0 +1,8 @@
+{
+  "verify": "ok",
+  "evidence_dir": "/home/anonymous/sentinelx-final-unblock-activation-02/sxag/evidence/lot-5/opencode-desktop/c06-privileged/20261223T042235Z/bundle",
+  "run_id": "5170363a-2cd5-4f88-9b2a-decb4eb34375",
+  "verdict": "FAIL",
+  "files_checked": 14,
+  "errors": []
+}

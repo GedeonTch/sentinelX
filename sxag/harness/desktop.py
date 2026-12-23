@@ -3,8 +3,10 @@
 
 Ce module ne lance pas le CLI hérité et ne crée pas de serveur ``--standalone``.
 Il utilise le service déjà lancé par l'application Desktop et, pour les
-inspections de configuration, le CLI Desktop 2.5.1 comme simple client de ce
-même service (``--server``).
+inspections de configuration, un CLI fonctionnellement cohérent avec ce service
+(``--server``). Le contrat D3 est version-neutre : ``runtime_id`` reste
+``opencode-desktop`` et les versions observées du service, de l'API et du CLI
+sont enregistrées sans supposer leur égalité avec l'interface Electron.
 
 Le mot de passe local du service n'est jamais retourné, journalisé ni écrit
 dans une preuve. Les réponses de configuration globale ne sont pas exposées :
@@ -20,6 +22,7 @@ import base64
 import hashlib
 import json
 import os
+import re
 import subprocess
 import time
 import urllib.error
@@ -29,16 +32,21 @@ from pathlib import Path
 from ..registry import BlockedError
 
 DEFAULT_SERVICE_PATH = Path.home() / ".local/state/opencode/service.json"
-DEFAULT_DESKTOP_CLI = (
-    Path.home() / ".config/ai.opencode.desktop/cli/2.5.1-x64/opencode-cli"
-)
 DEFAULT_MODEL = {
     "providerID": "modelscope",
     "id": "deepseek-ai/DeepSeek-V4.1-Flash-1017",
     "variant": "high",
 }
-EXPECTED_RUNTIME_ID = "opencode-desktop-2.5.1"
-EXPECTED_VERSION = "2.5.1"
+RUNTIME_ID = "opencode-desktop"
+# Compatibilite symbolique : aucun chemin ni version n'est fige.
+EXPECTED_RUNTIME_ID = RUNTIME_ID
+_CLI_VERSION_RE = re.compile(r"^opencode v(\d+\.\d+\.\d+)(?:\s|$)")
+_CLI_DIR_CANDIDATES = (
+    ".config/ai.opencode.desktop/cli",
+    ".local/share/rune-opencode.stable/cli",
+    ".local/share/rune-opencode/cli",
+    ".local/share/opencode/cli",
+)
 
 
 def _sha256_file(path: Path) -> str:
@@ -58,6 +66,99 @@ def _public_service(service: dict) -> dict:
     }
 
 
+def _parse_cli_version(cli_version: object) -> str:
+    if not isinstance(cli_version, str):
+        raise BlockedError("version du CLI Desktop absente ou mal typee")
+    match = _CLI_VERSION_RE.match(cli_version.strip())
+    if not match:
+        raise BlockedError("version du CLI Desktop illisible: %r" % cli_version)
+    return match.group(1)
+
+
+def _probe_cli_version(executable: Path) -> str | None:
+    try:
+        completed = subprocess.run(
+            [str(executable), "--version"],
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if completed.returncode != 0:
+        return None
+    value = completed.stdout.strip()
+    return value or None
+
+
+def _cli_candidates(service: dict) -> list[Path]:
+    candidates: list[Path] = []
+    pid = service.get("pid")
+    if isinstance(pid, int) and pid > 0:
+        try:
+            target = Path(os.readlink("/proc/%d/exe" % pid))
+        except OSError:
+            target = None
+        if target is not None and target.is_file():
+            candidates.append(target)
+
+    home = Path.home()
+    directories = [home / relative for relative in _CLI_DIR_CANDIDATES]
+    for directory in directories:
+        if not directory.is_dir():
+            continue
+        for pattern in ("*/opencode-cli", "opencode-cli"):
+            for path in sorted(directory.glob(pattern)):
+                if path.is_file() and path not in candidates:
+                    candidates.append(path)
+    return candidates
+
+
+def discover_desktop_cli(service: dict, cli: Path | None = None) -> Path:
+    """Choisit un CLI lisible et fonctionnellement coherent avec le backend.
+
+    L'ordre est deterministe : CLI explicite, executable du processus backend
+    observe via ``/proc/<pid>/exe``, puis repli sur les repertoires de CLI
+    installes dont la version observee correspond au service. Aucun chemin ni
+    numero de version n'est code en dur.
+    """
+    if not isinstance(service, dict):
+        raise BlockedError("service Desktop absent ou mal type")
+    if cli is not None:
+        explicit = Path(cli).expanduser()
+        if not explicit.is_file():
+            raise BlockedError("CLI Desktop explicite introuvable: %s" % explicit)
+        return explicit
+    version = service.get("version")
+    if not isinstance(version, str) or not version.strip():
+        raise BlockedError("version du service Desktop absente")
+    candidates = _cli_candidates(service)
+    observed = []
+    compatible = []
+    for candidate in candidates:
+        reported = _probe_cli_version(candidate)
+        if reported is None:
+            continue
+        observed.append("%s => %s" % (candidate, reported))
+        try:
+            parsed = _parse_cli_version(reported)
+        except BlockedError:
+            continue
+        if parsed == version.strip():
+            return candidate
+        compatible.append(candidate)
+    # Aucun candidat de version identique : conserver un CLI lisible dont la
+    # version est observable. Sa compatibilite reelle est prouvee par les
+    # appels fonctionnels (debug config/agents --server), jamais supposee par
+    # l'egalite de version.
+    if compatible:
+        return compatible[0]
+    raise BlockedError(
+        "aucun CLI Desktop exploitable pour le service %s (observes: %s)"
+        % (version, ", ".join(observed) if observed else "aucun")
+    )
+
+
 def verify_backend_identity(
     service: dict,
     info: dict,
@@ -65,33 +166,45 @@ def verify_backend_identity(
     executable: Path,
     cli_version: str,
 ) -> dict:
-    """Lie le service déclaré, ``/api/info`` et le binaire Desktop observé.
+    """Lie le service déclaré, ``/api/info`` et le CLI client observé.
 
-    Cette fonction pure est également utilisée par les tests hermétiques : une
-    version ou un PID divergent doit fermer le run, jamais être ignoré.
+    Le contrat est version-neutre : service et API doivent décrire le même
+    backend (version et PID), le CLI doit être lisible et exposer une version
+    observable. Les versions observées sont conservées séparément ; aucune
+    égalité entre CLI, backend et interface Electron n'est exigée ni
+    revendiquée. La compatibilité fonctionnelle est prouvée par les appels
+    réels (``debug config``, ``debug agents``, sessions) et non par la version.
     """
     if not isinstance(service, dict) or not isinstance(info, dict):
         raise BlockedError("identite Desktop absente ou mal typee")
-    if service.get("version") != EXPECTED_VERSION or info.get("version") != EXPECTED_VERSION:
+    service_version = service.get("version")
+    api_version = info.get("version")
+    if (
+        not isinstance(service_version, str)
+        or not service_version.strip()
+        or not isinstance(api_version, str)
+        or not api_version.strip()
+    ):
+        raise BlockedError("version backend Desktop absente")
+    if service_version.strip() != api_version.strip():
         raise BlockedError(
-            "backend Desktop 2.5.1 requis: service=%r api=%r"
-            % (service.get("version"), info.get("version"))
+            "version du service Desktop differente de /api/info: service=%r api=%r"
+            % (service_version, api_version)
         )
     if service.get("pid") != info.get("pid"):
         raise BlockedError("PID du service Desktop different de /api/info")
     url = service.get("url")
     if not isinstance(url, str) or not url.startswith("http://127.0.0.1:"):
         raise BlockedError("URL du service Desktop non locale ou absente")
-    if not isinstance(cli_version, str) or "v2.5.1" not in cli_version:
-        raise BlockedError("CLI client Desktop 2.5.1 requis: %r" % cli_version)
     executable = Path(executable)
     if not executable.is_file():
         raise BlockedError("binaire du backend Desktop introuvable: %s" % executable)
+    cli_parsed = _parse_cli_version(cli_version)
     return {
-        "runtime_id": EXPECTED_RUNTIME_ID,
+        "runtime_id": RUNTIME_ID,
         "service": _public_service(service),
         "api": {
-            "version": info.get("version"),
+            "version": api_version,
             "pid": info.get("pid"),
             "hostname": info.get("hostname"),
             "urls": info.get("urls"),
@@ -99,6 +212,12 @@ def verify_backend_identity(
         "desktop_cli": str(executable),
         "desktop_cli_sha256": _sha256_file(executable),
         "desktop_cli_version": cli_version.strip(),
+        "observed_versions": {
+            "desktop_service": service_version.strip(),
+            "desktop_api": api_version.strip(),
+            "desktop_cli": cli_version.strip(),
+        },
+        "cli_version_matches_backend": cli_parsed == service_version.strip(),
         "electron_ui_automated": False,
         "standalone": False,
     }
@@ -110,7 +229,7 @@ class DesktopService:
     def __init__(
         self,
         service_path: Path = DEFAULT_SERVICE_PATH,
-        cli: Path = DEFAULT_DESKTOP_CLI,
+        cli: Path | None = None,
     ) -> None:
         self.service_path = Path(service_path)
         try:
@@ -124,7 +243,7 @@ class DesktopService:
             ("opencode:" + password).encode("utf-8")
         ).decode("ascii")
         self.base_url = str(self._service.get("url", "")).rstrip("/")
-        self.cli = Path(cli)
+        self.cli = discover_desktop_cli(self._service, cli)
 
     def public_service(self) -> dict:
         return _public_service(self._service)

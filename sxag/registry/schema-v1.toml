@@ -21,7 +21,18 @@ event_members = [
   "event_hash",
 ]
 
-event_types = ["PREPARE", "COMMIT", "RECOVERY_COMMIT", "TX_ABORT"]
+event_types = [
+  "PREPARE",
+  "COMMIT",
+  "RECOVERY_COMMIT",
+  "TX_ABORT",
+  "activation_authorized",
+  "activation_revoked",
+  "runtime_failure_recorded",
+  "rollback_partial",
+  "registry_revoked",
+  "activation_stale_recorded",
+]
 
 declared_roles = [
   "implementer",

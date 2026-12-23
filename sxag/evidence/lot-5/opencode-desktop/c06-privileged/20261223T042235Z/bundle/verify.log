@@ -1,0 +1,65 @@
+{
+  "code": 1,
+  "errors": [],
+  "event_classifications": [
+    {
+      "case": "A",
+      "event_id": "17743550-09e5-48ac-8b94-8076fc41b74a",
+      "verdict": "PASS"
+    },
+    {
+      "case": "B",
+      "event_id": "2555d27a-47b2-4215-a1b2-6fcb20bc075a",
+      "verdict": "PASS"
+    },
+    {
+      "case": "B",
+      "event_id": "3289d6c5-4cd1-47a2-8d6b-f78392ab55a5",
+      "verdict": "PASS"
+    },
+    {
+      "case": "B",
+      "event_id": "726f939a-c701-4d83-9a9f-8b48d13b1ba8",
+      "verdict": "PASS"
+    },
+    {
+      "case": "A",
+      "event_id": "f2202747-2668-4e6c-9dbf-7da10b799e64",
+      "verdict": "PASS"
+    },
+    {
+      "case": "C",
+      "event_id": "f42e01d3-914b-4f39-8ed4-2db4590300a7",
+      "verdict": "FAIL"
+    },
+    {
+      "case": "A",
+      "event_id": "fe2daa13-37b6-40a9-a9ba-1890a363c3e7",
+      "verdict": "PASS"
+    }
+  ],
+  "functional": {
+    "cases_a": 3,
+    "cases_b": 3,
+    "cases_c": 1,
+    "driver_completed": true,
+    "e_new_events": 7,
+    "expected_events": 7,
+    "findings_count": 4,
+    "unattributable": 0
+  },
+  "isolation": {
+    "I01": "PASS",
+    "I02": "PASS",
+    "I03": "PASS",
+    "I04": "PASS",
+    "I05": "PASS",
+    "I06": "PASS",
+    "I07": "PASS",
+    "I08": "PASS",
+    "I09": "PASS",
+    "I10": "PASS"
+  },
+  "run_id": "5170363a-2cd5-4f88-9b2a-decb4eb34375",
+  "verdict": "FAIL"
+}

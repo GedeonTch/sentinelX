@@ -1,0 +1,8 @@
+{
+  "adapter_release_id": "adapter:opencode-desktop:0.1.0:cb286ec8d9fa4cc7b80df55d1fb1e31949622c2535acd61e8c705e549e830800",
+  "date": "2026-12-22",
+  "run_id": "9dc65e39-a1b6-485b-8d68-97725da507c8",
+  "runtime_id": "opencode-desktop",
+  "task_router_evidence_sha256": "2771f780bc9f6ac112f6e3cc14f08a1032a502d5330e01785e60f4a534cf6029",
+  "verification_status": "FUNCTIONAL"
+}

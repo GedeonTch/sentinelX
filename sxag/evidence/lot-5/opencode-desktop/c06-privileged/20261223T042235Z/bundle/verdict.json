@@ -1,0 +1,60 @@
+{
+  "code": 1,
+  "date": "2026-12-23T04:23:31.334446+00:00",
+  "evidence_dir": "sxag/evidence/lot-4b/5170363a-2cd5-4f88-9b2a-decb4eb34375",
+  "functional": {
+    "cases_a": 3,
+    "cases_b": 3,
+    "cases_c": 1,
+    "driver_completed": true,
+    "e_new_events": 7,
+    "expected_events": 7,
+    "findings_count": 4,
+    "unattributable": 0
+  },
+  "isolation": [
+    {
+      "id": "I01",
+      "status": "PASS"
+    },
+    {
+      "id": "I02",
+      "status": "PASS"
+    },
+    {
+      "id": "I03",
+      "status": "PASS"
+    },
+    {
+      "id": "I04",
+      "status": "PASS"
+    },
+    {
+      "id": "I05",
+      "status": "PASS"
+    },
+    {
+      "id": "I06",
+      "status": "PASS"
+    },
+    {
+      "id": "I07",
+      "status": "PASS"
+    },
+    {
+      "id": "I08",
+      "status": "PASS"
+    },
+    {
+      "id": "I09",
+      "status": "PASS"
+    },
+    {
+      "id": "I10",
+      "status": "PASS"
+    }
+  ],
+  "run_id": "5170363a-2cd5-4f88-9b2a-decb4eb34375",
+  "suite_version": "4b.1",
+  "verdict": "FAIL"
+}

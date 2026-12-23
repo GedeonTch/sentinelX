@@ -1,0 +1,16 @@
+[driver 2026-12-23T04:23:25.057725+00:00] self: pid=86424 uid=1003 cgroup=0::/system.slice/c06-5170363a2cd5.scope cap_eff=0000000000000000
+[driver 2026-12-23T04:23:25.122749+00:00] descendants: [86433, 86436]
+[driver 2026-12-23T04:23:26.191986+00:00] E_before: 0 événements
+[ALERT] 192.0.2.10 — new host observed
+[ALERT] 192.0.2.11 — port 8080 opened
+[ALERT] 192.0.2.12 — mac changed from aa:aa:aa:aa:aa:aa to bb:bb:bb:bb:bb:bb
+[driver 2026-12-23T04:23:29.016115+00:00] cas A: 3 Findings persistés et liés
+[INFO] 192.0.2.13 — host not observed
+[INFO] 192.0.2.14 — new host observed (changement autorisé / whitelisté)
+[driver 2026-12-23T04:23:29.517492+00:00] cas B: observation=0 silencieux=0 whitelisté=0 Findings
+[driver 2026-12-23T04:23:29.991502+00:00] cas C: événement f42e01d3-914b-4f39-8ed4-2db4590300a7 + Finding 21c18208-54d5-4e41-ae69-3eab76c47e2c persistés, liaison absente
+[driver 2026-12-23T04:23:29.993550+00:00] E_after: 7 événements, E_new: 7
+[driver 2026-12-23T04:23:29.997664+00:00] Findings persistés relus: 4
+[driver 2026-12-23T04:23:30.002762+00:00] bases vérifiées: ['sentinel', 'session', 'home_scan']
+[driver 2026-12-23T04:23:30.006665+00:00] instantané bases: ['c06net5170363a.db', 'c06sess5170363a.db', 'c06sess5170363a.db-shm', 'c06sess5170363a.db-wal']
+[driver 2026-12-23T04:23:30.010831+00:00] enveloppe signée écrite: /run/sxag-c06/5170363a-2cd5-4f88-9b2a-decb4eb34375/scratch/driver-evidence.json (exit_code=0)

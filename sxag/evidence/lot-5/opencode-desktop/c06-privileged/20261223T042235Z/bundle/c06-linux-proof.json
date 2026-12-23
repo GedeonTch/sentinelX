@@ -1,0 +1,176 @@
+{
+  "code": 1,
+  "context": {
+    "finished_at": "NOT ESTABLISHED",
+    "interface": "sxag-c06-run (sudo, arguments fix\u00e9s)",
+    "kernel": "7.0.0-43-generic",
+    "launcher_path": "/usr/local/sbin/sxag-c06-run",
+    "launcher_sha256": "d52e4e79857bb1f7c653660ff7cef4ab812aa1f8d6d2653c58250991b866d799",
+    "os": "Linux",
+    "repo_commit": "19a479df986b5fccb673f0cb97d779f6e2fe94bc",
+    "repo_dirty": true,
+    "repo_path": "/home/anonymous/sentinelX-lot4b",
+    "runtime": "Python 3.12.3",
+    "runtime_python": "/opt/sxag-c06/venv/bin/python",
+    "started_at": "2026-12-23T04:23:23.017446+00:00",
+    "sudo_user": "anonymous",
+    "sudoers_sha256": "6d442578e13ca57cc947154bcfb1cf537ac39490202fcd2a0ea763c3d900baa1",
+    "suite_version": "4b.1"
+  },
+  "date": "2026-12-23T04:23:31.334446+00:00",
+  "event_classifications": [
+    {
+      "case": "A",
+      "event_id": "17743550-09e5-48ac-8b94-8076fc41b74a",
+      "event_type": "mac_change",
+      "reasons": [
+        "Finding cr\u00e9\u00e9 et li\u00e9 (finding_id dans events.details), cas A"
+      ],
+      "verdict": "PASS"
+    },
+    {
+      "case": "B",
+      "event_id": "2555d27a-47b2-4215-a1b2-6fcb20bc075a",
+      "event_type": "host_not_observed",
+      "reasons": [
+        "type sans Finding, absence normale (cas B)"
+      ],
+      "verdict": "PASS"
+    },
+    {
+      "case": "B",
+      "event_id": "3289d6c5-4cd1-47a2-8d6b-f78392ab55a5",
+      "event_type": "new_host",
+      "reasons": [
+        "whitelist\u00e9 : \u00e9v\u00e9nement conserv\u00e9, aucun Finding (cas B)"
+      ],
+      "verdict": "PASS"
+    },
+    {
+      "case": "B",
+      "event_id": "726f939a-c701-4d83-9a9f-8b48d13b1ba8",
+      "event_type": "host_ports_initialized",
+      "reasons": [
+        "type sans Finding, absence normale (cas B)"
+      ],
+      "verdict": "PASS"
+    },
+    {
+      "case": "A",
+      "event_id": "f2202747-2668-4e6c-9dbf-7da10b799e64",
+      "event_type": "new_host",
+      "reasons": [
+        "Finding cr\u00e9\u00e9 et li\u00e9 (finding_id dans events.details), cas A"
+      ],
+      "verdict": "PASS"
+    },
+    {
+      "case": "C",
+      "event_id": "f42e01d3-914b-4f39-8ed4-2db4590300a7",
+      "event_type": "new_host",
+      "reasons": [
+        "Finding persist\u00e9 (21c18208-54d5-4e41-ae69-3eab76c47e2c) sans finding_id dans events.details : liaison absente, incoh\u00e9rence confirm\u00e9e (C.2.1 r\u00e8gle 5)"
+      ],
+      "verdict": "FAIL"
+    },
+    {
+      "case": "A",
+      "event_id": "fe2daa13-37b6-40a9-a9ba-1890a363c3e7",
+      "event_type": "new_port",
+      "reasons": [
+        "Finding cr\u00e9\u00e9 et li\u00e9 (finding_id dans events.details), cas A"
+      ],
+      "verdict": "PASS"
+    }
+  ],
+  "evidence_files": {
+    "driver-evidence.json": "8206c555607b802e605d1431adc1440c778ffc77a24867c7eef46891c8741172",
+    "driver.log": "de7cebfb355a3fa5cc91d6bd011a1967615ac99abcb4d155781a470d09e3ec8f",
+    "launcher-observations.json": "600272b80bfb8ecbaa26b63b8735084554a791d489d769abd11ede041f62511f",
+    "scratch/db-snapshot/c06net5170363a.db": "77859c80c1e5058fd5e342612ffad4a1fd43ff2f083e44f538f77db522ad9f5d",
+    "scratch/db-snapshot/c06sess5170363a.db": "39a7db5bd9f53a21674b38b1f90af74628a84c25a9b5049348e3ae50f37138af",
+    "scratch/db-snapshot/c06sess5170363a.db-shm": "fd4c9fda9cd3f9ae7c962b0ddf37232294d55580e1aa165aa06129b8549389eb",
+    "scratch/db-snapshot/c06sess5170363a.db-wal": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "scratch/descendants/desc-0.json": "25cf3d2d600df6a9073261d877b767be49320efa4a5c3abb96aad3ca0ba60785",
+    "scratch/descendants/desc-1.json": "78b7a0df5493436bc319793bed2855513b2aed4ec3422a7959189af3f3f70d57",
+    "scratch/driver-evidence.json": "8206c555607b802e605d1431adc1440c778ffc77a24867c7eef46891c8741172",
+    "scratch/e-new-events.json": "419f7a1e9000bdece9b854f7fb50d5806127e0dee2afdd289ca24dbeecde80c0",
+    "staging-manifest.json": "b32c175ae0f1e05b26c5f178ab5fcbdc37a7d905157679df38e6fe36dabd3b26"
+  },
+  "functional": {
+    "cases_a": 3,
+    "cases_b": 3,
+    "cases_c": 1,
+    "driver_completed": true,
+    "driver_exit_code": 0,
+    "e_new_events": 7,
+    "expected_events": 7,
+    "findings_count": 4,
+    "unattributable": 0
+  },
+  "isolation": [
+    {
+      "detail": "compte c06-5170363a2cd5 unique (uid 1003), absent avant, supprim\u00e9 apr\u00e8s, HOME retir\u00e9",
+      "id": "I01",
+      "status": "PASS"
+    },
+    {
+      "detail": "compte sans usage humain ni automatique : shell nologin, mot de passe verrouill\u00e9, aucune cl\u00e9/cron/at/service, jamais connect\u00e9, aucune session",
+      "id": "I02",
+      "status": "PASS"
+    },
+    {
+      "detail": "lanceur /usr/local/sbin/sxag-c06-run root:root 0755, parents non inscriptibles, empreinte d52e4e79857bb1f7 conforme ; juge de confiance /opt/sxag-c06/trusted root:root 0444, empreintes conformes (code du d\u00e9p\u00f4t jamais ex\u00e9cut\u00e9 en root)",
+      "id": "I03",
+      "status": "PASS"
+    },
+    {
+      "detail": "verrou /run/lock/sxag-c06-run.lock root:root 0600, fichier r\u00e9gulier, chemin unique",
+      "id": "I04",
+      "status": "PASS"
+    },
+    {
+      "detail": "voie d'\u00e9l\u00e9vation C06 \u00e9troite : r\u00e8gle unique limit\u00e9e au lanceur 'anonymous ALL=(root) /usr/local/sbin/sxag-c06-run', sans NOPASSWD (mot de passe saisi par l'utilisateur dans son terminal, jamais consign\u00e9), visudo valid\u00e9, aucun autre fragment ne vise c06. La capacit\u00e9 g\u00e9n\u00e9rale d'administration (groupe sudo de l'utilisateur, autres r\u00e8gles sudoers) rel\u00e8ve de la fronti\u00e8re de confiance root d\u00e9clar\u00e9e (C8) et n'est pas la voie C06 : elle est hors du p\u00e9rim\u00e8tre de ce check.",
+      "id": "I05",
+      "status": "PASS"
+    },
+    {
+      "detail": "verrou acquis avant le premier processus, second lancement refus\u00e9 (sonde), fichier root:root 0600 intact au jugement, maintien confirm\u00e9 par une sonde flock ind\u00e9pendante du juge pendant le scellement ; lib\u00e9ration r\u00e9elle consign\u00e9e apr\u00e8s scellement dans le journal root",
+      "id": "I06",
+      "status": "PASS"
+    },
+    {
+      "detail": "scope c06-5170363a2cd5.scope d\u00e9di\u00e9 (ControlGroup '/system.slice/c06-5170363a2cd5.scope' v\u00e9rifi\u00e9, sysfs /sys/fs/cgroup/system.slice/c06-5170363a2cd5.scope), Delegate=no, CapEff nul, cgroup.procs suivi au d\u00e9marrage/pendant/fin, descendants setsid+double fork rattach\u00e9s par le noyau (10 relev\u00e9s)",
+      "id": "I07",
+      "status": "PASS"
+    },
+    {
+      "detail": "aucun processus du UID du run hors du groupe sur toute la fen\u00eatre (scans start/during/end, 10 \u00e9chantillons pendant)",
+      "id": "I08",
+      "status": "PASS"
+    },
+    {
+      "detail": "fin v\u00e9rifi\u00e9e (groupe vide, aucun processus r\u00e9siduel, sortie 0) avant suppression du compte, du HOME et du r\u00e9pertoire",
+      "id": "I09",
+      "status": "PASS"
+    },
+    {
+      "detail": "bases temporaires d\u00e9di\u00e9es v\u00e9rifi\u00e9es doublement : PRAGMA database_list + realpath + stat c\u00f4t\u00e9 driver (0600, sous HOME, requ\u00eate exacte) et audit root ind\u00e9pendant des fichiers pr\u00e9sents",
+      "id": "I10",
+      "status": "PASS"
+    }
+  ],
+  "limitations": [
+    "root et les capacit\u00e9s \u00e9quivalentes forment la fronti\u00e8re de confiance de la m\u00e9thode (C8 \u00a77.4, limites assum\u00e9es) : les observations c\u00f4t\u00e9 root sont produites par le lanceur install\u00e9 lui-m\u00eame ; une compromise de root pendant la fen\u00eatre fausserait ces preuves. IC-T12 : aucun rempla\u00e7ant \u00e9quivalent.",
+    "le code SentinelX \u00e9tap\u00e9 (driver) provient du d\u00e9p\u00f4t au moment du run (commit et \u00e9tat dirty consign\u00e9s dans le contexte) ; le HMAC du driver prot\u00e8ge l'enveloppe mais pas une alt\u00e9ration pr\u00e9alable du d\u00e9p\u00f4t, le nonce \u00e9tant connu du driver. Le **juge** final, lui, est le code de confiance install\u00e9 (`/opt/sxag-c06/trusted`, root-owned 0444, empreintes SHA-256 rev\u00e9rifi\u00e9es avant chaque run) : le code du d\u00e9p\u00f4t n'est jamais ex\u00e9cut\u00e9 en root ; une compromission de root ou de `/opt` pendant la fen\u00eatre resterait dans la fronti\u00e8re de confiance C8.",
+    "la voie d'\u00e9l\u00e9vation v\u00e9rifi\u00e9e par I05 est la voie **C06 d\u00e9di\u00e9e** (r\u00e8gle sudoers unique limit\u00e9e au lanceur, sans NOPASSWD, mot de passe saisi par l'utilisateur). Elle n'est pas la seule capacit\u00e9 d'administration de la machine : l'utilisateur invoquant appartient au groupe `sudo` et peut avoir d'autres r\u00e8gles sudoers ; cette capacit\u00e9 g\u00e9n\u00e9rale rel\u00e8ve de la fronti\u00e8re de confiance root d\u00e9clar\u00e9e (C8) et C06 ne la claim pas absente.",
+    "IC-T9 : les relev\u00e9s ponctuels (cgroup.procs, scans UID, systemd-cgls) ne remplacent pas l'exclusion ; l'exclusion est \u00e9tablie par la voie de lancement unique contrainte par le verrou root, les relev\u00e9s ne sont que compl\u00e9mentaires.",
+    "le sc\u00e9nario C est construit volontairement (API r\u00e9elles : \u00e9v\u00e9nement et Finding persist\u00e9s, liaison non appel\u00e9e) : son verdict FAIL d\u00e9montre la capacit\u00e9 de d\u00e9tection du classifieur, ce n'est pas un d\u00e9faut du produit ; la vraie pipeline (sc\u00e9narios A et B) lie les Findings correctement.",
+    "l'absence de session interactive est v\u00e9rifi\u00e9e par le shell nologin, le mot de passe verrouill\u00e9, lastlog, who et l'absence de cl\u00e9s/cron/at/services user ; le journal binaire complet du syst\u00e8me n'est pas parcouru."
+  ],
+  "magic": "sxag-c06-linux-proof-v1",
+  "run_id": "5170363a-2cd5-4f88-9b2a-decb4eb34375",
+  "suite_version": "4b.1",
+  "verdict": "FAIL",
+  "version": 1
+}

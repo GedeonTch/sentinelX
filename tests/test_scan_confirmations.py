@@ -24,7 +24,7 @@ SID = "t25-confirmations"
 TARGET = "192.0.2.0/24"
 DISCOVERED = ["192.0.2.30", "192.0.2.9", "192.0.2.10"]  # ordre volontairement non trié
 SORTED = ["192.0.2.9", "192.0.2.10", "192.0.2.30"]      # 9 avant 10 : tri numérique
-DISCOVERY_PROMPT = f"[device_fingerprint] Start host discovery on {TARGET}?"
+DISCOVERY_PROMPT = f"[device_fingerprint] Démarrer la découverte d'hôtes sur {TARGET}?"
 
 
 def _host(ip, session_id):
@@ -113,7 +113,7 @@ class TestBatchConsent:
         assert run.code == 0
         assert len(run.prompts) == 3
         assert run.prompts[0] == DISCOVERY_PROMPT
-        assert len([p for p in run.prompts if "discovery" in p.lower()]) == 1
+        assert len([p for p in run.prompts if "découverte" in p.lower()]) == 1
         assert len(module_prompts(run, "tcp_scan")) == 1
         assert len(module_prompts(run, "udp_scan")) == 1
 
@@ -158,7 +158,9 @@ class TestRefusal:
         run = run_scan(monkeypatch, [False])
 
         assert run.code == 0
-        assert "Host discovery cancelled." in run.output
+        # The scan-level refusal is now emitted by cli.py in the same
+        # operational French wording as recon/device_fingerprint.py.
+        assert "Découverte des hôtes annulée." in run.output
         assert not env.db_file.exists()
         env.ping.assert_not_called()
         env.tcp.assert_not_called()

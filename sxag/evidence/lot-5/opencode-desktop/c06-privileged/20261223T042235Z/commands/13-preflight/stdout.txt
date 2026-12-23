@@ -1,0 +1,124 @@
+{
+  "repo": "/home/anonymous/sentinelx-final-unblock-activation-02",
+  "check": "ok",
+  "mode": "non-root",
+  "note": "preflight en lecture seule, exécutable sans root ; les vérifications exigeant les privilèges (identité euid, écritures) sont exécutées par l'installateur : sudo python3 -m sxag.harness.c06_linux.installer --check",
+  "root_commands": {
+    "install": "sudo python3 -m sxag.harness.c06_linux.installer",
+    "run": "sudo /usr/local/sbin/sxag-c06-run",
+    "uninstall": "sudo python3 -m sxag.harness.c06_linux.installer --uninstall"
+  },
+  "failed": [],
+  "results": [
+    {
+      "name": "outil systemd-run",
+      "ok": true,
+      "detail": true
+    },
+    {
+      "name": "outil systemctl",
+      "ok": true,
+      "detail": true
+    },
+    {
+      "name": "outil systemd-cgls",
+      "ok": true,
+      "detail": true
+    },
+    {
+      "name": "outil useradd",
+      "ok": true,
+      "detail": true
+    },
+    {
+      "name": "outil userdel",
+      "ok": true,
+      "detail": true
+    },
+    {
+      "name": "outil visudo",
+      "ok": true,
+      "detail": true
+    },
+    {
+      "name": "outil passwd",
+      "ok": true,
+      "detail": true
+    },
+    {
+      "name": "outil lastlog",
+      "ok": true,
+      "detail": true
+    },
+    {
+      "name": "outil git",
+      "ok": true,
+      "detail": true
+    },
+    {
+      "name": "outil python3",
+      "ok": true,
+      "detail": true
+    },
+    {
+      "name": "shell nologin",
+      "ok": true,
+      "detail": "/usr/sbin/nologin"
+    },
+    {
+      "name": "cgroup2 unifié",
+      "ok": true,
+      "detail": "/sys/fs/cgroup/cgroup.controllers"
+    },
+    {
+      "name": "/etc/sudoers.d root:root 0755",
+      "ok": true,
+      "detail": "/etc/sudoers.d"
+    },
+    {
+      "name": "/run/lock présent",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "/opt inscriptible root",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "/usr/local/sbin non inscriptible",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "fichier dépôt driver.py",
+      "ok": true,
+      "detail": "/home/anonymous/sentinelx-final-unblock-activation-02/sxag/harness/c06_linux/driver.py"
+    },
+    {
+      "name": "fichier dépôt proof.py",
+      "ok": true,
+      "detail": "/home/anonymous/sentinelx-final-unblock-activation-02/sxag/harness/c06_linux/proof.py"
+    },
+    {
+      "name": "fichier dépôt constants.py",
+      "ok": true,
+      "detail": "/home/anonymous/sentinelx-final-unblock-activation-02/sxag/harness/c06_linux/constants.py"
+    },
+    {
+      "name": "fichier dépôt verify.py",
+      "ok": true,
+      "detail": "/home/anonymous/sentinelx-final-unblock-activation-02/sxag/harness/c06_linux/verify.py"
+    },
+    {
+      "name": "fichier dépôt launcher.py",
+      "ok": true,
+      "detail": "/home/anonymous/sentinelx-final-unblock-activation-02/sxag/harness/c06_linux/launcher.py"
+    },
+    {
+      "name": "at absent (aucune tâche `at` possible)",
+      "ok": true,
+      "detail": "atq absent"
+    }
+  ]
+}

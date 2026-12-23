@@ -31,6 +31,7 @@ Confidence rules:
 
 import subprocess
 import xml.etree.ElementTree as ET
+from dataclasses import dataclass
 from typing import List, Optional, Tuple
 
 import typer
@@ -84,7 +85,7 @@ def confirm_discovery(target: str) -> bool:
     network traffic and, in the scan command, before session creation. TCP and
     UDP keep their own per-module consents.
     """
-    return typer.confirm(f"[device_fingerprint] Start host discovery on {target}?")
+    return typer.confirm(f"[device_fingerprint] Démarrer la découverte d'hôtes sur {target}?")
 
 
 # ---------------------------------------------------------------------------
@@ -123,30 +124,30 @@ def fingerprint(
 
     if not auto_confirm:
         if not confirm_discovery(target):
-            display("[yellow]Host discovery cancelled.[/yellow]")
+            display("[yellow]Découverte des hôtes annulée.[/yellow]")
             raise DiscoveryCancelled("User cancelled host discovery")
 
-    display(f"[cyan]Starting host discovery on {target}...[/cyan]")
+    display(f"[cyan]Découverte des hôtes en cours sur {target}...[/cyan]")
 
     # Pass 1 — ping scan avec spinner
     with Progress(
         SpinnerColumn(),
-        TextColumn("[cyan]Pass 1/2 — Ping scan sur {task.description}...[/cyan]"),
+        TextColumn("[cyan]Pass 1/2 — Découverte des hôtes sur {task.description}...[/cyan]"),
         transient=True,
     ) as progress:
         progress.add_task(target, total=None)
         ping_xml = _run_nmap_ping(target)
 
     if ping_xml is None:
-        display("[yellow]No response from nmap ping scan.[/yellow]")
+        display("[yellow]La découverte des hôtes n'a fourni aucun résultat exploitable.[/yellow]")
         raise DiscoveryFailed("Nmap ping scan returned no result")
 
     active_ips = _parse_active_hosts(ping_xml)
     if not active_ips:
-        display(f"[yellow]No active hosts found on {target}.[/yellow]")
+        display(f"[yellow]Aucun hôte actif détecté sur {target}.[/yellow]")
         return FingerprintFindings()
 
-    display(f"[green]✓ Pass 1 complete — {len(active_ips)} active host(s) found.[/green]")
+    display(f"[green]✓ Découverte terminée — {len(active_ips)} hôte(s) actif(s) trouvé(s).[/green]")
 
     # Pass 2 — OS detection avec barre de progression
     findings: List[Finding] = []
@@ -159,11 +160,11 @@ def fingerprint(
         transient=False,
     ) as progress:
         task = progress.add_task(
-            f"Pass 2/2 — OS detection ({len(active_ips)} hosts)",
+            f"Pass 2/2 — Identification du système ({len(active_ips)} hôtes)",
             total=len(active_ips),
         )
         for ip in active_ips:
-            progress.update(task, description=f"Pass 2/2 — OS detection → {ip}")
+            progress.update(task, description=f"Pass 2/2 — Identification du système → {ip}")
             try:
                 os_xml = _run_nmap_os(ip)
             except DiscoveryFailed:
@@ -172,13 +173,13 @@ def fingerprint(
             if os_xml is None:
                 os_detection_failures += 1
                 display(
-                    f"[yellow]OS detection unavailable for {ip}; "
-                    "host retained without an OS fingerprint (no OS inferred).[/yellow]"
+                    f"[yellow]Identification du système indisponible pour {ip} ; "
+                    "hôte conservé sans empreinte du système (aucun système déduit).[/yellow]"
                 )
             elif not _has_os_match(os_xml):
                 display(
-                    f"[yellow]OS detection returned no usable fingerprint for {ip}; "
-                    "no OS inferred.[/yellow]"
+                    f"[yellow]Aucune empreinte du système exploitable obtenue pour {ip} ; "
+                    "aucun système déduit.[/yellow]"
                 )
             host_findings = _parse_host(
                 ip=ip,
@@ -189,10 +190,257 @@ def fingerprint(
             findings.extend(host_findings)
             progress.advance(task)
 
-    display(f"[green]Device fingerprint complete — {len(findings)} finding(s).[/green]")
+    display(f"[green]Identification des hôtes terminée — {len(findings)} résultat(s).[/green]")
     return FingerprintFindings(
         findings, os_detection_failures=os_detection_failures,
     )
+
+
+# ---------------------------------------------------------------------------
+# Context-producing production paths (TOOL-01 L3 lot 4)
+# ---------------------------------------------------------------------------
+
+
+def build_discovery_command(target: str) -> List[str]:
+    """Build the exact nmap argv of the ping/discovery pass (``-sn``)."""
+    return ["nmap", "-sn", "-oX", "-", target]
+
+
+def build_os_command(ip: str) -> List[str]:
+    """Build the exact nmap argv of the OS detection pass (``-O``)."""
+    return ["nmap", "-O", "--osscan-guess", "-oX", "-", ip]
+
+
+@dataclass(frozen=True)
+class DiscoveryEvidence:
+    """One discovery pass: active hosts plus the immutable evidence of that call."""
+
+    active_ips: List[str]
+    run: "object"           # core.scan_adapters.ScanRun
+    context: "object"       # core.scan_context.ScanContextBase
+    certificate: "object"   # core.scan_adapters.HostRunCertificate
+    observations: tuple     # Tuple[HostObservation, ...]
+    failed: bool = False
+    failure_reason: Optional[str] = None
+
+    @property
+    def coverage_certified(self) -> bool:
+        return bool(getattr(self.certificate, "coverage_certified", False))
+
+
+@dataclass(frozen=True)
+class OsEvidence:
+    """One OS detection pass: outcome plus the immutable evidence of that call."""
+
+    os_name: str
+    confidence: Confidence
+    run: "object"           # core.scan_adapters.ScanRun
+    context: "object"       # core.scan_context.ScanContextBase
+    certificate: "object"   # core.scan_adapters.HostRunCertificate
+    observation: "object"   # core.scan_context.HostObservation
+    failed: bool = False
+    failure_reason: Optional[str] = None
+
+    @property
+    def coverage_certified(self) -> bool:
+        return bool(getattr(self.certificate, "coverage_certified", False))
+
+
+def discovery_with_context(
+    target: str,
+    session_id: str,
+    *,
+    context_id: str,
+    should_stop=None,
+    timeout: int = 300,
+    auto_confirm: bool = False,
+    module: str = "device_fingerprint",
+) -> DiscoveryEvidence:
+    """Run one discovery pass and return active hosts with its evidence.
+
+    Exactly one nmap process. A failed process is reported in the returned
+    evidence (``failed=True``) instead of raising, so the producer can still
+    persist an honest ``FAILED``/``TIMEOUT`` context. ``ScanInterrupted``
+    propagates and no result is fabricated.
+
+    Args:
+        target: IP or CIDR range.
+        session_id: Current audit session ID.
+        context_id: Identifier owned by the caller.
+        should_stop: Optional stop predicate from the Sentinel monitor.
+        timeout: Process timeout in seconds.
+        auto_confirm: If False, ask for the discovery consent first.
+        module: Context module label.
+
+    Returns:
+        DiscoveryEvidence: active hosts, argv evidence, raw result, context,
+        certificate and host observations.
+    """
+    from datetime import datetime, timezone
+
+    from core.process_control import run_process_raw
+    from core.scan_adapters import (
+        ContextIdentity,
+        ScanRun,
+        build_audit_context,
+        certify_host_run,
+        invocation_from_argv,
+        project_host_observations,
+    )
+    from core.scan_context import Completeness
+
+    if not auto_confirm:
+        if not confirm_discovery(target):
+            display("[yellow]Host discovery cancelled.[/yellow]")
+            raise DiscoveryCancelled("User cancelled host discovery")
+
+    argv = build_discovery_command(target)
+    invocation = invocation_from_argv(argv, targets=(target,))
+    started_at = datetime.now(timezone.utc)
+    raw = run_process_raw(argv, timeout, should_stop=should_stop)
+    finished_at = datetime.now(timezone.utc)
+    run = ScanRun(invocation=invocation, raw=raw)
+    certificate = certify_host_run(raw, invocation)
+    # Plan §6.3: for -sn, a readable inventory with coherent counts proves the
+    # run complete even when it reports zero host. Per-target coverage stays a
+    # separate fact: an absent address is never certified.
+    if certificate.inventory_readable:
+        completeness = Completeness.COMPLETE
+    elif raw.launch_error is not None or (raw.returncode not in (0, None)):
+        completeness = Completeness.FAILED
+    elif raw.timed_out:
+        completeness = Completeness.TIMEOUT
+    else:
+        completeness = Completeness.INCOMPLETE
+    degradation = tuple(sorted({defect.code for defect in certificate.degradation}))
+    identity = ContextIdentity(
+        context_id=context_id,
+        module=module,
+        started_at=started_at,
+        finished_at=finished_at,
+        session_id=session_id,
+    )
+    context = build_audit_context(
+        run,
+        identity,
+        completeness=completeness,
+        degradation_reasons=degradation,
+        technique_proven=True,
+    )
+    observations = project_host_observations(run, context, certificate, timestamp=finished_at)
+    active_ips = [obs.origin.subject.target for obs in observations if obs.host_state.value == "up"]
+    failed = completeness in (Completeness.FAILED, Completeness.TIMEOUT)
+    reason = None
+    if failed:
+        reason = "nmap discovery could not run" if raw.launch_error else "nmap discovery failed"
+    return DiscoveryEvidence(
+        active_ips=active_ips,
+        run=run,
+        context=context,
+        certificate=certificate,
+        observations=observations,
+        failed=failed,
+        failure_reason=reason,
+    )
+
+
+def os_with_context(
+    ip: str,
+    session_id: str,
+    *,
+    context_id: str,
+    timeout: int = 60,
+    module: str = "device_fingerprint.os",
+) -> OsEvidence:
+    """Run one OS detection pass and return the outcome with its evidence.
+
+    Exactly one nmap process. An operational failure is reported in the
+    evidence; the host stays known from discovery and no OS is invented.
+    """
+    from datetime import datetime, timezone
+
+    from core.process_control import run_process_raw
+    from core.scan_adapters import (
+        ContextIdentity,
+        ScanRun,
+        build_audit_context,
+        certify_host_run,
+        invocation_from_argv,
+        project_host_observation,
+    )
+    from core.scan_context import Completeness, OsOutcome
+
+    argv = build_os_command(ip)
+    invocation = invocation_from_argv(argv, targets=(ip,))
+    started_at = datetime.now(timezone.utc)
+    raw = run_process_raw(argv, timeout)
+    finished_at = datetime.now(timezone.utc)
+    run = ScanRun(invocation=invocation, raw=raw)
+    certificate = certify_host_run(raw, invocation)
+
+    os_name, confidence = _detect_os(raw.stdout) if raw.stdout else ("", Confidence.CONFIRMED)
+    os_element_present = _has_os_element(raw.stdout or "")
+    if not certificate.coverage_certified:
+        os_outcome = OsOutcome.NOT_ATTEMPTED
+    elif os_element_present:
+        os_outcome = OsOutcome.MATCHED if os_name else OsOutcome.NO_MATCH
+    else:
+        # A readable run without <host><os> does not prove the attempt.
+        os_outcome = OsOutcome.NOT_ATTEMPTED
+
+    if certificate.coverage_certified:
+        completeness = Completeness.COMPLETE
+    elif raw.launch_error is not None or raw.returncode not in (0, None):
+        completeness = Completeness.FAILED
+    elif raw.timed_out:
+        completeness = Completeness.TIMEOUT
+    else:
+        completeness = Completeness.INCOMPLETE
+    degradation = tuple(sorted({defect.code for defect in certificate.degradation}))
+    identity = ContextIdentity(
+        context_id=context_id,
+        module=module,
+        started_at=started_at,
+        finished_at=finished_at,
+        session_id=session_id,
+    )
+    context = build_audit_context(
+        run,
+        identity,
+        completeness=completeness,
+        degradation_reasons=degradation,
+        technique_proven=True,
+    )
+    observation = project_host_observation(
+        run, context, certificate, ip, timestamp=finished_at, os_outcome=os_outcome
+    )
+    failed = completeness in (Completeness.FAILED, Completeness.TIMEOUT)
+    reason = None
+    if failed:
+        reason = "nmap OS detection could not run" if raw.launch_error else "nmap OS detection failed"
+    return OsEvidence(
+        os_name=os_name,
+        confidence=confidence,
+        run=run,
+        context=context,
+        certificate=certificate,
+        observation=observation,
+        failed=failed,
+        failure_reason=reason,
+    )
+
+
+def _has_os_element(xml_output: str) -> bool:
+    """True when the document carries at least one ``host/os`` element.
+
+    Only ``<host><os>`` proves that OS detection ran for that host; an
+    ``osmatch`` alone, or its absence, establishes nothing.
+    """
+    try:
+        root = ET.fromstring(xml_output)
+    except ET.ParseError:
+        return False
+    return any(host.find("os") is not None for host in root.findall("host"))
 
 
 # ---------------------------------------------------------------------------

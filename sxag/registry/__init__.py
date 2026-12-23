@@ -5,16 +5,21 @@ API publique minimale. Aucune ecriture n'est declenchee a l'import.
 
 from .canonical import BlockedError, canonical_json, parse_json_strict, sha256_hex
 from .catalog import (
+    ACTIVATION_MEMBERS,
+    ACTIVATION_TRANSITION_OPS,
     ENTITIES,
     apply_operations,
     empty_state,
     parse_catalog,
     serialize_catalog,
     state_digest,
+    validate_activation,
     validate_record,
 )
 from .events import (
     EVENT_MEMBERS,
+    EVENT_TYPES,
+    GOVERNANCE_EVENT_TYPES,
     ZERO_HASH,
     build_event,
     event_hash,
@@ -31,8 +36,12 @@ __all__ = [
     "BlockedError",
     "Registry",
     "ReplayResult",
+    "ACTIVATION_MEMBERS",
+    "ACTIVATION_TRANSITION_OPS",
     "ENTITIES",
     "EVENT_MEMBERS",
+    "EVENT_TYPES",
+    "GOVERNANCE_EVENT_TYPES",
     "ROLE_NAMES",
     "TUPLE_MEMBERS",
     "ZERO_HASH",
@@ -50,6 +59,7 @@ __all__ = [
     "serialize_event",
     "sha256_hex",
     "state_digest",
+    "validate_activation",
     "validate_assignment",
     "validate_record",
     "validate_run_result",

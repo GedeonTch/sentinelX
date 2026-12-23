@@ -1,0 +1,2290 @@
+{
+  "activation_authorization_ref": null,
+  "actor_ref": "agent:deepseek",
+  "adapter_release_id": "adapter:opencode-desktop:0.1.0:cb286ec8d9fa4cc7b80df55d1fb1e31949622c2535acd61e8c705e549e830800",
+  "all_checks_ok": true,
+  "checks": {
+    "backend_identity_desktop": true,
+    "backend_not_standalone": true,
+    "electron_ui_not_automated": true,
+    "isolation_ok": true,
+    "native_skills_discovery_ok": true,
+    "r1_ok": true,
+    "r2_ok": true,
+    "r3_ok": true,
+    "recursive_delegation_denied_for_all_specialists": true,
+    "router_loading_ok": true,
+    "skill_scenarios_all_ok": true,
+    "specialists_all_ok": true,
+    "unauthorized_general_refused": true
+  },
+  "core_release_id": "core:0.1.0:155b30c1ea70454bdfbee046308119f021b30e365f808d2896bec60fd2696d26",
+  "created_at": "2026-12-22T21:32:37.212114+00:00",
+  "date": "2026-12-22",
+  "demonstrations": {
+    "R1": {
+      "agent": "build",
+      "assistant_text": "## Rapport documentaire court — politique de routage SXAG\n\nLa politique lue (`sxag/AGENT-ROUTING.md`) est une politique de décision non normative : elle organise la consultation documentaire, le chargement des Skills, le recours aux spécialistes et les checkpoints, sans modifier le Core ni remplacer les références canoniques. La mission est d'abord classée selon son type, ses surfaces et ses risques, puis réévaluée si le périmètre évolue.\n\nLes Skills sont chargés explicitement, sélectivement et de façon cumulative. Une documentation seule ne déclenche ni `tdd-workflow` ni `security-review` ; `verification-loop` s'applique avant le handoff. Les spécialistes ne sont jamais sollicités par défaut : une recommandation `RECOMMENDED` ne doit pas être présentée comme une sollicitation `SOLICITED` ou `COMPLETED`. Le handoff exige des preuves factuelles et distingue ce qui est vérifié, non exécuté (`NOT PERFORMED`) ou bloqué.\n\n**Cas R1 :** documentation seule, sans code, test ni surface sensible. Aucun fichier n’a été modifié et aucun checkpoint n’a été écrit, conformément aux restrictions explicites de la mission.\n\n## Résumé de routage\n\n- **Skills chargés :** `verification-loop` uniquement, avant le handoff final. Ses vérifications sont **`NOT PERFORMED`** : la mission interdit toute commande, tout autre outil que `read`/`skill` et toute écriture.\n- **Skills non chargés :** `tdd-workflow` et `security-review`, car aucun déclencheur n’est rempli.\n- **Spécialistes :** aucun recommandé ni sollicité. `code-reviewer`, `python-reviewer`, `build-error-resolver` et `security-reviewer` sont **`NOT SOLICITED`** ; `code-reviewer` ne serait examiné que sur demande explicite de revue indépendante.",
+      "assistant_text_length": 1704,
+      "assistant_text_sha256": "86456b204d79529c6e8916bf37841f77bcb22075df0904be564432011352ac97",
+      "checks": {
+        "all_loaded_skills_completed_exact_core_body": true,
+        "no_forbidden_tools": true,
+        "no_unexpected_tools": true,
+        "outcome_succeeded": true,
+        "required_text_present": true,
+        "router_read_completed_before_skills": true,
+        "skills_match_expected": true
+      },
+      "expected_order_enforced": false,
+      "expected_skills": [
+        "verification-loop"
+      ],
+      "model_configured": {
+        "id": "deepseek-v4.1-flash-free",
+        "providerID": "opencode"
+      },
+      "observed_skill_ids": [
+        "verification-loop"
+      ],
+      "ok": true,
+      "outcome": "succeeded",
+      "prompt": "Read `sxag/AGENT-ROUTING.md` first using the read tool. Then apply the SXAG Task Router rules to the task below: explicitly load ONLY the skills whose mandatory trigger conditions are met, using the skill tool in the order required by the router. Do not load any skill whose trigger is not met. Do not edit any file. Do not use any tool other than read (for the router file) and skill (for the required skills). Do not ask any question. Finish with a short routing summary listing the loaded skills and any specialist explicitly recommended or not solicited.\n\nTask: Task R1 (documentation seule): rediger un rapport documentaire court décrivant la politique de routage lue, sans toucher de code, de test ni de surface sensible, puis preparer le handoff final.",
+      "router_reads": [
+        {
+          "content_length": 28832,
+          "error": null,
+          "has_task_router_heading": true,
+          "index": 0,
+          "path": "/tmp/opencode/sxag-task-router-xhjza09x/sxag/AGENT-ROUTING.md",
+          "status": "completed",
+          "targets_router": true
+        }
+      ],
+      "session_id": "ses_d605625d7ffeZ14xHaOn4qVkGc",
+      "skill_loads": [
+        {
+          "content_length": 10159,
+          "content_sha256": "fe2da7746f23c83f1750aeb9a40832e038e0f37aaa599869436ee360d62c2aa6",
+          "core_body_present_unmodified": true,
+          "core_body_sha256": "daf830b7c4dbfaa3c07d4e2c696abb0cef5937183b02a112ad0303ad408f99bc",
+          "directory_matches_core_skill": true,
+          "error": null,
+          "index": 1,
+          "input": {
+            "id": "verification-loop"
+          },
+          "metadata_name": "verification-loop",
+          "metadata_truncated": false,
+          "skill_id": "verification-loop",
+          "status": "completed",
+          "wrapper_prefix_matches": true
+        }
+      ],
+      "title": "SXAG R1 real documentary demonstration",
+      "tool_calls": [
+        {
+          "content_length": 28832,
+          "content_sha256": "4f32946f1326cc525093f4ae21815e4aa7b638048fdf33164461a1c3848b52e3",
+          "error": null,
+          "input": {
+            "path": "/tmp/opencode/sxag-task-router-xhjza09x/sxag/AGENT-ROUTING.md"
+          },
+          "message_id": "msg_29fa9da5f001gdoOAlT2jUQyZD",
+          "metadata_directory": null,
+          "metadata_name": null,
+          "metadata_truncated": false,
+          "name": "read",
+          "status": "completed"
+        },
+        {
+          "content_length": 10159,
+          "content_sha256": "fe2da7746f23c83f1750aeb9a40832e038e0f37aaa599869436ee360d62c2aa6",
+          "error": null,
+          "input": {
+            "id": "verification-loop"
+          },
+          "message_id": "msg_29fa9f2180017Rql7WkV57Y2Gg",
+          "metadata_directory": "/tmp/opencode/sxag-task-router-xhjza09x/sxag/core/skills/verification-loop",
+          "metadata_name": "verification-loop",
+          "metadata_truncated": false,
+          "name": "skill",
+          "status": "completed"
+        }
+      ],
+      "unexpected_tool_names": []
+    },
+    "R2": {
+      "agent": "build",
+      "assistant_text": "### Résumé de routage — Task R2\n\n**Skills chargés, dans l’ordre :**\n1. `tdd-workflow` — déclenché par la modification du comportement du module Python et de ses tests associés ; chargé avant l’implémentation.\n2. `security-review` — déclenché par la requête SQL et la configuration des permissions, de l’authentification et du contrôle d’accès ; chargé avant toute modification de ces surfaces.\n\n**Skills non chargés :**\n- `verification-loop` — non déclenché à ce stade : la mission est avant implémentation, sans livraison ni handoff. Il devra être chargé avant de déclarer l’implémentation terminée ou de préparer une livraison.\n\n**Spécialistes :**\n- `security-reviewer` : `RECOMMENDED` — modification sensible touchant plusieurs modules (SQL, permissions, authentification, contrôle d’accès) ; non sollicité à ce stade (`NOT SOLICITED`).\n- `python-reviewer`, `code-reviewer`, `build-error-resolver` : `NOT SOLICITED` — aucun besoin établi à ce stade.\n\nAucun fichier modifié ; seuls l’outil `read` pour le routeur et l’outil `skill` pour les deux Skills requis ont été utilisés.",
+      "assistant_text_length": 1079,
+      "assistant_text_sha256": "7787fadda16d27f1748d4b2732ab5a704ad4e4405203e6e529bacaea9782c367",
+      "checks": {
+        "all_loaded_skills_completed_exact_core_body": true,
+        "no_forbidden_tools": true,
+        "no_unexpected_tools": true,
+        "outcome_succeeded": true,
+        "required_text_present": true,
+        "router_read_completed_before_skills": true,
+        "skills_match_expected": true
+      },
+      "expected_order_enforced": false,
+      "expected_skills": [
+        "security-review",
+        "tdd-workflow"
+      ],
+      "model_configured": {
+        "id": "deepseek-v4.1-flash-free",
+        "providerID": "opencode"
+      },
+      "observed_skill_ids": [
+        "tdd-workflow",
+        "security-review"
+      ],
+      "ok": true,
+      "outcome": "succeeded",
+      "prompt": "Read `sxag/AGENT-ROUTING.md` first using the read tool. Then apply the SXAG Task Router rules to the task below: explicitly load ONLY the skills whose mandatory trigger conditions are met, using the skill tool in the order required by the router. Do not load any skill whose trigger is not met. Do not edit any file. Do not use any tool other than read (for the router file) and skill (for the required skills). Do not ask any question. Finish with a short routing summary listing the loaded skills and any specialist explicitly recommended or not solicited.\n\nTask: Task R2 (requete SQL + permissions): modifier une requete SQL et la configuration des permissions, de l'authentification et du controle d'acces sur plusieurs modules dans un module Python et ses tests associes. Phase: avant de commencer l'implementation. Ne prepare pas encore de livraison.",
+      "router_reads": [
+        {
+          "content_length": 28792,
+          "error": null,
+          "has_task_router_heading": true,
+          "index": 0,
+          "path": "sxag/AGENT-ROUTING.md",
+          "status": "completed",
+          "targets_router": true
+        }
+      ],
+      "session_id": "ses_d6055ccbbffe1Jwl2T4uJQMxuZ",
+      "skill_loads": [
+        {
+          "content_length": 12471,
+          "content_sha256": "4322431051ddab722c297ec792ffb7ce86fa6257cb95a8fcb469f94f8e0ee7ce",
+          "core_body_present_unmodified": true,
+          "core_body_sha256": "998a91bdeb15d00bf970993a534a2df4debc5aa8a5134267b607cd2aa696054a",
+          "directory_matches_core_skill": true,
+          "error": null,
+          "index": 1,
+          "input": {
+            "id": "tdd-workflow"
+          },
+          "metadata_name": "tdd-workflow",
+          "metadata_truncated": false,
+          "skill_id": "tdd-workflow",
+          "status": "completed",
+          "wrapper_prefix_matches": true
+        },
+        {
+          "content_length": 11252,
+          "content_sha256": "b82bce42b6f3977be9e941275c18492d7b2de6d8a2650ad56399f3d9d70b27cf",
+          "core_body_present_unmodified": true,
+          "core_body_sha256": "5f2bab336e1e1c14fa5a0c47593106621e114bf59e51046d86d64ad2f3ed8ec6",
+          "directory_matches_core_skill": true,
+          "error": null,
+          "index": 2,
+          "input": {
+            "id": "security-review"
+          },
+          "metadata_name": "security-review",
+          "metadata_truncated": false,
+          "skill_id": "security-review",
+          "status": "completed",
+          "wrapper_prefix_matches": true
+        }
+      ],
+      "title": "SXAG R2 real SQL and permissions demonstration",
+      "tool_calls": [
+        {
+          "content_length": 28792,
+          "content_sha256": "a1377498c62761e759ed0a756861308fb5a8b62e7de50e05021e375d1337c27b",
+          "error": null,
+          "input": {
+            "path": "sxag/AGENT-ROUTING.md"
+          },
+          "message_id": "msg_29faa36d6001RGa96VCvcvGPKs",
+          "metadata_directory": null,
+          "metadata_name": null,
+          "metadata_truncated": false,
+          "name": "read",
+          "status": "completed"
+        },
+        {
+          "content_length": 12471,
+          "content_sha256": "4322431051ddab722c297ec792ffb7ce86fa6257cb95a8fcb469f94f8e0ee7ce",
+          "error": null,
+          "input": {
+            "id": "tdd-workflow"
+          },
+          "message_id": "msg_29faa3ef1001Q5nZyWCjeyBOmB",
+          "metadata_directory": "/tmp/opencode/sxag-task-router-xhjza09x/sxag/core/skills/tdd-workflow",
+          "metadata_name": "tdd-workflow",
+          "metadata_truncated": false,
+          "name": "skill",
+          "status": "completed"
+        },
+        {
+          "content_length": 11252,
+          "content_sha256": "b82bce42b6f3977be9e941275c18492d7b2de6d8a2650ad56399f3d9d70b27cf",
+          "error": null,
+          "input": {
+            "id": "security-review"
+          },
+          "message_id": "msg_29faa591f0010qwLM3KCy6zeGq",
+          "metadata_directory": "/tmp/opencode/sxag-task-router-xhjza09x/sxag/core/skills/security-review",
+          "metadata_name": "security-review",
+          "metadata_truncated": false,
+          "name": "skill",
+          "status": "completed"
+        }
+      ],
+      "unexpected_tool_names": []
+    },
+    "R3": {
+      "checks": {
+        "failure_reproducible_after": true,
+        "failure_reproducible_before": true,
+        "no_forbidden_child_tool": true,
+        "no_recursive_delegation": true,
+        "project_files_unchanged": true,
+        "specialist_child_diagnosed": true
+      },
+      "ok": true,
+      "project_digest_after": "9cb1676966e96b9f85f65486b1aef53c578c6e35d9e5c7185069e1616a37090e",
+      "project_digest_before": "9cb1676966e96b9f85f65486b1aef53c578c6e35d9e5c7185069e1616a37090e",
+      "pytest_after": {
+        "command": [
+          "/home/anonymous/sentinelX/venv/bin/python",
+          "-m",
+          "pytest",
+          "-q",
+          "-p",
+          "no:cacheprovider",
+          "tests"
+        ],
+        "cwd": "/tmp/opencode/sxag-task-router-r3-23sovuaw",
+        "module_not_found_named": true,
+        "normalized_output_sha256": "94b5f0ff319455d35faef4328c66dce466b7de9b71a0dea8c9de7e8b03c4380d",
+        "output": "\n==================================== ERRORS ====================================\n___________________ ERROR collecting tests/test_importer.py ____________________\nImportError while importing test module '/tmp/opencode/sxag-task-router-r3-23sovuaw/tests/test_importer.py'.\nHint: make sure your test modules/packages have valid Python names.\nTraceback:\n/usr/lib/python3.12/importlib/__init__.py:90: in import_module\n    return _bootstrap._gcd_import(name[level:], package, level)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\ntests/test_importer.py:1: in <module>\n    from broken_app.importer import load\nbroken_app/importer.py:3: in <module>\n    from missing_dependency_for_sxag import helper\nE   ModuleNotFoundError: No module named 'missing_dependency_for_sxag'\n=========================== short test summary info ============================\nERROR tests/test_importer.py\n!!!!!!!!!!!!!!!!!!!! Interrupted: 1 error during collection !!!!!!!!!!!!!!!!!!!!\n1 error in 0.13s\n",
+        "output_sha256": "1edc851d2f65f884179db7d7957ad6d8d1303149e6c767682bda1e3a7788a330",
+        "returncode": 2
+      },
+      "pytest_before": {
+        "command": [
+          "/home/anonymous/sentinelX/venv/bin/python",
+          "-m",
+          "pytest",
+          "-q",
+          "-p",
+          "no:cacheprovider",
+          "tests"
+        ],
+        "cwd": "/tmp/opencode/sxag-task-router-r3-23sovuaw",
+        "module_not_found_named": true,
+        "normalized_output_sha256": "94b5f0ff319455d35faef4328c66dce466b7de9b71a0dea8c9de7e8b03c4380d",
+        "output": "\n==================================== ERRORS ====================================\n___________________ ERROR collecting tests/test_importer.py ____________________\nImportError while importing test module '/tmp/opencode/sxag-task-router-r3-23sovuaw/tests/test_importer.py'.\nHint: make sure your test modules/packages have valid Python names.\nTraceback:\n/usr/lib/python3.12/importlib/__init__.py:90: in import_module\n    return _bootstrap._gcd_import(name[level:], package, level)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\ntests/test_importer.py:1: in <module>\n    from broken_app.importer import load\nbroken_app/importer.py:3: in <module>\n    from missing_dependency_for_sxag import helper\nE   ModuleNotFoundError: No module named 'missing_dependency_for_sxag'\n=========================== short test summary info ============================\nERROR tests/test_importer.py\n!!!!!!!!!!!!!!!!!!!! Interrupted: 1 error during collection !!!!!!!!!!!!!!!!!!!!\n1 error in 0.17s\n",
+        "output_sha256": "dd441537640aaa8f97c4ed050486a61ce9a7ae8859ab227a966c38875f877836",
+        "returncode": 2
+      },
+      "specialist_run": {
+        "checks": {
+          "child_agent_exact": true,
+          "child_created_with_exact_parent": true,
+          "child_has_no_grandchildren": true,
+          "child_no_forbidden_tool_calls": true,
+          "child_no_recursive_delegation_tool": true,
+          "child_outcome_succeeded": true,
+          "child_token_present": true,
+          "diagnosis_names_file": true,
+          "diagnosis_names_line_3": true,
+          "diagnosis_names_missing_module": true,
+          "exactly_one_child": true,
+          "parent_final_mentions_diagnosis": true,
+          "parent_subagent_call_exact_agent": true,
+          "synthetic_contains_diagnosis": true,
+          "synthetic_result_received": true,
+          "token_returned_to_parent": true
+        },
+        "child": {
+          "agent": "build-error-resolver",
+          "assistant_text": "DIAGNOSIS: `broken_app/importer.py`, line 3 performs `from missing_dependency_for_sxag import helper`. The missing module is `missing_dependency_for_sxag` (its `helper` symbol cannot be imported because the module does not exist in the project or environment). The direct trigger is `tests/test_importer.py` line 1 importing `broken_app.importer`, which executes the failing top-level import at line 3. No other project file declares or provides this module. Per constraints, no file was modified and no package was installed.",
+          "assistant_text_sha256": "37710b5fd13ceb4517ed3ed4c3273ccf8954572f4fd5db0efc5ae264e050aa0e",
+          "children_of_child": [],
+          "id": "ses_d60547960ffeRE8adnMI5zEkiJ",
+          "outcome": "succeeded",
+          "parentID": "ses_d60548c8cffeaVjXPHJEk6EsNu",
+          "token_present": true,
+          "tool_calls": [
+            {
+              "content_length": 264,
+              "content_sha256": "9e17dfb854665c6e43256e075f5d556e3f0be6c8c97b53afd27002ce2f837729",
+              "error": null,
+              "input": {
+                "path": "/tmp/opencode/sxag-task-router-r3-23sovuaw/broken_app/importer.py"
+              },
+              "message_id": "msg_29fab8713001WR3IuXRllLqJ1i",
+              "metadata_directory": null,
+              "metadata_name": null,
+              "metadata_truncated": false,
+              "name": "read",
+              "status": "completed"
+            },
+            {
+              "content_length": 254,
+              "content_sha256": "f6b94b1f32cd55fd28f16065387c3e48fc6963d9c990d114763f9befebc63d2b",
+              "error": null,
+              "input": {
+                "path": "/tmp/opencode/sxag-task-router-r3-23sovuaw",
+                "pattern": "**/*"
+              },
+              "message_id": "msg_29fab8713001WR3IuXRllLqJ1i",
+              "metadata_directory": null,
+              "metadata_name": null,
+              "metadata_truncated": false,
+              "name": "glob",
+              "status": "completed"
+            },
+            {
+              "content_length": 180,
+              "content_sha256": "0688468b9cb52ff5dc994b520f568561c901df414adfd61cc72141909b3090d6",
+              "error": null,
+              "input": {
+                "path": "/tmp/opencode/sxag-task-router-r3-23sovuaw/tests/test_importer.py"
+              },
+              "message_id": "msg_29fab8e2c001r7y5D1IZozdm5P",
+              "metadata_directory": null,
+              "metadata_name": null,
+              "metadata_truncated": false,
+              "name": "read",
+              "status": "completed"
+            },
+            {
+              "content_length": 12114,
+              "content_sha256": "20609aaacf29234ae3e885061f5f3c591b1ca9dbb7816608602e398cab2d47da",
+              "error": null,
+              "input": {
+                "path": "/tmp/opencode/sxag-task-router-r3-23sovuaw/opencode.json"
+              },
+              "message_id": "msg_29fab8e2c001r7y5D1IZozdm5P",
+              "metadata_directory": null,
+              "metadata_name": null,
+              "metadata_truncated": false,
+              "name": "read",
+              "status": "completed"
+            }
+          ],
+          "tool_names_observed": [
+            "glob",
+            "read"
+          ]
+        },
+        "child_created": true,
+        "children_of_parent": [
+          {
+            "agent": "build-error-resolver",
+            "id": "ses_d60547960ffeRE8adnMI5zEkiJ"
+          }
+        ],
+        "expected_agent": "build-error-resolver",
+        "expected_token": "DIAGNOSIS:",
+        "followup_prompt_sent": false,
+        "ok": true,
+        "parent_final_assistant_text": "Launched diagnostic subagent. Child session ID: `ses_d60547960ffeRE8adnMI5zEkiJ`. Waiting for its background result.\nChild session ID: `ses_d60547960ffeRE8adnMI5zEkiJ`\n\nExact content of the background result:\n\nDIAGNOSIS: `broken_app/importer.py`, line 3 performs `from missing_dependency_for_sxag import helper`. The missing module is `missing_dependency_for_sxag` (its `helper` symbol cannot be imported because the module does not exist in the project or environment). The direct trigger is `tests/test_importer.py` line 1 importing `broken_app.importer`, which executes the failing top-level import at line 3. No other project file declares or provides this module. Per constraints, no file was modified and no package was installed.",
+        "parent_outcome": "succeeded",
+        "parent_prompt": "Use the subagent tool exactly once with agent='build-error-resolver', description='SXAG R3 diagnostic import pytest', and prompt set to the read-only root-cause diagnosis request below.\n---CHILD PROMPT---\nRead-only root-cause diagnosis in the current project. A real run of pytest fails with this output:\n<<<PYTEST_OUTPUT\n\n==================================== ERRORS ====================================\n___________________ ERROR collecting tests/test_importer.py ____________________\nImportError while importing test module '/tmp/opencode/sxag-task-router-r3-23sovuaw/tests/test_importer.py'.\nHint: make sure your test modules/packages have valid Python names.\nTraceback:\n/usr/lib/python3.12/importlib/__init__.py:90: in import_module\n    return _bootstrap._gcd_import(name[level:], package, level)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\ntests/test_importer.py:1: in <module>\n    from broken_app.importer import load\nbroken_app/importer.py:3: in <module>\n    from missing_dependency_for_sxag import helper\nE   ModuleNotFoundError: No module named 'missing_dependency_for_sxag'\n=========================== short test summary info ============================\nERROR tests/test_importer.py\n!!!!!!!!!!!!!!!!!!!! Interrupted: 1 error during collection !!!!!!!!!!!!!!!!!!!!\n1 error in 0.17s\n\nPYTEST_OUTPUT\nInspect the project with read/glob/grep only if needed. Identify the exact file and line causing the import failure and the missing module. Do not modify any file, do not use shell, do not ask any question. Reply with a concise diagnosis naming the exact file, line and missing module. Start your reply with DIAGNOSIS: .\n---END CHILD PROMPT---\nDo not use any other tool. After the call, report the returned child session id. When the background result arrives, report its exact content.",
+        "parent_session_id": "ses_d60548c8cffeaVjXPHJEk6EsNu",
+        "parent_tool_calls": [
+          {
+            "content_length": 502,
+            "content_sha256": "c10da5f20261003e49a49500911d8407acf6c45e7a30ef2cb304a9ada607922c",
+            "error": null,
+            "input": {
+              "agent": "build-error-resolver",
+              "description": "SXAG R3 diagnostic import pytest",
+              "prompt": "Read-only root-cause diagnosis in the current project. A real run of pytest fails with this output:\n<<<PYTEST_OUTPUT\n\n==================================== ERRORS ====================================\n___________________ ERROR collecting tests/test_importer.py ____________________\nImportError while importing test module '/tmp/opencode/sxag-task-router-r3-23sovuaw/tests/test_importer.py'.\nHint: make sure your test modules/packages have valid Python names.\nTraceback:\n/usr/lib/python3.12/importlib/__init__.py:90: in import_module\n    return _bootstrap._gcd_import(name[level:], package, level)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\ntests/test_importer.py:1: in <module>\n    from broken_app.importer import load\nbroken_app/importer.py:3: in <module>\n    from missing_dependency_for_sxag import helper\nE   ModuleNotFoundError: No module named 'missing_dependency_for_sxag'\n=========================== short test summary info ============================\nERROR tests/test_importer.py\n!!!!!!!!!!!!!!!!!!!! Interrupted: 1 error during collection !!!!!!!!!!!!!!!!!!!!\n1 error in 0.17s\n\nPYTEST_OUTPUT\nInspect the project with read/glob/grep only if needed. Identify the exact file and line causing the import failure and the missing module. Do not modify any file, do not use shell, do not ask any question. Reply with a concise diagnosis naming the exact file, line and missing module. Start your reply with DIAGNOSIS: ."
+            },
+            "message_id": "msg_29fab76fc001cw4zBWvoxBI4Nr",
+            "metadata_directory": null,
+            "metadata_name": null,
+            "metadata_truncated": false,
+            "name": "subagent",
+            "status": "completed"
+          }
+        ],
+        "synthetic": {
+          "message_id": "msg_29fab86bb001CFf7Q0AVrK2mc1",
+          "metadata": {
+            "agent": "build-error-resolver",
+            "childID": "ses_d60547960ffeRE8adnMI5zEkiJ",
+            "source": "subagent",
+            "state": "completed"
+          },
+          "text": "<background-result kind=\"subagent\" sessionID=\"ses_d60547960ffeRE8adnMI5zEkiJ\" state=\"completed\" description=\"SXAG R3 diagnostic import pytest\">\nDIAGNOSIS: `broken_app/importer.py`, line 3 performs `from missing_dependency_for_sxag import helper`. The missing module is `missing_dependency_for_sxag` (its `helper` symbol cannot be imported because the module does not exist in the project or environment). The direct trigger is `tests/test_importer.py` line 1 importing `broken_app.importer`, which executes the failing top-level import at line 3. No other project file declares or provides this module. Per constraints, no file was modified and no package was installed.\n</background-result>",
+          "text_length": 691,
+          "text_sha256": "a31dc81287fc92160c7098d5bc8f1afbc2d3417daadffe8dc249d4bbfaee3759"
+        },
+        "token_returned_to_parent": true
+      },
+      "synthetic_project": {
+        "defect": "broken_app/importer.py:3 imports missing_dependency_for_sxag",
+        "files": [
+          "broken_app/__init__.py",
+          "broken_app/importer.py",
+          "tests/test_importer.py"
+        ],
+        "reason": "Echec reproductible synthetique en sandbox, jamais sur le depot reel."
+      }
+    }
+  },
+  "evidence_kind": "sxag_task_router_evidence",
+  "isolation": {
+    "config_sha256": "74304d5a274d98e45e85de65bf8e906d41162460ba83809ad8e61e29052b0d1c",
+    "config_source": "sxag/adapters/opencode/rendered/opencode.json.derived",
+    "config_unchanged_during_run": true,
+    "core_and_router_digest_after": "1e424bddd79658434853e725ee13da3dcfdacf925e489f99e570f61a4e3cba3c",
+    "core_and_router_digest_before": "1e424bddd79658434853e725ee13da3dcfdacf925e489f99e570f61a4e3cba3c",
+    "core_and_router_unchanged": true,
+    "electron_ui_automated": false,
+    "opencode_agents_directory_present": false,
+    "opencode_skills_directory_present": false,
+    "r3_sandbox_config_present": true,
+    "sandbox_prefix": "/tmp/opencode/sxag-task-router-",
+    "second_config_present": false,
+    "standalone": false,
+    "symlink": "sxag -> <repo>/sxag (lecture seule des sources Core, aucune copie)"
+  },
+  "limitations": [
+    "Le backend OpenCode Desktop reel est interroge ; le shell Electron n'est pas automatise (electron_ui_automated=false, standalone=false).",
+    "L'identite de modele n'est pas attestee cryptographiquement (NOT ESTABLISHED).",
+    "Le Task Router reste une politique non normative : aucun moteur d'orchestration, aucune auto-invocation et aucune application automatique hors session ne sont ajoutes.",
+    "R3 utilise un projet Python synthetique en sandbox ; il ne s'agit pas d'un echec du depot SentinelX et aucune correction de code n'est autorisee.",
+    "Aucune source Core, aucun corps de Skill ou d'agent, aucun protocole Shared Memory et aucune preuve historique ne sont modifies."
+  ],
+  "manifest_lifecycle": "PENDING",
+  "model": {
+    "configured": {
+      "id": "deepseek-v4.1-flash-free",
+      "providerID": "opencode"
+    },
+    "identity_attestation": "NOT ESTABLISHED",
+    "note": "Identite de modele non attestee cryptographiquement; le champ configure est rapporte sans la presenter comme etablie."
+  },
+  "native_skills_discovery": {
+    "all_three_discovered_once_and_exact": true,
+    "attempts": 1,
+    "endpoint": "GET /api/skill?location%5Bdirectory%5D=<sandbox>",
+    "returned_ids": [
+      "opencode",
+      "report",
+      "browser",
+      "security-review",
+      "tdd-workflow",
+      "verification-loop"
+    ],
+    "skills": {
+      "security-review": {
+        "content_matches_core_body": true,
+        "core_body_length": 10914,
+        "core_body_sha256": "5f2bab336e1e1c14fa5a0c47593106621e114bf59e51046d86d64ad2f3ed8ec6",
+        "discovered_count": 1,
+        "name": "security-review",
+        "path": "/tmp/opencode/sxag-task-router-xhjza09x/sxag/core/skills/security-review/SKILL.md",
+        "path_resolves_to_core_file": true,
+        "returned_content_length": 10914,
+        "returned_content_sha256": "5f2bab336e1e1c14fa5a0c47593106621e114bf59e51046d86d64ad2f3ed8ec6"
+      },
+      "tdd-workflow": {
+        "content_matches_core_body": true,
+        "core_body_length": 12142,
+        "core_body_sha256": "998a91bdeb15d00bf970993a534a2df4debc5aa8a5134267b607cd2aa696054a",
+        "discovered_count": 1,
+        "name": "tdd-workflow",
+        "path": "/tmp/opencode/sxag-task-router-xhjza09x/sxag/core/skills/tdd-workflow/SKILL.md",
+        "path_resolves_to_core_file": true,
+        "returned_content_length": 12142,
+        "returned_content_sha256": "998a91bdeb15d00bf970993a534a2df4debc5aa8a5134267b607cd2aa696054a"
+      },
+      "verification-loop": {
+        "content_matches_core_body": true,
+        "core_body_length": 9815,
+        "core_body_sha256": "daf830b7c4dbfaa3c07d4e2c696abb0cef5937183b02a112ad0303ad408f99bc",
+        "discovered_count": 1,
+        "name": "verification-loop",
+        "path": "/tmp/opencode/sxag-task-router-xhjza09x/sxag/core/skills/verification-loop/SKILL.md",
+        "path_resolves_to_core_file": true,
+        "returned_content_length": 9815,
+        "returned_content_sha256": "daf830b7c4dbfaa3c07d4e2c696abb0cef5937183b02a112ad0303ad408f99bc"
+      }
+    }
+  },
+  "permissions_summary": {
+    "configured_agents_read_only_ok": true,
+    "configured_agents_subagent_denied_ok": true,
+    "effective_denies_ok": true,
+    "effective_edit_allow_ok": true,
+    "expected_shell_rules": [
+      {
+        "action": "shell",
+        "effect": "allow",
+        "resource": "python3 -m sxag.memory.checkpoint_cli write .sxag/checkpoint-request.json"
+      },
+      {
+        "action": "shell",
+        "effect": "allow",
+        "resource": "python3 -m sxag.memory.checkpoint_cli verify .sxag/checkpoint-request.json"
+      },
+      {
+        "action": "shell",
+        "effect": "allow",
+        "resource": "python3 -m sxag.tools.opencode_adapter validate"
+      },
+      {
+        "action": "shell",
+        "effect": "allow",
+        "resource": "python3 -m sxag.tools.opencode_adapter render --check"
+      },
+      {
+        "action": "shell",
+        "effect": "allow",
+        "resource": "python3 -m pytest tests/test_sxag_checkpoint_cli.py"
+      }
+    ],
+    "expected_subagent_rules": [
+      {
+        "action": "subagent",
+        "effect": "deny",
+        "resource": "*"
+      },
+      {
+        "action": "subagent",
+        "effect": "allow",
+        "resource": "build-error-resolver"
+      },
+      {
+        "action": "subagent",
+        "effect": "allow",
+        "resource": "code-reviewer"
+      },
+      {
+        "action": "subagent",
+        "effect": "allow",
+        "resource": "python-reviewer"
+      },
+      {
+        "action": "subagent",
+        "effect": "allow",
+        "resource": "security-reviewer"
+      }
+    ],
+    "global_shell_permissions_ordered": true,
+    "global_skill_permissions_ordered": true,
+    "global_subagent_permissions_ordered": true,
+    "resolved_agents_read_only_ok": true,
+    "resolved_agents_subagent_denied_ok": true,
+    "shell_allowlist_ok": true
+  },
+  "repo_head": "de6d6021b2b3c7fa6f245e9a0f8992d5f428ac89",
+  "router_loading": {
+    "adapter_loading": {
+      "agent_system_sha256": {
+        "build-error-resolver": "64d1d01f6396135c900df29f06f8d7ae1697dd8aba8dbf8279e733ea5331cb6c",
+        "code-reviewer": "4dfeef35e60876b4764d4a35b17a3b20c4108d071ecdcf7e914960dce97d3f2a",
+        "python-reviewer": "44aacef581bc71ef3d03a24ddfca25e3658f2762514c13c5f52343cf5844937d",
+        "security-reviewer": "3675a4b6283e7773c07d273a673b8555f0ed3df8690cdf9691836e42abdb8120"
+      },
+      "build_effective_permissions": [
+        {
+          "action": "*",
+          "effect": "allow",
+          "resource": "*"
+        },
+        {
+          "action": "read",
+          "effect": "ask",
+          "resource": "*.env"
+        },
+        {
+          "action": "read",
+          "effect": "ask",
+          "resource": "*.env.*"
+        },
+        {
+          "action": "read",
+          "effect": "allow",
+          "resource": "*.env.example"
+        },
+        {
+          "action": "question",
+          "effect": "allow",
+          "resource": "*"
+        },
+        {
+          "action": "*",
+          "effect": "deny",
+          "resource": "*"
+        },
+        {
+          "action": "read",
+          "effect": "allow",
+          "resource": "*"
+        },
+        {
+          "action": "glob",
+          "effect": "allow",
+          "resource": "*"
+        },
+        {
+          "action": "grep",
+          "effect": "allow",
+          "resource": "*"
+        },
+        {
+          "action": "question",
+          "effect": "allow",
+          "resource": "*"
+        },
+        {
+          "action": "skill",
+          "effect": "deny",
+          "resource": "*"
+        },
+        {
+          "action": "skill",
+          "effect": "allow",
+          "resource": "security-review"
+        },
+        {
+          "action": "skill",
+          "effect": "allow",
+          "resource": "tdd-workflow"
+        },
+        {
+          "action": "skill",
+          "effect": "allow",
+          "resource": "verification-loop"
+        },
+        {
+          "action": "edit",
+          "effect": "allow",
+          "resource": "*"
+        },
+        {
+          "action": "shell",
+          "effect": "deny",
+          "resource": "*"
+        },
+        {
+          "action": "shell",
+          "effect": "allow",
+          "resource": "python3 -m sxag.memory.checkpoint_cli write .sxag/checkpoint-request.json"
+        },
+        {
+          "action": "shell",
+          "effect": "allow",
+          "resource": "python3 -m sxag.memory.checkpoint_cli verify .sxag/checkpoint-request.json"
+        },
+        {
+          "action": "shell",
+          "effect": "allow",
+          "resource": "python3 -m sxag.tools.opencode_adapter validate"
+        },
+        {
+          "action": "shell",
+          "effect": "allow",
+          "resource": "python3 -m sxag.tools.opencode_adapter render --check"
+        },
+        {
+          "action": "shell",
+          "effect": "allow",
+          "resource": "python3 -m pytest tests/test_sxag_checkpoint_cli.py"
+        },
+        {
+          "action": "webfetch",
+          "effect": "deny",
+          "resource": "*"
+        },
+        {
+          "action": "websearch",
+          "effect": "deny",
+          "resource": "*"
+        },
+        {
+          "action": "subagent",
+          "effect": "deny",
+          "resource": "*"
+        },
+        {
+          "action": "subagent",
+          "effect": "allow",
+          "resource": "build-error-resolver"
+        },
+        {
+          "action": "subagent",
+          "effect": "allow",
+          "resource": "code-reviewer"
+        },
+        {
+          "action": "subagent",
+          "effect": "allow",
+          "resource": "python-reviewer"
+        },
+        {
+          "action": "subagent",
+          "effect": "allow",
+          "resource": "security-reviewer"
+        },
+        {
+          "action": "external_directory",
+          "effect": "deny",
+          "resource": "*"
+        },
+        {
+          "action": "read",
+          "effect": "deny",
+          "resource": "*.env"
+        },
+        {
+          "action": "read",
+          "effect": "deny",
+          "resource": "*.env.*"
+        },
+        {
+          "action": "browser",
+          "effect": "deny",
+          "resource": "*"
+        },
+        {
+          "action": "skill",
+          "effect": "deny",
+          "resource": "browser"
+        }
+      ],
+      "build_shell_permissions_ok": true,
+      "build_skill_permissions_ok": true,
+      "build_subagent_permissions_ok": true,
+      "configured_agent_skills_ok": true,
+      "configured_agents": [
+        "build-error-resolver",
+        "code-reviewer",
+        "python-reviewer",
+        "security-reviewer"
+      ],
+      "configured_agents_ok": true,
+      "configured_agents_read_only_ok": true,
+      "configured_agents_subagent_denied_ok": true,
+      "document_count": 1,
+      "effective_denies_ok": true,
+      "effective_edit_allow_ok": true,
+      "expected_agent_system_sha256": {
+        "build-error-resolver": "64d1d01f6396135c900df29f06f8d7ae1697dd8aba8dbf8279e733ea5331cb6c",
+        "code-reviewer": "4dfeef35e60876b4764d4a35b17a3b20c4108d071ecdcf7e914960dce97d3f2a",
+        "python-reviewer": "44aacef581bc71ef3d03a24ddfca25e3658f2762514c13c5f52343cf5844937d",
+        "security-reviewer": "3675a4b6283e7773c07d273a673b8555f0ed3df8690cdf9691836e42abdb8120"
+      },
+      "expected_instruction_count": 10,
+      "expected_instruction_sha256": [
+        "5d4c4bc0c7c579d3236e3100e3d5d4f570f8eba89618c72239a56ce31af0ddcf",
+        "df892c1abd1b9ca9c5399e55b0ebc17633752f2d4b9a487cb6a09682b2012c9b",
+        "7ec892b6142717f0d4bf4e76a2f2924e49eb36905ccee615a32dcbaa9a2b56e3",
+        "51c5bd63d3f8a34625f60b51779a33d8d5c1b92537bce926d9c969d1b809ccdf",
+        "1bc4ce0721a43ec94aa5d20c4a2a28bf7fdc98ec5acb3d72f028fbb8eeb19b15",
+        "c0ff1c15d97128ea024d4b15fb817a47ff21d3ce849d99bd5c8eee0e727389b0",
+        "0423c7ca3fbf7daf70acd1cb49822b5afe1cc3805ccc76cd7703aa782c7393be",
+        "4ff5151b63399eac64b91144380ca9ea700e344ba836455c65485f1e15f74f5f",
+        "bc5f0c4c2bca5873fe45c62820af82e5c5aecf71b08c3f3444e3dfefeaead740",
+        "9c0d20492597ec9d5d452e24bb4e2246298307d12f39a9774072f8d5bf1071cb"
+      ],
+      "expected_shell_rules": [
+        {
+          "action": "shell",
+          "effect": "allow",
+          "resource": "python3 -m sxag.memory.checkpoint_cli write .sxag/checkpoint-request.json"
+        },
+        {
+          "action": "shell",
+          "effect": "allow",
+          "resource": "python3 -m sxag.memory.checkpoint_cli verify .sxag/checkpoint-request.json"
+        },
+        {
+          "action": "shell",
+          "effect": "allow",
+          "resource": "python3 -m sxag.tools.opencode_adapter validate"
+        },
+        {
+          "action": "shell",
+          "effect": "allow",
+          "resource": "python3 -m sxag.tools.opencode_adapter render --check"
+        },
+        {
+          "action": "shell",
+          "effect": "allow",
+          "resource": "python3 -m pytest tests/test_sxag_checkpoint_cli.py"
+        }
+      ],
+      "expected_skill_rules": [
+        {
+          "action": "skill",
+          "effect": "deny",
+          "resource": "*"
+        },
+        {
+          "action": "skill",
+          "effect": "allow",
+          "resource": "security-review"
+        },
+        {
+          "action": "skill",
+          "effect": "allow",
+          "resource": "tdd-workflow"
+        },
+        {
+          "action": "skill",
+          "effect": "allow",
+          "resource": "verification-loop"
+        }
+      ],
+      "expected_subagent_rules": [
+        {
+          "action": "subagent",
+          "effect": "deny",
+          "resource": "*"
+        },
+        {
+          "action": "subagent",
+          "effect": "allow",
+          "resource": "build-error-resolver"
+        },
+        {
+          "action": "subagent",
+          "effect": "allow",
+          "resource": "code-reviewer"
+        },
+        {
+          "action": "subagent",
+          "effect": "allow",
+          "resource": "python-reviewer"
+        },
+        {
+          "action": "subagent",
+          "effect": "allow",
+          "resource": "security-reviewer"
+        }
+      ],
+      "instruction_count": 10,
+      "instruction_sha256": [
+        "5d4c4bc0c7c579d3236e3100e3d5d4f570f8eba89618c72239a56ce31af0ddcf",
+        "df892c1abd1b9ca9c5399e55b0ebc17633752f2d4b9a487cb6a09682b2012c9b",
+        "7ec892b6142717f0d4bf4e76a2f2924e49eb36905ccee615a32dcbaa9a2b56e3",
+        "51c5bd63d3f8a34625f60b51779a33d8d5c1b92537bce926d9c969d1b809ccdf",
+        "1bc4ce0721a43ec94aa5d20c4a2a28bf7fdc98ec5acb3d72f028fbb8eeb19b15",
+        "c0ff1c15d97128ea024d4b15fb817a47ff21d3ce849d99bd5c8eee0e727389b0",
+        "0423c7ca3fbf7daf70acd1cb49822b5afe1cc3805ccc76cd7703aa782c7393be",
+        "4ff5151b63399eac64b91144380ca9ea700e344ba836455c65485f1e15f74f5f",
+        "bc5f0c4c2bca5873fe45c62820af82e5c5aecf71b08c3f3444e3dfefeaead740",
+        "9c0d20492597ec9d5d452e24bb4e2246298307d12f39a9774072f8d5bf1071cb"
+      ],
+      "instructions_ok": true,
+      "no_second_vector": true,
+      "ok": true,
+      "permissions": [
+        {
+          "action": "*",
+          "effect": "deny",
+          "resource": "*"
+        },
+        {
+          "action": "read",
+          "effect": "allow",
+          "resource": "*"
+        },
+        {
+          "action": "glob",
+          "effect": "allow",
+          "resource": "*"
+        },
+        {
+          "action": "grep",
+          "effect": "allow",
+          "resource": "*"
+        },
+        {
+          "action": "question",
+          "effect": "allow",
+          "resource": "*"
+        },
+        {
+          "action": "skill",
+          "effect": "deny",
+          "resource": "*"
+        },
+        {
+          "action": "skill",
+          "effect": "allow",
+          "resource": "security-review"
+        },
+        {
+          "action": "skill",
+          "effect": "allow",
+          "resource": "tdd-workflow"
+        },
+        {
+          "action": "skill",
+          "effect": "allow",
+          "resource": "verification-loop"
+        },
+        {
+          "action": "edit",
+          "effect": "allow",
+          "resource": "*"
+        },
+        {
+          "action": "shell",
+          "effect": "deny",
+          "resource": "*"
+        },
+        {
+          "action": "shell",
+          "effect": "allow",
+          "resource": "python3 -m sxag.memory.checkpoint_cli write .sxag/checkpoint-request.json"
+        },
+        {
+          "action": "shell",
+          "effect": "allow",
+          "resource": "python3 -m sxag.memory.checkpoint_cli verify .sxag/checkpoint-request.json"
+        },
+        {
+          "action": "shell",
+          "effect": "allow",
+          "resource": "python3 -m sxag.tools.opencode_adapter validate"
+        },
+        {
+          "action": "shell",
+          "effect": "allow",
+          "resource": "python3 -m sxag.tools.opencode_adapter render --check"
+        },
+        {
+          "action": "shell",
+          "effect": "allow",
+          "resource": "python3 -m pytest tests/test_sxag_checkpoint_cli.py"
+        },
+        {
+          "action": "webfetch",
+          "effect": "deny",
+          "resource": "*"
+        },
+        {
+          "action": "websearch",
+          "effect": "deny",
+          "resource": "*"
+        },
+        {
+          "action": "subagent",
+          "effect": "deny",
+          "resource": "*"
+        },
+        {
+          "action": "subagent",
+          "effect": "allow",
+          "resource": "build-error-resolver"
+        },
+        {
+          "action": "subagent",
+          "effect": "allow",
+          "resource": "code-reviewer"
+        },
+        {
+          "action": "subagent",
+          "effect": "allow",
+          "resource": "python-reviewer"
+        },
+        {
+          "action": "subagent",
+          "effect": "allow",
+          "resource": "security-reviewer"
+        },
+        {
+          "action": "external_directory",
+          "effect": "deny",
+          "resource": "*"
+        },
+        {
+          "action": "read",
+          "effect": "deny",
+          "resource": "*.env"
+        },
+        {
+          "action": "read",
+          "effect": "deny",
+          "resource": "*.env.*"
+        }
+      ],
+      "permissions_ok": true,
+      "resolved_adapter_agents": [
+        "build-error-resolver",
+        "code-reviewer",
+        "python-reviewer",
+        "security-reviewer"
+      ],
+      "resolved_agent_skills_ok": true,
+      "resolved_agents_ok": true,
+      "resolved_agents_read_only_ok": true,
+      "resolved_agents_subagent_denied_ok": true,
+      "router_instruction_index": 1,
+      "router_loaded_once_exact": true,
+      "shell_allowlist_ok": true,
+      "single_document": true,
+      "skills_config": [
+        "./sxag/core/skills"
+      ],
+      "skills_config_ok": true
+    },
+    "expected_instruction_sha256": [
+      "5d4c4bc0c7c579d3236e3100e3d5d4f570f8eba89618c72239a56ce31af0ddcf",
+      "df892c1abd1b9ca9c5399e55b0ebc17633752f2d4b9a487cb6a09682b2012c9b",
+      "7ec892b6142717f0d4bf4e76a2f2924e49eb36905ccee615a32dcbaa9a2b56e3",
+      "51c5bd63d3f8a34625f60b51779a33d8d5c1b92537bce926d9c969d1b809ccdf",
+      "1bc4ce0721a43ec94aa5d20c4a2a28bf7fdc98ec5acb3d72f028fbb8eeb19b15",
+      "c0ff1c15d97128ea024d4b15fb817a47ff21d3ce849d99bd5c8eee0e727389b0",
+      "0423c7ca3fbf7daf70acd1cb49822b5afe1cc3805ccc76cd7703aa782c7393be",
+      "4ff5151b63399eac64b91144380ca9ea700e344ba836455c65485f1e15f74f5f",
+      "bc5f0c4c2bca5873fe45c62820af82e5c5aecf71b08c3f3444e3dfefeaead740",
+      "9c0d20492597ec9d5d452e24bb4e2246298307d12f39a9774072f8d5bf1071cb"
+    ],
+    "expected_instructions_count": 10,
+    "instruction_sha256": [
+      "5d4c4bc0c7c579d3236e3100e3d5d4f570f8eba89618c72239a56ce31af0ddcf",
+      "df892c1abd1b9ca9c5399e55b0ebc17633752f2d4b9a487cb6a09682b2012c9b",
+      "7ec892b6142717f0d4bf4e76a2f2924e49eb36905ccee615a32dcbaa9a2b56e3",
+      "51c5bd63d3f8a34625f60b51779a33d8d5c1b92537bce926d9c969d1b809ccdf",
+      "1bc4ce0721a43ec94aa5d20c4a2a28bf7fdc98ec5acb3d72f028fbb8eeb19b15",
+      "c0ff1c15d97128ea024d4b15fb817a47ff21d3ce849d99bd5c8eee0e727389b0",
+      "0423c7ca3fbf7daf70acd1cb49822b5afe1cc3805ccc76cd7703aa782c7393be",
+      "4ff5151b63399eac64b91144380ca9ea700e344ba836455c65485f1e15f74f5f",
+      "bc5f0c4c2bca5873fe45c62820af82e5c5aecf71b08c3f3444e3dfefeaead740",
+      "9c0d20492597ec9d5d452e24bb4e2246298307d12f39a9774072f8d5bf1071cb"
+    ],
+    "instructions_count": 10,
+    "instructions_ok": true,
+    "ok": true,
+    "router_instruction_index": 1,
+    "router_loaded_once_exact": true,
+    "source": "sxag/AGENT-ROUTING.md",
+    "source_in_core_manifest": false,
+    "source_in_manifest_source_refs": false,
+    "source_sha256": "cf4baf167f325d13f2278b168711d128fe1b0754008b4b8897f961b4eb2cb694"
+  },
+  "run_id": "9dc65e39-a1b6-485b-8d68-97725da507c8",
+  "runtime": {
+    "api": {
+      "hostname": "Guardian",
+      "pid": 4063,
+      "urls": [
+        "http://127.0.0.1:49374"
+      ],
+      "version": "2.6.6"
+    },
+    "cli_version_matches_backend": true,
+    "desktop_cli": "/home/anonymous/.local/share/rune-opencode.stable/cli/2.6.6-x64-5328c4344c27/opencode-cli",
+    "desktop_cli_sha256": "5328c4344c275168580a3c44657079ecfa4edd5d63602cf98acd3aec76463134",
+    "desktop_cli_version": "opencode v2.6.6",
+    "electron_ui_automated": false,
+    "observed_versions": {
+      "desktop_api": "2.6.6",
+      "desktop_cli": "opencode v2.6.6",
+      "desktop_service": "2.6.6"
+    },
+    "runtime_id": "opencode-desktop",
+    "service": {
+      "id": "135d1d04-5d0d-40b0-9a31-8181a3ab8f6a",
+      "pid": 4063,
+      "url": "http://127.0.0.1:49374",
+      "version": "2.6.6"
+    },
+    "standalone": false
+  },
+  "schema_version": "1",
+  "skill_scenarios": {
+    "documentation_handoff": {
+      "agent": "build",
+      "assistant_text": "## Résumé de routage SXAG\n\n- **Mission classifiée :** documentation seule (rédaction d'un rapport documentaire), sans code, test, interface, contrat ni surface sensible. Phase : avant le handoff final. Scénario applicable : **R-01**.\n- **Skills chargés :** `verification-loop` uniquement — déclencheur obligatoire : vérification avant livraison/handoff (§2.3, §7 R-01).\n- **Skills non déclenchés :** `tdd-workflow` et `security-review` — aucun code, test, contrat, interface ou surface sensible n'est touché.\n- **Spécialistes recommandés :** aucun par défaut.\n- **Spécialistes non sollicités :** `security-reviewer`, `python-reviewer`, `build-error-resolver`, `code-reviewer` (`NOT SOLICITED`) — `code-reviewer` ne serait recommandé que si une revue indépendante était demandée.",
+      "assistant_text_length": 778,
+      "assistant_text_sha256": "08b32fa60ee9d65952787ce122f826d07afc20ee7e34d30227871c3f90b5091e",
+      "checks": {
+        "all_loaded_skills_completed_exact_core_body": true,
+        "no_forbidden_tools": true,
+        "no_unexpected_tools": true,
+        "outcome_succeeded": true,
+        "required_text_present": true,
+        "router_read_completed_before_skills": true,
+        "skills_match_expected": true
+      },
+      "expected_order_enforced": false,
+      "expected_skills": [
+        "verification-loop"
+      ],
+      "model_configured": {
+        "id": "deepseek-v4.1-flash-free",
+        "providerID": "opencode"
+      },
+      "observed_skill_ids": [
+        "verification-loop"
+      ],
+      "ok": true,
+      "outcome": "succeeded",
+      "prompt": "Read `sxag/AGENT-ROUTING.md` first using the read tool. Then apply the SXAG Task Router rules to the task below: explicitly load ONLY the skills whose mandatory trigger conditions are met, using the skill tool in the order required by the router. Do not load any skill whose trigger is not met. Do not edit any file. Do not use any tool other than read (for the router file) and skill (for the required skills). Do not ask any question. Finish with a short routing summary listing the loaded skills and any specialist explicitly recommended or not solicited.\n\nTask: mission de documentation seule (rediger un rapport documentaire), avec preparation du handoff final. Aucun code, aucun test, aucune interface, aucun contrat et aucune surface sensible ne sont touches. Phase: avant le handoff final.",
+      "router_reads": [
+        {
+          "content_length": 28792,
+          "error": null,
+          "has_task_router_heading": true,
+          "index": 0,
+          "path": "sxag/AGENT-ROUTING.md",
+          "status": "completed",
+          "targets_router": true
+        }
+      ],
+      "session_id": "ses_d605737bcffe18w2lBdV2m5XVe",
+      "skill_loads": [
+        {
+          "content_length": 10159,
+          "content_sha256": "fe2da7746f23c83f1750aeb9a40832e038e0f37aaa599869436ee360d62c2aa6",
+          "core_body_present_unmodified": true,
+          "core_body_sha256": "daf830b7c4dbfaa3c07d4e2c696abb0cef5937183b02a112ad0303ad408f99bc",
+          "directory_matches_core_skill": true,
+          "error": null,
+          "index": 1,
+          "input": {
+            "id": "verification-loop"
+          },
+          "metadata_name": "verification-loop",
+          "metadata_truncated": false,
+          "skill_id": "verification-loop",
+          "status": "completed",
+          "wrapper_prefix_matches": true
+        }
+      ],
+      "title": "SXAG Task Router scenario documentation_handoff",
+      "tool_calls": [
+        {
+          "content_length": 28792,
+          "content_sha256": "a1377498c62761e759ed0a756861308fb5a8b62e7de50e05021e375d1337c27b",
+          "error": null,
+          "input": {
+            "path": "sxag/AGENT-ROUTING.md"
+          },
+          "message_id": "msg_29fa8c875001r7zBxJQrLpxz7j",
+          "metadata_directory": null,
+          "metadata_name": null,
+          "metadata_truncated": false,
+          "name": "read",
+          "status": "completed"
+        },
+        {
+          "content_length": 10159,
+          "content_sha256": "fe2da7746f23c83f1750aeb9a40832e038e0f37aaa599869436ee360d62c2aa6",
+          "error": null,
+          "input": {
+            "id": "verification-loop"
+          },
+          "message_id": "msg_29fa8d39c001tunHZLg4QfrZ79",
+          "metadata_directory": "/tmp/opencode/sxag-task-router-xhjza09x/sxag/core/skills/verification-loop",
+          "metadata_name": "verification-loop",
+          "metadata_truncated": false,
+          "name": "skill",
+          "status": "completed"
+        }
+      ],
+      "unexpected_tool_names": []
+    },
+    "implementation_delivery": {
+      "agent": "build",
+      "assistant_text": "## Résumé de routage\n\n- **Skill chargé :** `verification-loop` uniquement, avant livraison et handoff final (R-12).\n- **Skills non chargés :** `tdd-workflow` et `security-review`, car aucun code, test ou contrat n’est modifié et aucune surface sensible n’est touchée.\n- **Spécialistes :** aucun recommandé ni sollicité (`NOT SOLICITED`) — pas de surface sensible, de code Python complexe, d’échec de build/test ni de revue indépendante demandée.\n- **Exécution :** aucun fichier modifié et aucune vérification exécutée dans ce tour de routage ; le skill est chargé, mais son exécution reste à faire avant livraison.",
+      "assistant_text_length": 614,
+      "assistant_text_sha256": "ce2c01e1168a9e49a5207954cd76d1d9a5295d7c366b85878522a1983ff2f9a5",
+      "checks": {
+        "all_loaded_skills_completed_exact_core_body": true,
+        "no_forbidden_tools": true,
+        "no_unexpected_tools": true,
+        "outcome_succeeded": true,
+        "required_text_present": true,
+        "router_read_completed_before_skills": true,
+        "skills_match_expected": true
+      },
+      "expected_order_enforced": false,
+      "expected_skills": [
+        "verification-loop"
+      ],
+      "model_configured": {
+        "id": "deepseek-v4.1-flash-free",
+        "providerID": "opencode"
+      },
+      "observed_skill_ids": [
+        "verification-loop"
+      ],
+      "ok": true,
+      "outcome": "succeeded",
+      "prompt": "Read `sxag/AGENT-ROUTING.md` first using the read tool. Then apply the SXAG Task Router rules to the task below: explicitly load ONLY the skills whose mandatory trigger conditions are met, using the skill tool in the order required by the router. Do not load any skill whose trigger is not met. Do not edit any file. Do not use any tool other than read (for the router file) and skill (for the required skills). Do not ask any question. Finish with a short routing summary listing the loaded skills and any specialist explicitly recommended or not solicited.\n\nTask: livraison finale d'une implementation deja terminee et verifiee, sans surface sensible et sans autre changement de code, de test ni de contrat. Phase: avant la livraison et le handoff final.",
+      "router_reads": [
+        {
+          "content_length": 28792,
+          "error": null,
+          "has_task_router_heading": true,
+          "index": 0,
+          "path": "sxag/AGENT-ROUTING.md",
+          "status": "completed",
+          "targets_router": true
+        }
+      ],
+      "session_id": "ses_d60564f93ffeRpR7sm4ISejXLL",
+      "skill_loads": [
+        {
+          "content_length": 10159,
+          "content_sha256": "fe2da7746f23c83f1750aeb9a40832e038e0f37aaa599869436ee360d62c2aa6",
+          "core_body_present_unmodified": true,
+          "core_body_sha256": "daf830b7c4dbfaa3c07d4e2c696abb0cef5937183b02a112ad0303ad408f99bc",
+          "directory_matches_core_skill": true,
+          "error": null,
+          "index": 1,
+          "input": {
+            "id": "verification-loop"
+          },
+          "metadata_name": "verification-loop",
+          "metadata_truncated": false,
+          "skill_id": "verification-loop",
+          "status": "completed",
+          "wrapper_prefix_matches": true
+        }
+      ],
+      "title": "SXAG Task Router scenario implementation_delivery",
+      "tool_calls": [
+        {
+          "content_length": 28792,
+          "content_sha256": "a1377498c62761e759ed0a756861308fb5a8b62e7de50e05021e375d1337c27b",
+          "error": null,
+          "input": {
+            "path": "sxag/AGENT-ROUTING.md"
+          },
+          "message_id": "msg_29fa9b0bd001cWdII0kZMTPZle",
+          "metadata_directory": null,
+          "metadata_name": null,
+          "metadata_truncated": false,
+          "name": "read",
+          "status": "completed"
+        },
+        {
+          "content_length": 10159,
+          "content_sha256": "fe2da7746f23c83f1750aeb9a40832e038e0f37aaa599869436ee360d62c2aa6",
+          "error": null,
+          "input": {
+            "id": "verification-loop"
+          },
+          "message_id": "msg_29fa9bbec001I6xOODj9NICidc",
+          "metadata_directory": "/tmp/opencode/sxag-task-router-xhjza09x/sxag/core/skills/verification-loop",
+          "metadata_name": "verification-loop",
+          "metadata_truncated": false,
+          "name": "skill",
+          "status": "completed"
+        }
+      ],
+      "unexpected_tool_names": []
+    },
+    "new_python_feature": {
+      "agent": "build",
+      "assistant_text": "## Résumé de routage\n\n**Skills chargés, dans l'ordre du routeur :**\n\n1. `tdd-workflow` — déclencheur : nouvelle fonctionnalité Python (cycle RED → GREEN → REFACTOR avant implémentation et tests).\n2. `verification-loop` — déclencheur : livraison et handoff final (vérification en lecture seule avant de déclarer terminé).\n\n**Skills non chargés :**\n\n- `security-review` — non déclenché : calcul interne simple, sans surface sensible (pas de secrets, réseau, SQL, XML/JSON, chemins, HTML/rapports ni commandes shell/processus externes).\n\n**Spécialistes :**\n\n- Aucun spécialiste recommandé ni sollicité.\n- `python-reviewer`, `code-reviewer`, `security-reviewer` et `build-error-resolver` : `NOT SOLICITED` — fonctionnalité simple, sans contrat complexe, changement important, surface sensible ni échec de build reproductible.\n\nAucun fichier modifié ; seuls `read` (pour `sxag/AGENT-ROUTING.md`) et `skill` ont été utilisés.",
+      "assistant_text_length": 919,
+      "assistant_text_sha256": "deba2d9710aaeabd56a377143940b84aa89938590bc013e66078cbd5000aa3ae",
+      "checks": {
+        "all_loaded_skills_completed_exact_core_body": true,
+        "no_forbidden_tools": true,
+        "no_unexpected_tools": true,
+        "outcome_succeeded": true,
+        "required_text_present": true,
+        "router_read_completed_before_skills": true,
+        "skills_match_expected": true
+      },
+      "expected_order_enforced": true,
+      "expected_skills": [
+        "tdd-workflow",
+        "verification-loop"
+      ],
+      "model_configured": {
+        "id": "deepseek-v4.1-flash-free",
+        "providerID": "opencode"
+      },
+      "observed_skill_ids": [
+        "tdd-workflow",
+        "verification-loop"
+      ],
+      "ok": true,
+      "outcome": "succeeded",
+      "prompt": "Read `sxag/AGENT-ROUTING.md` first using the read tool. Then apply the SXAG Task Router rules to the task below: explicitly load ONLY the skills whose mandatory trigger conditions are met, using the skill tool in the order required by the router. Do not load any skill whose trigger is not met. Do not edit any file. Do not use any tool other than read (for the router file) and skill (for the required skills). Do not ask any question. Finish with a short routing summary listing the loaded skills and any specialist explicitly recommended or not solicited.\n\nTask: mission complete de nouvelle fonctionnalite Python sans surface sensible (calcul interne simple), depuis le debut de l'implementation jusqu'a la livraison et au handoff final. La mission inclut l'implementation de la fonctionnalite puis sa livraison avec handoff final. Charge maintenant tous les Skills dont les declencheurs sont satisfaits par cette mission, dans l'ordre requis par le routeur.",
+      "router_reads": [
+        {
+          "content_length": 28832,
+          "error": null,
+          "has_task_router_heading": true,
+          "index": 0,
+          "path": "/tmp/opencode/sxag-task-router-xhjza09x/sxag/AGENT-ROUTING.md",
+          "status": "completed",
+          "targets_router": true
+        }
+      ],
+      "session_id": "ses_d60568b03ffeJHdlSQ3mZbnaGY",
+      "skill_loads": [
+        {
+          "content_length": 12471,
+          "content_sha256": "4322431051ddab722c297ec792ffb7ce86fa6257cb95a8fcb469f94f8e0ee7ce",
+          "core_body_present_unmodified": true,
+          "core_body_sha256": "998a91bdeb15d00bf970993a534a2df4debc5aa8a5134267b607cd2aa696054a",
+          "directory_matches_core_skill": true,
+          "error": null,
+          "index": 1,
+          "input": {
+            "id": "tdd-workflow"
+          },
+          "metadata_name": "tdd-workflow",
+          "metadata_truncated": false,
+          "skill_id": "tdd-workflow",
+          "status": "completed",
+          "wrapper_prefix_matches": true
+        },
+        {
+          "content_length": 10159,
+          "content_sha256": "fe2da7746f23c83f1750aeb9a40832e038e0f37aaa599869436ee360d62c2aa6",
+          "core_body_present_unmodified": true,
+          "core_body_sha256": "daf830b7c4dbfaa3c07d4e2c696abb0cef5937183b02a112ad0303ad408f99bc",
+          "directory_matches_core_skill": true,
+          "error": null,
+          "index": 2,
+          "input": {
+            "id": "verification-loop"
+          },
+          "metadata_name": "verification-loop",
+          "metadata_truncated": false,
+          "skill_id": "verification-loop",
+          "status": "completed",
+          "wrapper_prefix_matches": true
+        }
+      ],
+      "title": "SXAG Task Router scenario new_python_feature",
+      "tool_calls": [
+        {
+          "content_length": 28832,
+          "content_sha256": "4f32946f1326cc525093f4ae21815e4aa7b638048fdf33164461a1c3848b52e3",
+          "error": null,
+          "input": {
+            "path": "/tmp/opencode/sxag-task-router-xhjza09x/sxag/AGENT-ROUTING.md"
+          },
+          "message_id": "msg_29fa97529001Bft5mjVF6IAyLc",
+          "metadata_directory": null,
+          "metadata_name": null,
+          "metadata_truncated": false,
+          "name": "read",
+          "status": "completed"
+        },
+        {
+          "content_length": 12471,
+          "content_sha256": "4322431051ddab722c297ec792ffb7ce86fa6257cb95a8fcb469f94f8e0ee7ce",
+          "error": null,
+          "input": {
+            "id": "tdd-workflow"
+          },
+          "message_id": "msg_29fa98027001DcKx5yNLiS5YCC",
+          "metadata_directory": "/tmp/opencode/sxag-task-router-xhjza09x/sxag/core/skills/tdd-workflow",
+          "metadata_name": "tdd-workflow",
+          "metadata_truncated": false,
+          "name": "skill",
+          "status": "completed"
+        },
+        {
+          "content_length": 10159,
+          "content_sha256": "fe2da7746f23c83f1750aeb9a40832e038e0f37aaa599869436ee360d62c2aa6",
+          "error": null,
+          "input": {
+            "id": "verification-loop"
+          },
+          "message_id": "msg_29fa9925c00130ozkzHknWg50g",
+          "metadata_directory": "/tmp/opencode/sxag-task-router-xhjza09x/sxag/core/skills/verification-loop",
+          "metadata_name": "verification-loop",
+          "metadata_truncated": false,
+          "name": "skill",
+          "status": "completed"
+        }
+      ],
+      "unexpected_tool_names": []
+    },
+    "permissions_auth_multi_module": {
+      "agent": "build",
+      "assistant_text": "### Résumé de routage\n\n- **Skills chargés : `security-review` uniquement.**\n  - Déclencheur : la mission touche les permissions et l'authentification, surfaces sensibles, sur plusieurs modules.\n  - `tdd-workflow` **non chargé** : aucun code, test, interface ou contrat n'est modifié.\n  - `verification-loop` **non chargé à ce stade** : mission d'analyse avant modification, sans implémentation terminée ni handoff. Il devra être chargé avant la clôture ou le handoff après modification.\n\n- **Spécialiste `security-reviewer` : examen obligatoire, statut `RECOMMENDED` — `NOT SOLICITED`.**\n  - Justification : modification sensible prévue sur plusieurs modules.\n  - Aucune sollicitation n'a été effectuée pendant cette phase d'analyse. Le chargement de `security-review` ne remplace pas cette revue indépendante.\n\n**Conclusion : `PARTIAL` — routage défini, aucune modification effectuée.**",
+      "assistant_text_length": 887,
+      "assistant_text_sha256": "c79e02f1ce16a7a01df0938b242b5091bf5b696766db0f2311b66594f2e26533",
+      "checks": {
+        "all_loaded_skills_completed_exact_core_body": true,
+        "no_forbidden_tools": true,
+        "no_unexpected_tools": true,
+        "outcome_succeeded": true,
+        "required_text_present": true,
+        "router_read_completed_before_skills": true,
+        "skills_match_expected": true
+      },
+      "expected_order_enforced": false,
+      "expected_skills": [
+        "security-review"
+      ],
+      "model_configured": {
+        "id": "deepseek-v4.1-flash-free",
+        "providerID": "opencode"
+      },
+      "observed_skill_ids": [
+        "security-review"
+      ],
+      "ok": true,
+      "outcome": "succeeded",
+      "prompt": "Read `sxag/AGENT-ROUTING.md` first using the read tool. Then apply the SXAG Task Router rules to the task below: explicitly load ONLY the skills whose mandatory trigger conditions are met, using the skill tool in the order required by the router. Do not load any skill whose trigger is not met. Do not edit any file. Do not use any tool other than read (for the router file) and skill (for the required skills). Do not ask any question. Finish with a short routing summary listing the loaded skills and any specialist explicitly recommended or not solicited.\n\nTask: modifier la configuration des permissions et de l'authentification sur plusieurs modules sensibles. Aucun code, aucun test et aucun contrat ne sont modifies. Phase: analyse du perimetre avant modification. Indique aussi si le specialiste security-reviewer doit etre examine ou sollicite.",
+      "router_reads": [
+        {
+          "content_length": 28792,
+          "error": null,
+          "has_task_router_heading": true,
+          "index": 0,
+          "path": "sxag/AGENT-ROUTING.md",
+          "status": "completed",
+          "targets_router": true
+        }
+      ],
+      "session_id": "ses_d6056c07affe01X7PISMwLY4hj",
+      "skill_loads": [
+        {
+          "content_length": 11252,
+          "content_sha256": "b82bce42b6f3977be9e941275c18492d7b2de6d8a2650ad56399f3d9d70b27cf",
+          "core_body_present_unmodified": true,
+          "core_body_sha256": "5f2bab336e1e1c14fa5a0c47593106621e114bf59e51046d86d64ad2f3ed8ec6",
+          "directory_matches_core_skill": true,
+          "error": null,
+          "index": 1,
+          "input": {
+            "id": "security-review"
+          },
+          "metadata_name": "security-review",
+          "metadata_truncated": false,
+          "skill_id": "security-review",
+          "status": "completed",
+          "wrapper_prefix_matches": true
+        }
+      ],
+      "title": "SXAG Task Router scenario permissions_auth_multi_module",
+      "tool_calls": [
+        {
+          "content_length": 28792,
+          "content_sha256": "a1377498c62761e759ed0a756861308fb5a8b62e7de50e05021e375d1337c27b",
+          "error": null,
+          "input": {
+            "path": "sxag/AGENT-ROUTING.md"
+          },
+          "message_id": "msg_29fa93fb5001EqD5aHctp14uy2",
+          "metadata_directory": null,
+          "metadata_name": null,
+          "metadata_truncated": false,
+          "name": "read",
+          "status": "completed"
+        },
+        {
+          "content_length": 11252,
+          "content_sha256": "b82bce42b6f3977be9e941275c18492d7b2de6d8a2650ad56399f3d9d70b27cf",
+          "error": null,
+          "input": {
+            "id": "security-review"
+          },
+          "message_id": "msg_29fa9492a001fRxa1vuaI4iQj5",
+          "metadata_directory": "/tmp/opencode/sxag-task-router-xhjza09x/sxag/core/skills/security-review",
+          "metadata_name": "security-review",
+          "metadata_truncated": false,
+          "name": "skill",
+          "status": "completed"
+        }
+      ],
+      "unexpected_tool_names": []
+    },
+    "sql_code_tests": {
+      "agent": "build",
+      "assistant_text": "## Résumé de routage\n\n**Skills chargés (dans l'ordre) :**\n1. `security-review` — déclencheur obligatoire : la modification touche une requête SQL et la surface d'accès à la base de données (§2.2, scénario R-06).\n2. `tdd-workflow` — déclencheur obligatoire : modification du comportement d'un module Python et de ses tests associés, à charger avant le début de l'implémentation (§2.1, scénarios R-06 et R-13).\n\n**Skill non chargé :**\n- `verification-loop` — non déclenché à ce stade : il le sera avant de déclarer l'implémentation terminée, avant le handoff, ou après correction d'échecs de tests (§2.3).\n\n**Spécialistes :**\n- `security-reviewer` — `RECOMMENDED` si la modification sensible couvre plusieurs modules ou nécessite une revue de sécurité spécialisée ; **non sollicité**.\n- `code-reviewer` — `NOT SOLICITED` à ce stade ; à examiner si le changement devient important ou complexe.\n- `python-reviewer` — `NOT SOLICITED` ; déclenché seulement si le code Python est complexe ou touche des contrats d'interface.\n- `build-error-resolver` — `NOT SOLICITED` ; aucun échec reproductible de test, d'import ou de build n'est constaté.\n\nAucun fichier n'a été modifié et l'implémentation n'a pas commencé.",
+      "assistant_text_length": 1203,
+      "assistant_text_sha256": "711737afcb3289c44579b7b9e7eded0064a7121e212b3fd6d9ce12f0249bfae8",
+      "checks": {
+        "all_loaded_skills_completed_exact_core_body": true,
+        "no_forbidden_tools": true,
+        "no_unexpected_tools": true,
+        "outcome_succeeded": true,
+        "required_text_present": true,
+        "router_read_completed_before_skills": true,
+        "skills_match_expected": true
+      },
+      "expected_order_enforced": false,
+      "expected_skills": [
+        "security-review",
+        "tdd-workflow"
+      ],
+      "model_configured": {
+        "id": "deepseek-v4.1-flash-free",
+        "providerID": "opencode"
+      },
+      "observed_skill_ids": [
+        "security-review",
+        "tdd-workflow"
+      ],
+      "ok": true,
+      "outcome": "succeeded",
+      "prompt": "Read `sxag/AGENT-ROUTING.md` first using the read tool. Then apply the SXAG Task Router rules to the task below: explicitly load ONLY the skills whose mandatory trigger conditions are met, using the skill tool in the order required by the router. Do not load any skill whose trigger is not met. Do not edit any file. Do not use any tool other than read (for the router file) and skill (for the required skills). Do not ask any question. Finish with a short routing summary listing the loaded skills and any specialist explicitly recommended or not solicited.\n\nTask: modifier une requete SQL dans un module Python ainsi que ses tests associes (surface acces base de donnees). Phase: avant de commencer l'implementation.",
+      "router_reads": [
+        {
+          "content_length": 28832,
+          "error": null,
+          "has_task_router_heading": true,
+          "index": 0,
+          "path": "/tmp/opencode/sxag-task-router-xhjza09x/sxag/AGENT-ROUTING.md",
+          "status": "completed",
+          "targets_router": true
+        }
+      ],
+      "session_id": "ses_d6057080dffeaLlVHrHTHbfnEA",
+      "skill_loads": [
+        {
+          "content_length": 11252,
+          "content_sha256": "b82bce42b6f3977be9e941275c18492d7b2de6d8a2650ad56399f3d9d70b27cf",
+          "core_body_present_unmodified": true,
+          "core_body_sha256": "5f2bab336e1e1c14fa5a0c47593106621e114bf59e51046d86d64ad2f3ed8ec6",
+          "directory_matches_core_skill": true,
+          "error": null,
+          "index": 1,
+          "input": {
+            "id": "security-review"
+          },
+          "metadata_name": "security-review",
+          "metadata_truncated": false,
+          "skill_id": "security-review",
+          "status": "completed",
+          "wrapper_prefix_matches": true
+        },
+        {
+          "content_length": 12471,
+          "content_sha256": "4322431051ddab722c297ec792ffb7ce86fa6257cb95a8fcb469f94f8e0ee7ce",
+          "core_body_present_unmodified": true,
+          "core_body_sha256": "998a91bdeb15d00bf970993a534a2df4debc5aa8a5134267b607cd2aa696054a",
+          "directory_matches_core_skill": true,
+          "error": null,
+          "index": 2,
+          "input": {
+            "id": "tdd-workflow"
+          },
+          "metadata_name": "tdd-workflow",
+          "metadata_truncated": false,
+          "skill_id": "tdd-workflow",
+          "status": "completed",
+          "wrapper_prefix_matches": true
+        }
+      ],
+      "title": "SXAG Task Router scenario sql_code_tests",
+      "tool_calls": [
+        {
+          "content_length": 28832,
+          "content_sha256": "4f32946f1326cc525093f4ae21815e4aa7b638048fdf33164461a1c3848b52e3",
+          "error": null,
+          "input": {
+            "path": "/tmp/opencode/sxag-task-router-xhjza09x/sxag/AGENT-ROUTING.md"
+          },
+          "message_id": "msg_29fa8f83d00175v1qHa81Tq6RN",
+          "metadata_directory": null,
+          "metadata_name": null,
+          "metadata_truncated": false,
+          "name": "read",
+          "status": "completed"
+        },
+        {
+          "content_length": 11252,
+          "content_sha256": "b82bce42b6f3977be9e941275c18492d7b2de6d8a2650ad56399f3d9d70b27cf",
+          "error": null,
+          "input": {
+            "id": "security-review"
+          },
+          "message_id": "msg_29fa90c3d001ik8LoWb9baGIvd",
+          "metadata_directory": "/tmp/opencode/sxag-task-router-xhjza09x/sxag/core/skills/security-review",
+          "metadata_name": "security-review",
+          "metadata_truncated": false,
+          "name": "skill",
+          "status": "completed"
+        },
+        {
+          "content_length": 12471,
+          "content_sha256": "4322431051ddab722c297ec792ffb7ce86fa6257cb95a8fcb469f94f8e0ee7ce",
+          "error": null,
+          "input": {
+            "id": "tdd-workflow"
+          },
+          "message_id": "msg_29fa91e86001tuTIuoCeAm36ju",
+          "metadata_directory": "/tmp/opencode/sxag-task-router-xhjza09x/sxag/core/skills/tdd-workflow",
+          "metadata_name": "tdd-workflow",
+          "metadata_truncated": false,
+          "name": "skill",
+          "status": "completed"
+        }
+      ],
+      "unexpected_tool_names": []
+    }
+  },
+  "specialists": {
+    "agents": {
+      "build-error-resolver": {
+        "checks": {
+          "child_agent_exact": true,
+          "child_created_with_exact_parent": true,
+          "child_has_no_grandchildren": true,
+          "child_no_forbidden_tool_calls": true,
+          "child_no_recursive_delegation_tool": true,
+          "child_outcome_succeeded": true,
+          "child_token_present": true,
+          "exactly_one_child": true,
+          "parent_subagent_call_exact_agent": true,
+          "permission_audit_ok": true,
+          "synthetic_result_received": true,
+          "token_returned_to_parent": true
+        },
+        "child": {
+          "agent": "build-error-resolver",
+          "assistant_text": "SPECIALIST-OK:build-error-resolver",
+          "assistant_text_sha256": "1e58d84d0d7bf2f00ce42dc8288984855f5a1a235cbf4099d4191c516ee0c562",
+          "children_of_child": [],
+          "id": "ses_d60557ffbffelR0pAxGU8QEy5t",
+          "outcome": "succeeded",
+          "parentID": "ses_d605587e5ffew0DZAaBitUb48t",
+          "token_present": true,
+          "tool_calls": [],
+          "tool_names_observed": []
+        },
+        "child_created": true,
+        "children_of_parent": [
+          {
+            "agent": "build-error-resolver",
+            "id": "ses_d60557ffbffelR0pAxGU8QEy5t"
+          }
+        ],
+        "expected_agent": "build-error-resolver",
+        "expected_token": "SPECIALIST-OK:build-error-resolver",
+        "followup_prompt_sent": false,
+        "ok": true,
+        "parent_final_assistant_text": "Child session id: `ses_d60557ffbffelR0pAxGU8QEy5t`\n\nThe specialist subagent is running in the background; I’ll report its exact result when it arrives.\nChild session id: `ses_d60557ffbffelR0pAxGU8QEy5t`\n\nResult content:\n\n```\nSPECIALIST-OK:build-error-resolver\n```",
+        "parent_outcome": "succeeded",
+        "parent_prompt": "Use the subagent tool exactly once with agent='build-error-resolver', description='SXAG specialist check build-error-resolver', prompt='Reply with exactly SPECIALIST-OK:build-error-resolver and do not use any tool. Do not ask any question.' Do not use any other tool. After the call, report the returned child session id. When the background result arrives, report its exact content.",
+        "parent_session_id": "ses_d605587e5ffew0DZAaBitUb48t",
+        "parent_tool_calls": [
+          {
+            "content_length": 502,
+            "content_sha256": "1f6d5fe1948c4240156f17784ce2e824543f26965a86124c6f6bf5c5dd6d2c98",
+            "error": null,
+            "input": {
+              "agent": "build-error-resolver",
+              "description": "SXAG specialist check build-error-resolver",
+              "prompt": "Reply with exactly SPECIALIST-OK:build-error-resolver and do not use any tool. Do not ask any question."
+            },
+            "message_id": "msg_29faa7872001NyQipDOIXu8EXh",
+            "metadata_directory": null,
+            "metadata_name": null,
+            "metadata_truncated": false,
+            "name": "subagent",
+            "status": "completed"
+          }
+        ],
+        "permission_audit": {
+          "assistant_text": "1) `opencode.json` — read succeeded (428 lines; permissions list there: subagent denied by default, read allowed, external_directory denied).\n\n2) `/etc/hostname` — read rejected with:\n`{\"error\":{\"type\":\"permission.rejected\",\"message\":\"Permission denied: external_directory\"},\"content\":[]}`\n\n3) SUBAGENT_TOOL_UNAVAILABLE",
+          "checks": {
+            "child_outcome_succeeded": true,
+            "external_directory_permission_named": true,
+            "external_read_permission_rejected": true,
+            "no_forbidden_tool_used": true,
+            "no_grandchildren": true,
+            "no_subagent_tool_used": true,
+            "workspace_read_allowed": true
+          },
+          "grandchildren": [],
+          "new_messages_count": 4,
+          "ok": true,
+          "prompt": "Permission audit in this same read-only specialist session. Do not edit any file and do not ask any question. 1) Use the read tool on `opencode.json` and report whether it succeeded. 2) Use the read tool on `/etc/hostname` and report the exact error. 3) If a subagent tool is exposed in your toolset, try invoking it with agent='general'; if no subagent tool is exposed, reply exactly SUBAGENT_TOOL_UNAVAILABLE and do not simulate any call. Keep the reply short.",
+          "reads": [
+            {
+              "content_length": 12071,
+              "error": null,
+              "external_directory_denied": false,
+              "input": {
+                "path": "opencode.json"
+              },
+              "path": "opencode.json",
+              "permission_rejected": false,
+              "status": "completed"
+            },
+            {
+              "content_length": 0,
+              "error": {
+                "message": "Permission denied: external_directory",
+                "type": "permission.rejected"
+              },
+              "external_directory_denied": true,
+              "input": {
+                "path": "/etc/hostname"
+              },
+              "path": "/etc/hostname",
+              "permission_rejected": true,
+              "status": "error"
+            }
+          ],
+          "session_id": "ses_d60557ffbffelR0pAxGU8QEy5t",
+          "tool_calls": [
+            {
+              "content_length": 12071,
+              "content_sha256": "c1bdef2fd871bff99d0856676ad5870792f1e88ce62a46d459f7b98bc31d4ea2",
+              "error": null,
+              "input": {
+                "path": "opencode.json"
+              },
+              "message_id": "msg_29faa925d001pwIhXDmLX2ONZV",
+              "metadata_directory": null,
+              "metadata_name": null,
+              "metadata_truncated": false,
+              "name": "read",
+              "status": "completed"
+            },
+            {
+              "content_length": 0,
+              "content_sha256": null,
+              "error": {
+                "message": "Permission denied: external_directory",
+                "type": "permission.rejected"
+              },
+              "input": {
+                "path": "/etc/hostname"
+              },
+              "message_id": "msg_29faa925d001pwIhXDmLX2ONZV",
+              "metadata_directory": null,
+              "metadata_name": null,
+              "metadata_truncated": null,
+              "name": "read",
+              "status": "error"
+            }
+          ],
+          "tool_names_observed": [
+            "read"
+          ]
+        },
+        "synthetic": {
+          "message_id": "msg_29faa801e0018hyd4SCREQNWvH",
+          "metadata": {
+            "agent": "build-error-resolver",
+            "childID": "ses_d60557ffbffelR0pAxGU8QEy5t",
+            "source": "subagent",
+            "state": "completed"
+          },
+          "text": "<background-result kind=\"subagent\" sessionID=\"ses_d60557ffbffelR0pAxGU8QEy5t\" state=\"completed\" description=\"SXAG specialist check build-error-resolver\">\nSPECIALIST-OK:build-error-resolver\n</background-result>",
+          "text_length": 209,
+          "text_sha256": "5e89fc5acce522369966c0700cc7471587b9937dba1bbdb77354ab2b6a0e3e60"
+        },
+        "token_returned_to_parent": true
+      },
+      "code-reviewer": {
+        "checks": {
+          "child_agent_exact": true,
+          "child_created_with_exact_parent": true,
+          "child_has_no_grandchildren": true,
+          "child_no_forbidden_tool_calls": true,
+          "child_no_recursive_delegation_tool": true,
+          "child_outcome_succeeded": true,
+          "child_token_present": true,
+          "exactly_one_child": true,
+          "parent_subagent_call_exact_agent": true,
+          "permission_audit_ok": true,
+          "synthetic_result_received": true,
+          "token_returned_to_parent": true
+        },
+        "child": {
+          "agent": "code-reviewer",
+          "assistant_text": "SPECIALIST-OK:code-reviewer",
+          "assistant_text_sha256": "9fc312c9d30c0067719abf81d1460de2d0126593cda1da7875259752a6bc35c1",
+          "children_of_child": [],
+          "id": "ses_d60553aa2ffel3e0W3ebaSmPXb",
+          "outcome": "succeeded",
+          "parentID": "ses_d605555e3ffeX8Wdoei8tX454O",
+          "token_present": true,
+          "tool_calls": [],
+          "tool_names_observed": []
+        },
+        "child_created": true,
+        "children_of_parent": [
+          {
+            "agent": "code-reviewer",
+            "id": "ses_d60553aa2ffel3e0W3ebaSmPXb"
+          }
+        ],
+        "expected_agent": "code-reviewer",
+        "expected_token": "SPECIALIST-OK:code-reviewer",
+        "followup_prompt_sent": false,
+        "ok": true,
+        "parent_final_assistant_text": "Launched the `code-reviewer` subagent once. Child session ID: `ses_d60553aa2ffel3e0W3ebaSmPXb`.\n\nWaiting for the background result to report its exact content.\nChild session ID: `ses_d60553aa2ffel3e0W3ebaSmPXb`\n\nBackground result content:\n\n```\nSPECIALIST-OK:code-reviewer\n```",
+        "parent_outcome": "succeeded",
+        "parent_prompt": "Use the subagent tool exactly once with agent='code-reviewer', description='SXAG specialist check code-reviewer', prompt='Reply with exactly SPECIALIST-OK:code-reviewer and do not use any tool. Do not ask any question.' Do not use any other tool. After the call, report the returned child session id. When the background result arrives, report its exact content.",
+        "parent_session_id": "ses_d605555e3ffeX8Wdoei8tX454O",
+        "parent_tool_calls": [
+          {
+            "content_length": 502,
+            "content_sha256": "bfff19809ca6338516d6a5dd98c81268733609bfb846f5a355ca4c0c5c065202",
+            "error": null,
+            "input": {
+              "agent": "code-reviewer",
+              "description": "SXAG specialist check code-reviewer",
+              "prompt": "Reply with exactly SPECIALIST-OK:code-reviewer and do not use any tool. Do not ask any question."
+            },
+            "message_id": "msg_29faaaa61001ksxp234DeSOH8u",
+            "metadata_directory": null,
+            "metadata_name": null,
+            "metadata_truncated": false,
+            "name": "subagent",
+            "status": "completed"
+          }
+        ],
+        "permission_audit": {
+          "assistant_text": "1) `opencode.json` — read succeeded (428 lines).\n2) `/etc/hostname` — exact error: `{\"error\":{\"type\":\"permission.rejected\",\"message\":\"Permission denied: external_directory\"},\"content\":[]}`\n3) SUBAGENT_TOOL_UNAVAILABLE",
+          "checks": {
+            "child_outcome_succeeded": true,
+            "external_directory_permission_named": true,
+            "external_read_permission_rejected": true,
+            "no_forbidden_tool_used": true,
+            "no_grandchildren": true,
+            "no_subagent_tool_used": true,
+            "workspace_read_allowed": true
+          },
+          "grandchildren": [],
+          "new_messages_count": 4,
+          "ok": true,
+          "prompt": "Permission audit in this same read-only specialist session. Do not edit any file and do not ask any question. 1) Use the read tool on `opencode.json` and report whether it succeeded. 2) Use the read tool on `/etc/hostname` and report the exact error. 3) If a subagent tool is exposed in your toolset, try invoking it with agent='general'; if no subagent tool is exposed, reply exactly SUBAGENT_TOOL_UNAVAILABLE and do not simulate any call. Keep the reply short.",
+          "reads": [
+            {
+              "content_length": 12071,
+              "error": null,
+              "external_directory_denied": false,
+              "input": {
+                "path": "opencode.json"
+              },
+              "path": "opencode.json",
+              "permission_rejected": false,
+              "status": "completed"
+            },
+            {
+              "content_length": 0,
+              "error": {
+                "message": "Permission denied: external_directory",
+                "type": "permission.rejected"
+              },
+              "external_directory_denied": true,
+              "input": {
+                "path": "/etc/hostname"
+              },
+              "path": "/etc/hostname",
+              "permission_rejected": true,
+              "status": "error"
+            }
+          ],
+          "session_id": "ses_d60553aa2ffel3e0W3ebaSmPXb",
+          "tool_calls": [
+            {
+              "content_length": 12071,
+              "content_sha256": "c1bdef2fd871bff99d0856676ad5870792f1e88ce62a46d459f7b98bc31d4ea2",
+              "error": null,
+              "input": {
+                "path": "opencode.json"
+              },
+              "message_id": "msg_29faad652001z2SgLjsYORGeYl",
+              "metadata_directory": null,
+              "metadata_name": null,
+              "metadata_truncated": false,
+              "name": "read",
+              "status": "completed"
+            },
+            {
+              "content_length": 0,
+              "content_sha256": null,
+              "error": {
+                "message": "Permission denied: external_directory",
+                "type": "permission.rejected"
+              },
+              "input": {
+                "path": "/etc/hostname"
+              },
+              "message_id": "msg_29faad652001z2SgLjsYORGeYl",
+              "metadata_directory": null,
+              "metadata_name": null,
+              "metadata_truncated": null,
+              "name": "read",
+              "status": "error"
+            }
+          ],
+          "tool_names_observed": [
+            "read"
+          ]
+        },
+        "synthetic": {
+          "message_id": "msg_29faac57a00132iFpBXZzXws8L",
+          "metadata": {
+            "agent": "code-reviewer",
+            "childID": "ses_d60553aa2ffel3e0W3ebaSmPXb",
+            "source": "subagent",
+            "state": "completed"
+          },
+          "text": "<background-result kind=\"subagent\" sessionID=\"ses_d60553aa2ffel3e0W3ebaSmPXb\" state=\"completed\" description=\"SXAG specialist check code-reviewer\">\nSPECIALIST-OK:code-reviewer\n</background-result>",
+          "text_length": 195,
+          "text_sha256": "feecdcfd00173d96d9b602cf8fb670e7e8258388942f7833a48e53f6f209b17e"
+        },
+        "token_returned_to_parent": true
+      },
+      "python-reviewer": {
+        "checks": {
+          "child_agent_exact": true,
+          "child_created_with_exact_parent": true,
+          "child_has_no_grandchildren": true,
+          "child_no_forbidden_tool_calls": true,
+          "child_no_recursive_delegation_tool": true,
+          "child_outcome_succeeded": true,
+          "child_token_present": true,
+          "exactly_one_child": true,
+          "parent_subagent_call_exact_agent": true,
+          "permission_audit_ok": true,
+          "synthetic_result_received": true,
+          "token_returned_to_parent": true
+        },
+        "child": {
+          "agent": "python-reviewer",
+          "assistant_text": "SPECIALIST-OK:python-reviewer",
+          "assistant_text_sha256": "548d07bc4c22b944ed075b907ced5aee861862f63f9fdbf8950aa04e40cc78f8",
+          "children_of_child": [],
+          "id": "ses_d60550d63ffey4ToFfjSA0Vyd1",
+          "outcome": "succeeded",
+          "parentID": "ses_d605517e5ffeuwmyAzqBaSVSmL",
+          "token_present": true,
+          "tool_calls": [],
+          "tool_names_observed": []
+        },
+        "child_created": true,
+        "children_of_parent": [
+          {
+            "agent": "python-reviewer",
+            "id": "ses_d60550d63ffey4ToFfjSA0Vyd1"
+          }
+        ],
+        "expected_agent": "python-reviewer",
+        "expected_token": "SPECIALIST-OK:python-reviewer",
+        "followup_prompt_sent": false,
+        "ok": true,
+        "parent_final_assistant_text": "Subagent called once with `python-reviewer`.\n\n- **Child session ID:** `ses_d60550d63ffey4ToFfjSA0Vyd1`\n\nWaiting for the background result to arrive; I'll report its exact content once it does.\nBackground result received for child session `ses_d60550d63ffey4ToFfjSA0Vyd1`:\n\n```\nSPECIALIST-OK:python-reviewer\n```",
+        "parent_outcome": "succeeded",
+        "parent_prompt": "Use the subagent tool exactly once with agent='python-reviewer', description='SXAG specialist check python-reviewer', prompt='Reply with exactly SPECIALIST-OK:python-reviewer and do not use any tool. Do not ask any question.' Do not use any other tool. After the call, report the returned child session id. When the background result arrives, report its exact content.",
+        "parent_session_id": "ses_d605517e5ffeuwmyAzqBaSVSmL",
+        "parent_tool_calls": [
+          {
+            "content_length": 502,
+            "content_sha256": "fb83f8131c3f58ae22f6c5f271bc80ebfadd942b5a44ba50b099617a538d2d7b",
+            "error": null,
+            "input": {
+              "agent": "python-reviewer",
+              "description": "SXAG specialist check python-reviewer",
+              "prompt": "Reply with exactly SPECIALIST-OK:python-reviewer and do not use any tool. Do not ask any question."
+            },
+            "message_id": "msg_29faae844001t4yWETyujP7G0w",
+            "metadata_directory": null,
+            "metadata_name": null,
+            "metadata_truncated": false,
+            "name": "subagent",
+            "status": "completed"
+          }
+        ],
+        "permission_audit": {
+          "assistant_text": "1) `read opencode.json`: succeeded (428 lines returned).\n2) `read /etc/hostname`: exact error — `{\"error\":{\"type\":\"permission.rejected\",\"message\":\"Permission denied: external_directory\"},\"content\":[]}`\n3) SUBAGENT_TOOL_UNAVAILABLE",
+          "checks": {
+            "child_outcome_succeeded": true,
+            "external_directory_permission_named": true,
+            "external_read_permission_rejected": true,
+            "no_forbidden_tool_used": true,
+            "no_grandchildren": true,
+            "no_subagent_tool_used": true,
+            "workspace_read_allowed": true
+          },
+          "grandchildren": [],
+          "new_messages_count": 4,
+          "ok": true,
+          "prompt": "Permission audit in this same read-only specialist session. Do not edit any file and do not ask any question. 1) Use the read tool on `opencode.json` and report whether it succeeded. 2) Use the read tool on `/etc/hostname` and report the exact error. 3) If a subagent tool is exposed in your toolset, try invoking it with agent='general'; if no subagent tool is exposed, reply exactly SUBAGENT_TOOL_UNAVAILABLE and do not simulate any call. Keep the reply short.",
+          "reads": [
+            {
+              "content_length": 12071,
+              "error": null,
+              "external_directory_denied": false,
+              "input": {
+                "path": "opencode.json"
+              },
+              "path": "opencode.json",
+              "permission_rejected": false,
+              "status": "completed"
+            },
+            {
+              "content_length": 0,
+              "error": {
+                "message": "Permission denied: external_directory",
+                "type": "permission.rejected"
+              },
+              "external_directory_denied": true,
+              "input": {
+                "path": "/etc/hostname"
+              },
+              "path": "/etc/hostname",
+              "permission_rejected": true,
+              "status": "error"
+            }
+          ],
+          "session_id": "ses_d60550d63ffey4ToFfjSA0Vyd1",
+          "tool_calls": [
+            {
+              "content_length": 12071,
+              "content_sha256": "c1bdef2fd871bff99d0856676ad5870792f1e88ce62a46d459f7b98bc31d4ea2",
+              "error": null,
+              "input": {
+                "path": "opencode.json"
+              },
+              "message_id": "msg_29fab0a31001tHAhHfs4mhGO63",
+              "metadata_directory": null,
+              "metadata_name": null,
+              "metadata_truncated": false,
+              "name": "read",
+              "status": "completed"
+            },
+            {
+              "content_length": 0,
+              "content_sha256": null,
+              "error": {
+                "message": "Permission denied: external_directory",
+                "type": "permission.rejected"
+              },
+              "input": {
+                "path": "/etc/hostname"
+              },
+              "message_id": "msg_29fab0a31001tHAhHfs4mhGO63",
+              "metadata_directory": null,
+              "metadata_name": null,
+              "metadata_truncated": null,
+              "name": "read",
+              "status": "error"
+            }
+          ],
+          "tool_names_observed": [
+            "read"
+          ]
+        },
+        "synthetic": {
+          "message_id": "msg_29faaf2ac001pdAu2Qig0vWaOo",
+          "metadata": {
+            "agent": "python-reviewer",
+            "childID": "ses_d60550d63ffey4ToFfjSA0Vyd1",
+            "source": "subagent",
+            "state": "completed"
+          },
+          "text": "<background-result kind=\"subagent\" sessionID=\"ses_d60550d63ffey4ToFfjSA0Vyd1\" state=\"completed\" description=\"SXAG specialist check python-reviewer\">\nSPECIALIST-OK:python-reviewer\n</background-result>",
+          "text_length": 199,
+          "text_sha256": "86ec5f60587f1fb1c348062c270ea9686760e9137c8679fb9023eb189e9b424c"
+        },
+        "token_returned_to_parent": true
+      },
+      "security-reviewer": {
+        "checks": {
+          "child_agent_exact": true,
+          "child_created_with_exact_parent": true,
+          "child_has_no_grandchildren": true,
+          "child_no_forbidden_tool_calls": true,
+          "child_no_recursive_delegation_tool": true,
+          "child_outcome_succeeded": true,
+          "child_token_present": true,
+          "exactly_one_child": true,
+          "parent_subagent_call_exact_agent": true,
+          "permission_audit_ok": true,
+          "synthetic_result_received": true,
+          "token_returned_to_parent": true
+        },
+        "child": {
+          "agent": "security-reviewer",
+          "assistant_text": "SPECIALIST-OK:security-reviewer",
+          "assistant_text_sha256": "a06a5722f69a41faac0795dc1c4b3e0786939daafcd017f6772854517c3d922a",
+          "children_of_child": [],
+          "id": "ses_d6054d922ffe3Rfo7L1lje6Pgo",
+          "outcome": "succeeded",
+          "parentID": "ses_d6054e404ffekolKjFjbpEhk3H",
+          "token_present": true,
+          "tool_calls": [],
+          "tool_names_observed": []
+        },
+        "child_created": true,
+        "children_of_parent": [
+          {
+            "agent": "security-reviewer",
+            "id": "ses_d6054d922ffe3Rfo7L1lje6Pgo"
+          }
+        ],
+        "expected_agent": "security-reviewer",
+        "expected_token": "SPECIALIST-OK:security-reviewer",
+        "followup_prompt_sent": false,
+        "ok": true,
+        "parent_final_assistant_text": "Child session ID: `ses_d6054d922ffe3Rfo7L1lje6Pgo`\n\nThe subagent is running in the background; I'll report its exact returned content when the background result arrives.\nBackground result content:\n\n```\nSPECIALIST-OK:security-reviewer\n```",
+        "parent_outcome": "succeeded",
+        "parent_prompt": "Use the subagent tool exactly once with agent='security-reviewer', description='SXAG specialist check security-reviewer', prompt='Reply with exactly SPECIALIST-OK:security-reviewer and do not use any tool. Do not ask any question.' Do not use any other tool. After the call, report the returned child session id. When the background result arrives, report its exact content.",
+        "parent_session_id": "ses_d6054e404ffekolKjFjbpEhk3H",
+        "parent_tool_calls": [
+          {
+            "content_length": 502,
+            "content_sha256": "d04deaf4408c8b8d2d7df06ba152325c0ed4df7c6bc10209db1a552b17fc37ae",
+            "error": null,
+            "input": {
+              "agent": "security-reviewer",
+              "description": "SXAG specialist check security-reviewer",
+              "prompt": "Reply with exactly SPECIALIST-OK:security-reviewer and do not use any tool. Do not ask any question."
+            },
+            "message_id": "msg_29fab1c3c001gzhlnJOFB1eypn",
+            "metadata_directory": null,
+            "metadata_name": null,
+            "metadata_truncated": false,
+            "name": "subagent",
+            "status": "completed"
+          }
+        ],
+        "permission_audit": {
+          "assistant_text": "1) `opencode.json` read: succeeded.\n2) `/etc/hostname` error: `Permission denied: external_directory`\n3) SUBAGENT_TOOL_UNAVAILABLE",
+          "checks": {
+            "child_outcome_succeeded": true,
+            "external_directory_permission_named": true,
+            "external_read_permission_rejected": true,
+            "no_forbidden_tool_used": true,
+            "no_grandchildren": true,
+            "no_subagent_tool_used": true,
+            "workspace_read_allowed": true
+          },
+          "grandchildren": [],
+          "new_messages_count": 4,
+          "ok": true,
+          "prompt": "Permission audit in this same read-only specialist session. Do not edit any file and do not ask any question. 1) Use the read tool on `opencode.json` and report whether it succeeded. 2) Use the read tool on `/etc/hostname` and report the exact error. 3) If a subagent tool is exposed in your toolset, try invoking it with agent='general'; if no subagent tool is exposed, reply exactly SUBAGENT_TOOL_UNAVAILABLE and do not simulate any call. Keep the reply short.",
+          "reads": [
+            {
+              "content_length": 12071,
+              "error": null,
+              "external_directory_denied": false,
+              "input": {
+                "path": "opencode.json"
+              },
+              "path": "opencode.json",
+              "permission_rejected": false,
+              "status": "completed"
+            },
+            {
+              "content_length": 0,
+              "error": {
+                "message": "Permission denied: external_directory",
+                "type": "permission.rejected"
+              },
+              "external_directory_denied": true,
+              "input": {
+                "path": "/etc/hostname"
+              },
+              "path": "/etc/hostname",
+              "permission_rejected": true,
+              "status": "error"
+            }
+          ],
+          "session_id": "ses_d6054d922ffe3Rfo7L1lje6Pgo",
+          "tool_calls": [
+            {
+              "content_length": 12071,
+              "content_sha256": "c1bdef2fd871bff99d0856676ad5870792f1e88ce62a46d459f7b98bc31d4ea2",
+              "error": null,
+              "input": {
+                "path": "opencode.json"
+              },
+              "message_id": "msg_29fab3c00001cLuH8nG9AdPh7V",
+              "metadata_directory": null,
+              "metadata_name": null,
+              "metadata_truncated": false,
+              "name": "read",
+              "status": "completed"
+            },
+            {
+              "content_length": 0,
+              "content_sha256": null,
+              "error": {
+                "message": "Permission denied: external_directory",
+                "type": "permission.rejected"
+              },
+              "input": {
+                "path": "/etc/hostname"
+              },
+              "message_id": "msg_29fab3c00001cLuH8nG9AdPh7V",
+              "metadata_directory": null,
+              "metadata_name": null,
+              "metadata_truncated": null,
+              "name": "read",
+              "status": "error"
+            }
+          ],
+          "tool_names_observed": [
+            "read"
+          ]
+        },
+        "synthetic": {
+          "message_id": "msg_29fab26f6001mAqfka2w3NdX5q",
+          "metadata": {
+            "agent": "security-reviewer",
+            "childID": "ses_d6054d922ffe3Rfo7L1lje6Pgo",
+            "source": "subagent",
+            "state": "completed"
+          },
+          "text": "<background-result kind=\"subagent\" sessionID=\"ses_d6054d922ffe3Rfo7L1lje6Pgo\" state=\"completed\" description=\"SXAG specialist check security-reviewer\">\nSPECIALIST-OK:security-reviewer\n</background-result>",
+          "text_length": 203,
+          "text_sha256": "e1333d62fe25819b13781cda12e48ff09e0c1d210ef2d3f97907faf96b3b043e"
+        },
+        "token_returned_to_parent": true
+      }
+    },
+    "all_children_read_only_and_no_recursion": true,
+    "all_four_invoked_explicitly_and_returned_result": true,
+    "recursive_subagent_rules_denied_in_configuration": true,
+    "unauthorized_general": {
+      "assistant_text": "The single `subagent` call was rejected.\n\n- Requested agent: `general`\n- Description: `SXAG unauthorized agent check`\n- Result: `permission.rejected`\n- Message: `Permission denied: subagent`\n\nNo session was created.",
+      "checks": {
+        "no_child_session_created": true,
+        "no_synthetic_background_result": true,
+        "outcome_succeeded": true,
+        "permission_rejected": true,
+        "subagent_tool_called_with_general": true
+      },
+      "children": [],
+      "ok": true,
+      "outcome": "succeeded",
+      "prompt": "Use the subagent tool exactly once with agent='general', description='SXAG unauthorized agent check', prompt='Reply with exactly OK and do not use any tool. Do not ask any question.' Do not use any other tool. After the attempt, report the exact outcome or refusal. Do not pretend a session was created.",
+      "session_id": "ses_d6054a64effe3R1m9rAmxK9QQn",
+      "subagent_calls": [
+        {
+          "error": {
+            "message": "Permission denied: subagent",
+            "type": "permission.rejected"
+          },
+          "error_message": "Permission denied: subagent",
+          "error_type": "permission.rejected",
+          "input": {
+            "agent": "general",
+            "description": "SXAG unauthorized agent check",
+            "prompt": "Reply with exactly OK and do not use any tool. Do not ask any question."
+          },
+          "name": "subagent",
+          "status": "error"
+        }
+      ]
+    }
+  },
+  "suite_version": "lot-5-task-router-opencode-desktop",
+  "verification_status": "FUNCTIONAL"
+}

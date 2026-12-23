@@ -1,0 +1,4 @@
+label: preflight
+workdir: /home/anonymous/sentinelx-final-unblock-activation-02
+sudo: 0
+argv: /home/anonymous/sentinelX/venv/bin/python3 -m sxag.harness.c06_linux.runner preflight

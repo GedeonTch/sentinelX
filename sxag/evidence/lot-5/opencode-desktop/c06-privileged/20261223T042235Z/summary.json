@@ -1,0 +1,241 @@
+{
+  "schema": "sxag-c06-privileged-wrapper-v2",
+  "mode": "execute",
+  "repo_root": "/home/anonymous/sentinelx-final-unblock-activation-02",
+  "evidence_dir": "/home/anonymous/sentinelx-final-unblock-activation-02/sxag/evidence/lot-5/opencode-desktop/c06-privileged/20261223T042235Z",
+  "transcript": "/home/anonymous/sentinelx-final-unblock-activation-02/sxag/evidence/lot-5/opencode-desktop/c06-privileged/20261223T042235Z/transcript.log",
+  "commands_dir": "/home/anonymous/sentinelx-final-unblock-activation-02/sxag/evidence/lot-5/opencode-desktop/c06-privileged/20261223T042235Z/commands",
+  "commands_index": "/home/anonymous/sentinelx-final-unblock-activation-02/sxag/evidence/lot-5/opencode-desktop/c06-privileged/20261223T042235Z/commands/index.tsv",
+  "commands": [
+    {
+      "label": "01-git-head",
+      "exit_code": 0,
+      "directory": "/home/anonymous/sentinelx-final-unblock-activation-02/sxag/evidence/lot-5/opencode-desktop/c06-privileged/20261223T042235Z/commands/01-git-head"
+    },
+    {
+      "label": "02-git-branch",
+      "exit_code": 0,
+      "directory": "/home/anonymous/sentinelx-final-unblock-activation-02/sxag/evidence/lot-5/opencode-desktop/c06-privileged/20261223T042235Z/commands/02-git-branch"
+    },
+    {
+      "label": "03-git-status",
+      "exit_code": 0,
+      "directory": "/home/anonymous/sentinelx-final-unblock-activation-02/sxag/evidence/lot-5/opencode-desktop/c06-privileged/20261223T042235Z/commands/03-git-status"
+    },
+    {
+      "label": "04-script-sha256",
+      "exit_code": 0,
+      "directory": "/home/anonymous/sentinelx-final-unblock-activation-02/sxag/evidence/lot-5/opencode-desktop/c06-privileged/20261223T042235Z/commands/04-script-sha256"
+    },
+    {
+      "label": "05-identity",
+      "exit_code": 0,
+      "directory": "/home/anonymous/sentinelx-final-unblock-activation-02/sxag/evidence/lot-5/opencode-desktop/c06-privileged/20261223T042235Z/commands/05-identity"
+    },
+    {
+      "label": "06-kernel",
+      "exit_code": 0,
+      "directory": "/home/anonymous/sentinelx-final-unblock-activation-02/sxag/evidence/lot-5/opencode-desktop/c06-privileged/20261223T042235Z/commands/06-kernel"
+    },
+    {
+      "label": "07-python-version",
+      "exit_code": 0,
+      "directory": "/home/anonymous/sentinelx-final-unblock-activation-02/sxag/evidence/lot-5/opencode-desktop/c06-privileged/20261223T042235Z/commands/07-python-version"
+    },
+    {
+      "label": "08-sudo-available",
+      "exit_code": 0,
+      "directory": "/home/anonymous/sentinelx-final-unblock-activation-02/sxag/evidence/lot-5/opencode-desktop/c06-privileged/20261223T042235Z/commands/08-sudo-available"
+    },
+    {
+      "label": "09-python-module",
+      "exit_code": 0,
+      "directory": "/home/anonymous/sentinelx-final-unblock-activation-02/sxag/evidence/lot-5/opencode-desktop/c06-privileged/20261223T042235Z/commands/09-python-module"
+    },
+    {
+      "label": "10-protected-hashes-before",
+      "exit_code": 0,
+      "directory": "/home/anonymous/sentinelx-final-unblock-activation-02/sxag/evidence/lot-5/opencode-desktop/c06-privileged/20261223T042235Z/commands/10-protected-hashes-before"
+    },
+    {
+      "label": "11-sealed-manifest-before",
+      "exit_code": 0,
+      "directory": "/home/anonymous/sentinelx-final-unblock-activation-02/sxag/evidence/lot-5/opencode-desktop/c06-privileged/20261223T042235Z/commands/11-sealed-manifest-before"
+    },
+    {
+      "label": "12-existing-installation-metadata",
+      "exit_code": 0,
+      "directory": "/home/anonymous/sentinelx-final-unblock-activation-02/sxag/evidence/lot-5/opencode-desktop/c06-privileged/20261223T042235Z/commands/12-existing-installation-metadata"
+    },
+    {
+      "label": "13-preflight",
+      "exit_code": 0,
+      "directory": "/home/anonymous/sentinelx-final-unblock-activation-02/sxag/evidence/lot-5/opencode-desktop/c06-privileged/20261223T042235Z/commands/13-preflight"
+    },
+    {
+      "label": "14-pytest-c06",
+      "exit_code": 0,
+      "directory": "/home/anonymous/sentinelx-final-unblock-activation-02/sxag/evidence/lot-5/opencode-desktop/c06-privileged/20261223T042235Z/commands/14-pytest-c06"
+    },
+    {
+      "label": "15-read-sudoers",
+      "exit_code": 0,
+      "directory": "/home/anonymous/sentinelx-final-unblock-activation-02/sxag/evidence/lot-5/opencode-desktop/c06-privileged/20261223T042235Z/commands/15-read-sudoers"
+    },
+    {
+      "label": "16-read-install-record",
+      "exit_code": 0,
+      "directory": "/home/anonymous/sentinelx-final-unblock-activation-02/sxag/evidence/lot-5/opencode-desktop/c06-privileged/20261223T042235Z/commands/16-read-install-record"
+    },
+    {
+      "label": "17-existing-installation-full",
+      "exit_code": 0,
+      "directory": "/home/anonymous/sentinelx-final-unblock-activation-02/sxag/evidence/lot-5/opencode-desktop/c06-privileged/20261223T042235Z/commands/17-existing-installation-full"
+    },
+    {
+      "label": "18-installer-check",
+      "exit_code": 0,
+      "directory": "/home/anonymous/sentinelx-final-unblock-activation-02/sxag/evidence/lot-5/opencode-desktop/c06-privileged/20261223T042235Z/commands/18-installer-check"
+    },
+    {
+      "label": "19-launcher",
+      "exit_code": 1,
+      "directory": "/home/anonymous/sentinelx-final-unblock-activation-02/sxag/evidence/lot-5/opencode-desktop/c06-privileged/20261223T042235Z/commands/19-launcher"
+    },
+    {
+      "label": "20-verify-bundle-native",
+      "exit_code": 0,
+      "directory": "/home/anonymous/sentinelx-final-unblock-activation-02/sxag/evidence/lot-5/opencode-desktop/c06-privileged/20261223T042235Z/commands/20-verify-bundle-native"
+    },
+    {
+      "label": "21-copy-bundle",
+      "exit_code": 0,
+      "directory": "/home/anonymous/sentinelx-final-unblock-activation-02/sxag/evidence/lot-5/opencode-desktop/c06-privileged/20261223T042235Z/commands/21-copy-bundle"
+    },
+    {
+      "label": "22-verify-bundle-copy",
+      "exit_code": 0,
+      "directory": "/home/anonymous/sentinelx-final-unblock-activation-02/sxag/evidence/lot-5/opencode-desktop/c06-privileged/20261223T042235Z/commands/22-verify-bundle-copy"
+    },
+    {
+      "label": "23-protected-hashes-after",
+      "exit_code": 0,
+      "directory": "/home/anonymous/sentinelx-final-unblock-activation-02/sxag/evidence/lot-5/opencode-desktop/c06-privileged/20261223T042235Z/commands/23-protected-hashes-after"
+    },
+    {
+      "label": "24-sealed-manifest-after",
+      "exit_code": 0,
+      "directory": "/home/anonymous/sentinelx-final-unblock-activation-02/sxag/evidence/lot-5/opencode-desktop/c06-privileged/20261223T042235Z/commands/24-sealed-manifest-after"
+    },
+    {
+      "label": "25-protected-hashes-diff",
+      "exit_code": 0,
+      "directory": "/home/anonymous/sentinelx-final-unblock-activation-02/sxag/evidence/lot-5/opencode-desktop/c06-privileged/20261223T042235Z/commands/25-protected-hashes-diff"
+    }
+  ],
+  "plan": "/home/anonymous/sentinelx-final-unblock-activation-02/sxag/evidence/lot-5/opencode-desktop/c06-privileged/20261223T042235Z/plan.txt",
+  "script": {
+    "path": "/home/anonymous/sentinelx-final-unblock-activation-02/scripts/sxag-c06-privileged-validation.sh",
+    "sha256": "d83b6ed5a21f59d9b95b999e12c286f1ae047e0dcc7d23107a4d06c25a85d21a"
+  },
+  "user": "anonymous",
+  "hostname": "Guardian",
+  "platform": "Linux 7.0.0-43-generic",
+  "python": {
+    "path": "/home/anonymous/sentinelX/venv/bin/python3",
+    "source": "PATH",
+    "module_path": "/home/anonymous/sentinelx-final-unblock-activation-02/sxag/harness/c06_linux/installer.py"
+  },
+  "git": {
+    "head": "b05b35f1bb60a947cb724eff4a1269d2f0db7c52",
+    "branch": "sxag/final-unblock-activation-02",
+    "dirty": "dirty"
+  },
+  "preconditions": {
+    "status": "PASS",
+    "reason": "C06 preflight ok; targeted tests passed"
+  },
+  "tests": {
+    "status": "PASS",
+    "exit_code": 0,
+    "summary": "178 passed, 1 skipped in 24.37s"
+  },
+  "installer_check": {
+    "status": "PASS",
+    "exit_code": 0
+  },
+  "existing_installation": {
+    "status": "PASS",
+    "reason": "existing Lot 4B installation conforms: launcher, trusted judge, runtime venv and both root-only files verified",
+    "phase": "full",
+    "report": "/home/anonymous/sentinelx-final-unblock-activation-02/sxag/evidence/lot-5/opencode-desktop/c06-privileged/20261223T042235Z/existing-installation-check.json",
+    "repo_path": "/home/anonymous/sentinelX-lot4b",
+    "launcher_sha256": "d52e4e79857bb1f7c653660ff7cef4ab812aa1f8d6d2653c58250991b866d799",
+    "sudoers_sha256": "6d442578e13ca57cc947154bcfb1cf537ac39490202fcd2a0ea763c3d900baa1",
+    "install_record_sha256": "2d5478234f2646ff7f499a2508d287f965b68e1ce4b602fa3542f520b9983428"
+  },
+  "root_only_files": {
+    "status": "PASS",
+    "reason": "both root-only files read with sudo cat (read-only) and verified byte-for-byte; originals untouched",
+    "sudoers_read_exit_code": 0,
+    "install_record_read_exit_code": 0
+  },
+  "run": {
+    "status": "FAIL",
+    "exit_code": 1,
+    "verdict": "FAIL",
+    "code": 1,
+    "run_id": "5170363a-2cd5-4f88-9b2a-decb4eb34375",
+    "errors_count": 0,
+    "native_bundle": "/home/anonymous/sentinelX-lot4b/sxag/evidence/lot-4b/5170363a-2cd5-4f88-9b2a-decb4eb34375"
+  },
+  "bundle_copy": {
+    "status": "PASS",
+    "path": "/home/anonymous/sentinelx-final-unblock-activation-02/sxag/evidence/lot-5/opencode-desktop/c06-privileged/20261223T042235Z/bundle"
+  },
+  "verify_native": {
+    "status": "PASS",
+    "exit_code": 0,
+    "files_checked": 14
+  },
+  "verify_copy": {
+    "status": "PASS",
+    "exit_code": 0,
+    "files_checked": 14
+  },
+  "protected_evidence": {
+    "status": "PASS",
+    "reason": "protected evidence unchanged and sealed manifest verified"
+  },
+  "action": "verify-and-reuse-existing-lot-4b-installation",
+  "scenario_status": "FAIL",
+  "final_status": "FAIL",
+  "final_reason": "launcher verdict FAIL; owner review of the bundle is required",
+  "exit_code": 1,
+  "owner_review_required": true,
+  "c06_validation_declared": false,
+  "activation": "none",
+  "merge": "none",
+  "sudo_password_handled_by_script": false,
+  "root_desktop_launch": false,
+  "package_manager_invoked_directly": false,
+  "documented_installer_may_use_pip": false,
+  "installer_invoked": false,
+  "uninstall_invoked": false,
+  "rebuild_venv_invoked": false,
+  "residual_accounts_removed": false,
+  "automatic_repair_attempted": false,
+  "limitations": [
+    "This wrapper does not declare C06 validated, does not accept Lot 5 and does not activate anything.",
+    "The existing Lot 4B installation is verified and reused read-only; this script never installs, reinstalls, rebuilds the venv, uninstalls, or deletes residual c06-* accounts/HOMEs.",
+    "No package manager is invoked directly and no pip/PyPI access is performed by this script.",
+    "The two root-only files are read via sudo cat for verification only; their contents are captured in the 0700 evidence directory.",
+    "The launcher creates and removes an ephemeral system account and systemd scope per its documented fail-closed behavior; no OpenCode Desktop process is launched as root.",
+    "The launcher/verifier verdict is reported for owner review; a FAIL may be the expected case-C detection.",
+    "The repository was dirty at run time; the launcher records repo_dirty."
+  ],
+  "next_steps": [
+    "Review bundle/verdict.json and the case classifications; case C is expected to fail by design.",
+    "Do not convert FAIL to PASS without an explicit owner decision."
+  ]
+}

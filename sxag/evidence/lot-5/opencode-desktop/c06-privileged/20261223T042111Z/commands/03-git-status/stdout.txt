@@ -1,0 +1,2 @@
+?? .sxag/
+?? sxag/evidence/lot-5/opencode-desktop/c06-privileged/

@@ -47,6 +47,7 @@ import shlex
 import subprocess
 import uuid
 import xml.etree.ElementTree as ET
+from dataclasses import dataclass
 from typing import Dict, List, Optional, Tuple
 
 import typer
@@ -181,22 +182,22 @@ def udp_scan(
 
     if not auto_confirm:
         confirmed = typer.confirm(
-            f"[udp_scan] Scan UDP ports on {target} (profile: {profile})? "
-            f"[requires root, may be slow]"
+            f"[udp_scan] Analyser les ports UDP sur {target} (profil : {profile})? "
+            f"[nécessite root, peut être lent]"
         )
         if not confirmed:
-            display("[yellow]UDP scan cancelled.[/yellow]")
+            display("[yellow]Analyse UDP annulée.[/yellow]")
             raise UdpScanCancelled(f"User cancelled UDP scan for {target}")
 
-    display(f"[cyan]Starting UDP scan on {target} (profile: {profile})...[/cyan]")
-    display("[dim]UDP scanning is slow — only common ports are scanned by default.[/dim]")
+    display(f"[cyan]Analyse des ports UDP en cours sur {target} (profil : {profile})...[/cyan]")
+    display("[dim]L'analyse UDP est lente — seuls les ports courants sont analysés par défaut.[/dim]")
 
     with Progress(
         SpinnerColumn(),
         TextColumn("[cyan]{task.description}[/cyan]"),
         transient=True,
     ) as progress:
-        progress.add_task(f"nmap UDP scan → {target}", total=None)
+        progress.add_task(f"Analyse UDP en cours sur {target}", total=None)
         xml_output = _run_nmap_udp(target, profile, ports)
 
     if not xml_output:
@@ -238,11 +239,222 @@ def udp_scan(
         findings, states, phase_result=phase_result, run_ref=run_ref, argv=argv,
     )
 
+    if findings:
+        display(f"[green]Analyse UDP terminée — {len(findings)} port(s) ouvert(s) confirmé(s).[/green]")
+    else:
+        display(f"[yellow]Analyse UDP terminée — aucun port UDP ouvert confirmé sur {target}.[/yellow]")
+
     # Never claim completeness: the UDP gate is not defined yet (R2.2 §C.8).
-    # An empty result is "no proven open port", never "proven no open port".
-    display(f"[yellow]{UDP_COMPLETENESS_UNAVAILABLE_MESSAGE}[/yellow]")
+    # TOOL-01 §6.5: a finished process is not a certified coverage. The SCAN-01
+    # gate that would prove UDP completeness has not been delivered, so the
+    # message never claims a complete scan and never varies with the port count.
+    if findings:
+        display(f"[green]{UDP_GATE_MESSAGE}[/green]")
+        display(f"[dim]Confirmed open UDP port(s): {len(findings)}.[/dim]")
+    else:
+        display(f"[yellow]{UDP_GATE_MESSAGE}[/yellow]")
+        display(f"[dim]No confirmed open UDP port on {target}.[/dim]")
 
     return findings
+
+
+UDP_GATE_MESSAGE = (
+    "UDP scan finished — SCAN-01 gate unavailable; coverage not certified."
+)
+
+
+def _udp_base_command(
+    target: str,
+    profile: str = "normal",
+    ports: str = DEFAULT_UDP_PORTS,
+) -> List[str]:
+    """Build the unprivileged nmap argv of one UDP scan."""
+    flags = list(PROFILE_FLAGS.get(profile, PROFILE_FLAGS["normal"]))
+    return ["nmap"] + flags + ["-oX", "-", "-p", ports, target]
+
+
+def build_udp_command(
+    target: str,
+    profile: str = "normal",
+    ports: str = DEFAULT_UDP_PORTS,
+) -> List[str]:
+    """Build the exact nmap argv of one UDP scan (``-sU`` is always present).
+
+    Uses the SCAN-SUDO-01 targeted privilege mechanism: on Linux, when the
+    process is not root, ``sudo`` prefixes only this Nmap command. Raises
+    :class:`SudoUnavailable` when targeted privilege is required but cannot
+    be obtained; no unprivileged UDP command is returned.
+    """
+    return build_nmap_command(_udp_base_command(target, profile, ports), privileged=True)
+
+
+def udp_scan_with_context(
+    target: str,
+    session_id: str,
+    profile: str = "normal",
+    ports: str = DEFAULT_UDP_PORTS,
+    *,
+    context_id: str,
+    timeout: int = 600,
+    auto_confirm: bool = False,
+    module: str = "udp_scan",
+) -> "UdpScanEvidence":
+    """Run one UDP scan and return findings plus the evidence of that call.
+
+    One nmap process only. The context is never ``COMPLETE``: the SCAN-01 gate
+    that would certify UDP coverage has not been delivered, so the honest
+    completeness is ``INCOMPLETE`` and the message says the coverage is not
+    certified. Findings keep their existing contract.
+
+    Args:
+        target: IP or hostname.
+        session_id: Current audit session ID.
+        profile: Scan profile key.
+        ports: Port list/range (nmap format).
+        context_id: Identifier owned by the caller.
+        timeout: Process timeout in seconds.
+        auto_confirm: If False, ask for confirmation first.
+        module: Context module label.
+
+    Returns:
+        UdpScanEvidence: Findings, argv evidence, raw result, context and
+        observations.
+    """
+    from datetime import datetime, timezone
+
+    target = validate_target(target)
+
+    from core.process_control import run_process_raw
+    from core.scan_adapters import (
+        ContextIdentity,
+        ScanRun,
+        build_audit_context,
+        invocation_from_argv,
+        project_port_observations,
+    )
+    from core.scan_context import (
+        Completeness,
+        InvocationEvidence,
+        PortProtocol,
+        Technique,
+        normalize_ports,
+    )
+
+    if profile not in PROFILE_FLAGS:
+        display(f"[red]Unknown profile '{profile}'. Using 'normal'.[/red]")
+        profile = "normal"
+
+    if not auto_confirm:
+        confirmed = typer.confirm(
+            f"[udp_scan] Scan UDP ports on {target} (profile: {profile})? "
+            f"[requires root, may be slow]"
+        )
+        if not confirmed:
+            display("[yellow]UDP scan cancelled.[/yellow]")
+            raise UdpScanCancelled(f"User cancelled UDP scan for {target}")
+
+    requested_scope = normalize_ports(ports)
+    if requested_scope is None:
+        raise UdpScanFailed(f"invalid port specification: {ports!r}")
+
+    started_at = datetime.now(timezone.utc)
+    try:
+        argv = build_udp_command(target, profile, ports)
+    except SudoUnavailable as exc:
+        # No process was started: return an explicit FAILED evidence object,
+        # never a successful/complete scan or an empty network conclusion.
+        display(f"[red]{exc}[/red]")
+        planned_argv = _udp_base_command(target, profile, ports)
+        invocation = invocation_from_argv(
+            planned_argv, targets=(target,), requested_scope=requested_scope
+        )
+        finished_at = datetime.now(timezone.utc)
+        raw = RawNmapResult(
+            argv_redacted=redact_argv(planned_argv),
+            returncode=None,
+            stdout="",
+            stderr_redacted="",
+            timed_out=False,
+            cancelled=False,
+            launch_error="SudoUnavailable",
+            duration=0.0,
+        )
+        run = ScanRun(invocation=invocation, raw=raw)
+        identity = ContextIdentity(
+            context_id=context_id,
+            module=module,
+            started_at=started_at,
+            finished_at=finished_at,
+            session_id=session_id,
+        )
+        context = build_audit_context(
+            run,
+            identity,
+            completeness=Completeness.FAILED,
+            degradation_reasons=("SCAN01_GATE_UNAVAILABLE", "SUDO_UNAVAILABLE"),
+        )
+        return UdpScanEvidence(
+            findings=[],
+            run=run,
+            context=context,
+            observations=(),
+        )
+
+    invocation = invocation_from_argv(
+        argv, targets=(target,), requested_scope=requested_scope
+    )
+    raw = run_process_raw(argv, timeout)
+    finished_at = datetime.now(timezone.utc)
+    run = ScanRun(invocation=invocation, raw=raw)
+
+    # SCAN-01 gate: a UDP run is never certified complete here.
+    if raw.launch_error is not None:
+        completeness = Completeness.FAILED
+    elif raw.timed_out:
+        completeness = Completeness.TIMEOUT
+    elif raw.returncode not in (0,):
+        completeness = Completeness.FAILED
+    else:
+        completeness = Completeness.INCOMPLETE
+    identity = ContextIdentity(
+        context_id=context_id,
+        module=module,
+        started_at=started_at,
+        finished_at=finished_at,
+        session_id=session_id,
+    )
+    context = build_audit_context(
+        run,
+        identity,
+        completeness=completeness,
+        degradation_reasons=("SCAN01_GATE_UNAVAILABLE",),
+    )
+    if completeness in (Completeness.FAILED, Completeness.TIMEOUT):
+        findings = []
+    else:
+        findings = _parse_udp_xml(raw.stdout or "", target, session_id)
+    observations = project_port_observations(run, context, timestamp=finished_at)
+    return UdpScanEvidence(
+        findings=findings,
+        run=run,
+        context=context,
+        observations=observations,
+    )
+
+
+@dataclass(frozen=True)
+class UdpScanEvidence:
+    """One UDP invocation: findings plus the immutable evidence of that call."""
+
+    findings: List[Finding]
+    run: "object"        # core.scan_adapters.ScanRun
+    context: "object"    # core.scan_context.ScanContextBase
+    observations: tuple
+
+    @property
+    def coverage_certified(self) -> bool:
+        """UDP coverage is never certified while the SCAN-01 gate is absent."""
+        return False
 
 
 # ---------------------------------------------------------------------------

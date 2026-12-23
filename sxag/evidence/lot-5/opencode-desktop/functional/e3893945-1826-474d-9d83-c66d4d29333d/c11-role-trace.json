@@ -1,0 +1,12 @@
+{
+  "actor_ref": "agent:deepseek",
+  "declared_overlaps": [
+    "implementer=report_preparer"
+  ],
+  "manifest_author_ref": "agent:deepseek:lot5-implementation",
+  "owner_ref": "owner:gedeon-tch",
+  "report_preparer_ref": "agent:deepseek",
+  "review_date": "2026-12-22",
+  "review_ref": "c11-independent-review.json",
+  "reviewer_ref": "agent:copilot-cli:108b7982-6c8f-4297-b8fd-467b48cbb37f"
+}

@@ -1,0 +1,37 @@
+
+============================================================
+SXAG C06 — privileged validation wrapper
+============================================================
+Mode: execute
+Repo: /home/anonymous/sentinelx-final-unblock-activation-02
+Evidence: /home/anonymous/sentinelx-final-unblock-activation-02/sxag/evidence/lot-5/opencode-desktop/c06-privileged/20261223T042111Z
+Preconditions: PASS (C06 preflight ok; targeted tests passed)
+Tests: PASS (178 passed, 1 skipped in 26.07s)
+
+Existing installation: METADATA_PASS (existing Lot 4B installation metadata conforms; root-only contents intentionally not read in metadata phase)
+  install repo_path: unknown
+Root-only files: NOT_RUN (not read)
+Installer check: NOT_RUN
+Launcher: NOT_RUN
+Verify native: NOT_RUN
+Bundle copy: NOT_RUN
+Verify copy: NOT_RUN
+Protected evidence: PASS (protected evidence verified before the run)
+Installation action: verify and reuse only (no install/uninstall/reinstall)
+------------------------------------------------------------
+C06 SCENARIO STATUS: NOT_EXECUTED
+FINAL STATUS: BLOCKED
+Reason: owner declined the privileged execution; no sudo command was run
+Owner review required: yes
+C06 validation declared: no
+Activation: none
+Merge: none
+------------------------------------------------------------
+Native bundle: none
+Dedicated copy: none
+Commands log: /home/anonymous/sentinelx-final-unblock-activation-02/sxag/evidence/lot-5/opencode-desktop/c06-privileged/20261223T042111Z/commands
+Summary JSON: /home/anonymous/sentinelx-final-unblock-activation-02/sxag/evidence/lot-5/opencode-desktop/c06-privileged/20261223T042111Z/summary.json
+Evidence: /home/anonymous/sentinelx-final-unblock-activation-02/sxag/evidence/lot-5/opencode-desktop/c06-privileged/20261223T042111Z
+============================================================
+Note: no C06 validation is declared. Inspect final_reason and commands/.
+No automatic repair, reinstall, uninstall or account deletion was attempted.

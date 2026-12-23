@@ -1,0 +1,4 @@
+label: copy-bundle
+workdir: /home/anonymous/sentinelx-final-unblock-activation-02
+sudo: 0
+argv: cp -a --no-preserve=ownership -- /home/anonymous/sentinelX-lot4b/sxag/evidence/lot-4b/5170363a-2cd5-4f88-9b2a-decb4eb34375 /home/anonymous/sentinelx-final-unblock-activation-02/sxag/evidence/lot-5/opencode-desktop/c06-privileged/20261223T042235Z/bundle

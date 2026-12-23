@@ -20,6 +20,9 @@ from sentinel.lifecycle import Owner
 
 home = Path(os.environ['SENTINEL_TEST_HOME'])
 db._real_user_home = lambda: home
+# SENTINEL-NETID-01: lock/control paths resolve through core.storage_paths.
+from core import storage_paths as _storage_paths
+_storage_paths.resolve_home = lambda: home
 mode = os.environ.get('SENTINEL_TEST_MODE', 'normal')
 run = os.environ.get('SENTINEL_TEST_RUN', 'unused')
 markers = home / 'markers'

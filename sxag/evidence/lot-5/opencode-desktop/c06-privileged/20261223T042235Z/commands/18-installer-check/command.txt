@@ -1,0 +1,4 @@
+label: installer-check
+workdir: /home/anonymous/sentinelx-final-unblock-activation-02
+sudo: 1
+argv: sudo -- python3 -m sxag.harness.c06_linux.installer --check

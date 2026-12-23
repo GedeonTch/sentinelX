@@ -1,0 +1,4 @@
+label: sealed-manifest-after
+workdir: /home/anonymous/sentinelx-final-unblock-activation-02
+sudo: 0
+argv: /home/anonymous/sentinelX/venv/bin/python3 /home/anonymous/sentinelx-final-unblock-activation-02/sxag/evidence/lot-5/opencode-desktop/c06-privileged/20261223T042235Z/tools/verify_manifest.py /home/anonymous/sentinelx-final-unblock-activation-02/sxag/evidence/lot-5/desktop-2.5.1/manifest.json

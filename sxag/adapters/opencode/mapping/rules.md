@@ -30,7 +30,7 @@ charge.
 
 ## Regles de mapping
 
-- OpenCode 2.4.5/2.5.1 n'expose pas de cle native `rules` dans le schema de
+- OpenCode (versions observees enregistrees dans les preuves) n'expose pas de cle native `rules` dans le schema de
   configuration. Utiliser une cle inexistante serait un faux mecanisme.
 - La rule est donc chargee comme document d'instruction, une seule fois.
   Sa portee SentinelX reste definie par son texte, pas par une cle OpenCode
@@ -50,7 +50,7 @@ charge.
 ## Etat
 
 `PARTIAL / FUNCTIONAL` : les 10 textes resolus sont presents une fois dans la
-configuration chargee sur le backend Desktop 2.5.1, dont le Router exact une
+configuration chargee sur le backend OpenCode Desktop, dont le Router exact une
 seule fois. L'application de la rule par le modele et l'application autonome
 du Router ne sont pas revendiquees ; la preuve d'usage explicite du Router est
-dans `sxag/evidence/lot-5/desktop-2.5.1/task-router/`.
+dans `sxag/evidence/lot-5/opencode-desktop/task-router/`.

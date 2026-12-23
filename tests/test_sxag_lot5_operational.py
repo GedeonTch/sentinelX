@@ -19,7 +19,7 @@ from sxag.tools import opencode_adapter as adapter
 from sxag.harness.desktop import verify_backend_identity
 from sxag.registry import BlockedError
 
-ADAPTER_ID = "adapter:opencode-desktop-2.5.1:0.1.0:" + "a" * 64
+ADAPTER_ID = "adapter:opencode-desktop:0.1.0:" + "a" * 64
 
 
 def _transcript() -> dict:
@@ -180,7 +180,7 @@ def _write_operational(tmp_path: Path) -> Path:
         "schema_version": "1",
         "suite_version": operational.SUITE_VERSION,
         "adapter_release_id": ADAPTER_ID,
-        "runtime": {"runtime_id": "opencode-desktop-2.5.1", "standalone": False},
+        "runtime": {"runtime_id": "opencode-desktop", "standalone": False},
         "loading": {"ok": True},
         "controls": {},
         "refusals": {},
@@ -220,16 +220,27 @@ def test_operational_evidence_rejects_standalone_or_failed_loading(tmp_path):
         operational.load_operational_evidence(path, expected_adapter_release_id=ADAPTER_ID)
 
 
-def test_desktop_identity_rejects_pid_and_cli_mismatch(tmp_path):
+def test_desktop_identity_rejects_pid_and_unreadable_cli(tmp_path):
     executable = tmp_path / "opencode-cli"
     executable.write_bytes(b"desktop")
-    service = {"version": "2.5.1", "url": "http://127.0.0.1:49374", "pid": 10}
-    info = {"version": "2.5.1", "pid": 11}
+    service = {"version": "2.6.6", "url": "http://127.0.0.1:49374", "pid": 10}
+    info = {"version": "2.6.6", "pid": 11}
     with pytest.raises(BlockedError):
-        verify_backend_identity(service, info, executable=executable, cli_version="opencode v2.5.1")
+        verify_backend_identity(service, info, executable=executable, cli_version="opencode v2.6.6")
     info["pid"] = 10
     with pytest.raises(BlockedError):
-        verify_backend_identity(service, info, executable=executable, cli_version="opencode v2.4.5")
+        verify_backend_identity(service, info, executable=executable, cli_version="version illisible")
+    identity = verify_backend_identity(
+        service, info, executable=executable, cli_version="opencode v2.5.1"
+    )
+    assert identity["observed_versions"]["desktop_cli"] == "opencode v2.5.1"
+    assert identity["observed_versions"]["desktop_service"] == "2.6.6"
+    assert identity["cli_version_matches_backend"] is False
+    tuple_doc = functional._tuple_document(adapter.load_manifest(), identity)
+    assert "service=2.6.6" in tuple_doc["runtime"]
+    assert "api=2.6.6" in tuple_doc["runtime"]
+    assert "cli=opencode v2.5.1" in tuple_doc["runtime"]
+    assert identity["desktop_cli_sha256"] in tuple_doc["runtime"]
 
 
 def test_native_skill_body_extraction_matches_the_three_core_files():
@@ -462,7 +473,7 @@ def test_task_router_evidence_is_bound_and_functional():
         for capability in manifest_current["capabilities"].values()
     )
     assert all(
-        capability["evidence_refs"].count("sxag/evidence/lot-5/desktop-2.5.1/task-router")
+        capability["evidence_refs"].count("sxag/evidence/lot-5/opencode-desktop/task-router")
         == 1
         for name, capability in manifest_current["capabilities"].items()
         if name in ("agents.load", "desktop.integration", "instructions.load",

@@ -1,0 +1,4 @@
+label: git-branch
+workdir: /home/anonymous/sentinelx-final-unblock-activation-02
+sudo: 0
+argv: git branch --show-current

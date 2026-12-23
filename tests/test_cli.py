@@ -35,6 +35,9 @@ from cli import (
     _render_scan_summary,
     _run_pipeline,
 )
+from core.dependencies import Enum4linuxNgCommand
+_SMB_COMMAND = Enum4linuxNgCommand(executable="/usr/bin/enum4linux-ng")
+
 from recon.device_fingerprint import DiscoveryCancelled, DiscoveryFailed
 from detect.tcp_scan import TcpScanCancelled, TcpScanFailed
 from detect.udp_scan import UdpScanCancelled, UdpScanFailed
@@ -771,9 +774,9 @@ class TestScan:
             ["scan", "--target", "192.168.1.1"],
             input="n\n",
         )
-        prompt = "[device_fingerprint] Start host discovery on 192.168.1.1? [y/N]"
+        prompt = "[device_fingerprint] Démarrer la découverte d'hôtes sur 192.168.1.1? [y/N]"
         assert prompt in result.output
-        assert result.output.index(prompt) < result.output.index("Host discovery cancelled.")
+        assert result.output.index(prompt) < result.output.index("Découverte des hôtes annulée.")
         assert result.exit_code == 0
         assert "Session:" not in result.output
 
@@ -2217,7 +2220,7 @@ class TestSmbEnumCliOutcomes:
                     handle.write(export)
             return subprocess.CompletedProcess(command, rc, stdout="", stderr=stderr)
 
-        with patch("detect.smb_enum._resolve_tool_path", return_value="/usr/bin/enum4linux-ng"), \
+        with patch("detect.smb_enum._enum4linux_command", return_value=_SMB_COMMAND), \
              patch("cli.typer.confirm", return_value=True), \
              patch("detect.smb_enum.subprocess.run", side_effect=fake_run), \
              patch("detect.smb_enum.display") as module_display, \
@@ -2239,7 +2242,7 @@ class TestSmbEnumCliOutcomes:
             with open(base + ".json", "w") as fh:
                 fh.write(export)
             return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
-        with patch("detect.smb_enum._resolve_tool_path", return_value="/usr/bin/enum4linux-ng"),              patch("cli.typer.confirm", return_value=True),              patch("detect.smb_enum.subprocess.run", side_effect=fake_run),              patch("cli._render_smb_results") as render_smb,              patch("core.database.save_findings") as save:
+        with patch("detect.smb_enum._enum4linux_command", return_value=_SMB_COMMAND),              patch("cli.typer.confirm", return_value=True),              patch("detect.smb_enum.subprocess.run", side_effect=fake_run),              patch("cli._render_smb_results") as render_smb,              patch("core.database.save_findings") as save:
             result = runner.invoke(app, ["smb_enum", "--target", "192.168.1.50"])
         assert result.exit_code == 0
         assert len(calls_e) == 1, "enum4linux-ng must be invoked exactly once"
@@ -2270,7 +2273,7 @@ class TestSmbEnumCancellation:
 
     def test_user_cancels_no_enumeration_runs(self):
         """When the user declines, enum4linux-ng must never be invoked."""
-        with patch("detect.smb_enum._resolve_tool_path", return_value="/usr/bin/enum4linux-ng"), \
+        with patch("detect.smb_enum._enum4linux_command", return_value=_SMB_COMMAND), \
              patch("cli.typer.confirm", return_value=False) as confirm, \
              patch("detect.smb_enum.subprocess.run") as enum_run, \
              patch("cli.display") as cli_display:
@@ -2286,7 +2289,7 @@ class TestSmbEnumCancellation:
 
     def test_user_cancels_no_findings_message_shown(self):
         """'No SMB findings' must never appear after a cancellation."""
-        with patch("detect.smb_enum._resolve_tool_path", return_value="/usr/bin/enum4linux-ng"), \
+        with patch("detect.smb_enum._enum4linux_command", return_value=_SMB_COMMAND), \
              patch("cli.typer.confirm", return_value=False), \
              patch("detect.smb_enum.subprocess.run"), \
              patch("cli.display") as cli_display, \
@@ -2309,7 +2312,7 @@ class TestSmbEnumCancellation:
                 fh.write("{}")
             return _subprocess.CompletedProcess(command, 0, stdout="", stderr="")
 
-        with patch("detect.smb_enum._resolve_tool_path", return_value="/usr/bin/enum4linux-ng"), \
+        with patch("detect.smb_enum._enum4linux_command", return_value=_SMB_COMMAND), \
              patch("cli.typer.confirm", return_value=True), \
              patch("detect.smb_enum.subprocess.run", side_effect=fake_run), \
              patch("cli.display") as cli_display, \
@@ -2327,7 +2330,7 @@ class TestSmbEnumCancellation:
         def fake_run(command, **kwargs):
             return _subprocess.CompletedProcess(command, 1, stdout="", stderr="error")
 
-        with patch("detect.smb_enum._resolve_tool_path", return_value="/usr/bin/enum4linux-ng"), \
+        with patch("detect.smb_enum._enum4linux_command", return_value=_SMB_COMMAND), \
              patch("cli.typer.confirm", return_value=True), \
              patch("detect.smb_enum.subprocess.run", side_effect=fake_run), \
              patch("cli.display") as cli_display, \

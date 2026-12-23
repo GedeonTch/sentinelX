@@ -1,0 +1,139 @@
+[
+  {
+    "asset_id": null,
+    "details": {
+      "detail": "mac changed from aa:aa:aa:aa:aa:aa to bb:bb:bb:bb:bb:bb",
+      "finding_id": "ebeeb89f-1137-4831-8216-62bf4ad345c3",
+      "ip": "192.0.2.12",
+      "notification": {
+        "decided_at": "2026-12-23T04:23:28.791521+00:00",
+        "emitted_at": "2026-12-23T04:23:28.890073+00:00",
+        "state": "confirmed",
+        "version": 1
+      },
+      "whitelisted": false
+    },
+    "id": "17743550-09e5-48ac-8b94-8076fc41b74a",
+    "resolved": 0,
+    "timestamp": "2026-12-23T04:23:28.446884+00:00",
+    "type": "mac_change"
+  },
+  {
+    "asset_id": null,
+    "details": {
+      "detail": "host not observed",
+      "ip": "192.0.2.13",
+      "notification": {
+        "decided_at": "2026-12-23T04:23:29.102721+00:00",
+        "emitted_at": "2026-12-23T04:23:29.189829+00:00",
+        "state": "confirmed",
+        "version": 1
+      },
+      "whitelisted": false
+    },
+    "id": "2555d27a-47b2-4215-a1b2-6fcb20bc075a",
+    "resolved": 0,
+    "timestamp": "2026-12-23T04:23:29.016221+00:00",
+    "type": "host_not_observed"
+  },
+  {
+    "asset_id": null,
+    "details": {
+      "detail": "new host observed",
+      "initial_ports": null,
+      "initial_ports_known": false,
+      "ip": "192.0.2.14",
+      "notification": {
+        "decided_at": "2026-12-23T04:23:29.405081+00:00",
+        "state": "whitelisted",
+        "version": 1
+      },
+      "whitelisted": true
+    },
+    "id": "3289d6c5-4cd1-47a2-8d6b-f78392ab55a5",
+    "resolved": 1,
+    "timestamp": "2026-12-23T04:23:29.405081+00:00",
+    "type": "new_host"
+  },
+  {
+    "asset_id": null,
+    "details": {
+      "detail": "initialization",
+      "initial_ports": [
+        22,
+        80
+      ],
+      "initial_ports_known": true,
+      "ip": "192.0.2.10",
+      "notification": {
+        "decided_at": "2026-12-23T04:23:29.281070+00:00",
+        "state": "whitelisted",
+        "version": 1
+      },
+      "whitelisted": false
+    },
+    "id": "726f939a-c701-4d83-9a9f-8b48d13b1ba8",
+    "resolved": 1,
+    "timestamp": "2026-12-23T04:23:29.281070+00:00",
+    "type": "host_ports_initialized"
+  },
+  {
+    "asset_id": null,
+    "details": {
+      "detail": "new host observed",
+      "finding_id": "6e63d8e0-63c8-4536-8e94-abe5e4446f0b",
+      "initial_ports": null,
+      "initial_ports_known": false,
+      "ip": "192.0.2.10",
+      "notification": {
+        "decided_at": "2026-12-23T04:23:27.691357+00:00",
+        "emitted_at": "2026-12-23T04:23:27.821076+00:00",
+        "state": "confirmed",
+        "version": 1
+      },
+      "whitelisted": false
+    },
+    "id": "f2202747-2668-4e6c-9dbf-7da10b799e64",
+    "resolved": 0,
+    "timestamp": "2026-12-23T04:23:26.196618+00:00",
+    "type": "new_host"
+  },
+  {
+    "asset_id": null,
+    "details": {
+      "detail": "new host observed",
+      "ip": "192.0.2.15",
+      "notification": {
+        "decided_at": "2026-12-23T04:23:29.728231+00:00",
+        "emitted_at": "2026-12-23T04:23:29.911013+00:00",
+        "state": "confirmed",
+        "version": 1
+      },
+      "whitelisted": false
+    },
+    "id": "f42e01d3-914b-4f39-8ed4-2db4590300a7",
+    "resolved": 0,
+    "timestamp": "2026-12-23T04:23:29.517642+00:00",
+    "type": "new_host"
+  },
+  {
+    "asset_id": null,
+    "details": {
+      "detail": "port 8080 opened",
+      "finding_id": "9f4c11cb-537a-4971-8fac-3b374478c18d",
+      "ip": "192.0.2.11",
+      "notification": {
+        "decided_at": "2026-12-23T04:23:28.246999+00:00",
+        "emitted_at": "2026-12-23T04:23:28.334432+00:00",
+        "state": "confirmed",
+        "version": 1
+      },
+      "port": 8080,
+      "whitelisted": false
+    },
+    "id": "fe2daa13-37b6-40a9-a9ba-1890a363c3e7",
+    "resolved": 0,
+    "timestamp": "2026-12-23T04:23:27.957909+00:00",
+    "type": "new_port"
+  }
+]

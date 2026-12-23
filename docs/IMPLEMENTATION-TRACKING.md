@@ -74,8 +74,9 @@ TOOL-01   : L0 43fea29 · L1 095f023 · L2 f0baff3 · L3 lot 1 db3c25a · L3 lot
             Lots L3 1, 2 et 3 acceptés individuellement par le propriétaire ; lot 1 ratifié le 2026-12-04,
             lot 2 accepté le 2026-12-05 (contre-revue Antigravity : PASS), lot 3 accepté le 2026-12-06
             (contre-revue Copilot : PASS_WITH_RESERVATIONS).
-            TOOL-01 global reste non accepté. Restent : L3 lots 4+ (adaptateurs, branchement VERIFY
-            de production), L4-L7 ; mandat L3 et décisions R2.2/C26-C28 à valider.
+            TOOL-01 global reste non accepté. L3 lots 4-5, L4, L5, L6 et L7 sont livrés sur la branche
+            tool-01/completion (79ef193..ee59325, poussée ; PR #6 vers a4-arena) et attendent la revue
+            puis la décision propriétaire ; C26/C28 restent OWNER_DECISION_REQUIRED.
             Réserve DTD du lot 2 : NON PROUVÉ, acceptée et maintenue.
 D1        : accepté par le propriétaire le 2026-11-26 (audit Arena 5 : PASS) ; commit 163a73c
 SENTINEL-WL-CLI : accepté avec réserves (Arena 5 : PASS WITH RESERVATIONS)
@@ -87,16 +88,25 @@ Nettoyage : .vscode/settings.json supprimé dans 6af1f72 (poussé)
 ## Ticket actif
 
 ```
-Ticket        : TOOL-01 — L3
-Branche       : a4-arena — dernier commit code LOT 3 : 22f6b7a (vérifié 2026-12-06)
+Ticket        : TOOL-01 — L3 lots 4-5, L4-L7
+Branche       : a4-arena (HEAD distant vérifié 2026-12-21 : 961bcbf) +
+                tool-01/completion (base 8d08f58, HEAD poussé 8bd1064 + suivi docs, PR #6, non fusionnée ;
+                conflits documentés avec a4-arena sur cli.py, detect/udp_scan.py,
+                reports/generator.py, tests/test_cli.py, tests/test_smb_enum.py —
+                résolution réservée au propriétaire)
 Lots          : L0 43fea29 · L1 095f023 · L2 f0baff3 · L3 lot 1 db3c25a (accepté individuellement,
                 ratifié le 2026-12-04) · L3 lot 2 98f6992 (accepté individuellement le 2026-12-05,
                 verdict Antigravity : PASS) · L3 lot 3 22f6b7a (accepté individuellement le 2026-12-06,
                 verdict Copilot : PASS_WITH_RESERVATIONS)
-En cours      : aucun lot actif autorisé
+Livré branche : L3 lots 4-5 528c95f · L4 449a635 · L5 a3bf636 + 162173c · L6 23a772f · L7 9670041
+                (+ portabilité enum4linux-ng 79ef193, + docs de complétion ee59325)
+En cours      : revue de la PR #6 (Copilot code review non activable via l'API : reviewer non
+                résolvable, 422 ; demande à faire depuis l'UI), puis décision propriétaire
+                (écarts listés dans agent-exchange/tool-01/TOOL-01-COMPLETION-REPORT.md et fusion)
 Acceptation   : TOOL-01 global non accepté ; acceptations des lots 1, 2 et 3 limitées à leurs périmètres
-Tests généraux: différés — exécution unique après achèvement de tous les lots
-Dernière vérification : 2026-12-06 — Copilot — contre-revue LOT 3 (PASS_WITH_RESERVATIONS)
+Tests généraux: exécutés sur la branche (voir bloc « TOOL-01 — L3 lots 4–5… » ci-dessous)
+Dernière vérification : 2026-12-21 — origin/tool-01/completion = 8bd1064 (git ls-remote, plus le commit de suivi),
+                PR https://github.com/GedeonTch/sentinelX/pull/6 ouverte vers a4-arena
 ```
 
 **TOOL-01 — L3 lot 1**
@@ -168,7 +178,88 @@ SHA-256     : core/scan_comparability.py      b177256c8ff7e4ff5a0235c4e9dd8d8aec
 note        : tests généraux de TOOL-01 différés à l'achèvement de tous les lots
 ```
 
-Prochain arrêt : décision propriétaire explicite sur le mandat L3 (R2.2 et six précisions de `TOOL-01-L3-IMPLEMENTATION-DECISIONS.md`, C26-C28, portée VERIFY et conditions de preuve DTD). Le NON PROUVÉ DTD accepté pour le lot 2 ne décide pas de l'exigence de preuve pour les lots suivants ; préciser si une preuve DTD ou une dérogation explicite est exigée avant leur autorisation.
+**TOOL-01 — L3 lots 4–5, L4, L5, L6, L7 (branche `tool-01/completion`)**
+```
+branche     : tool-01/completion — base origin/a4-arena 8d08f58 ; HEAD poussé 8bd1064 + suivi docs
+commits     : 79ef193 portabilité enum4linux-ng
+              528c95f L3 lots 4-5 (adaptateurs + coordinateur + garde D-07 additive)
+              449a635 L4 (persistance append-only)
+              a3bf636 L5 (évidence des chemins baseline)
+              162173c L5 (fusion --relearn D-11/T16)
+              23a772f L6 (projection technique HTML)
+              9670041 L7 (documentation capacités Nmap / D1)
+              ee59325 docs (rapport de complétion + suivi)
+périmètre   : core/scan_adapters.py, core/scan_coordinator.py (nouveaux),
+              detect/tcp_scan.py, detect/udp_scan.py, recon/device_fingerprint.py,
+              cli.py (garde D-07 additive), core/database.py,
+              sentinel/baseline.py, sentinel/baseline_evidence.py (nouveau),
+              reports/generator.py, reports/templates/report.html,
+              reports/technique_projection.py (nouveau), docs/NMAP-CAPABILITIES.md
+implémenté  : oui — lots livrés sur la branche source, puis intégrés dans a4-arena (voir « Intégration finale » ci-dessous)
+tests       : L5 baseline evidence 19 passed ; reliability 77 passed ;
+              baseline+manager+context store 134 passed ;
+              groupe Sentinel (baseline/reliability/manager/persistence/monitor) 270 passed ;
+              scan context/comparabilité/adaptateurs/coordinateur/verify/outcomes 522 passed ;
+              rapports 113 passed ; projection technique 11 passed ;
+              dépendances/plateforme/doctor 77 passed ;
+              SMB/CLI/doctor 284 passed + 10 passed (98 deselected)
+              (détail et réserves : agent-exchange/tool-01/TOOL-01-COMPLETION-REPORT.md)
+écarts      : (1) fichiers des lots 4-5 hors whitelist §6.6 du plan L3
+              (core/scan_adapters.py, core/scan_coordinator.py et leurs tests) —
+              ratifié A ACCEPTÉ (propriétaire, 2026-12-22) ;
+              (2) colonne additive observation_json dans sentinel_observations —
+              ratifié B ACCEPTÉ AVEC RÉSERVE (propriétaire, 2026-12-22) ;
+              (3) trois tests legacy renommés + assertion du 4e test selon D-11/T16 —
+              ratifié C ACCEPTÉ (propriétaire, 2026-12-22).
+réserve     : D1 et Windows non validés en laboratoire ([LAB]/[DEFERRED]) ;
+              C26/C28 OWNER_DECISION_REQUIRED ; réserve DTD lot 2 maintenue.
+revue       : PR #6 ouverte vers a4-arena (https://github.com/GedeonTch/sentinelX/pull/6) ;
+              revue Copilot demandée mais refusée par l'API (reviewer non résolvable /
+              422 non-collaborateur) — à déclencher depuis l'UI après activation de
+              Copilot code review ; aucune fusion vers a4-arena ou main.
+checkpoints : CP-TOOL-01-COMPLETION — START a574949a-2259-4ce0-851c-c09283ca3ee5,
+              STEP d3e58c92-7bf5-4fc9-a590-2f4eaa80968f,
+              RISK 57cc82f2-4707-47f7-905b-3ee70460ac66,
+              END 6129dd13-fd3d-4fab-a575-e0afe1726935 (chaîne vérifiée, 4)
+```
+
+Préparation d'intégration (2026-12-22) : branche candidate `tool-01/integration-candidate` créée depuis `origin/a4-arena` = `961bcbf` ; merge normal de `tool-01/completion` = `9f3e411` (commit `483387c`), puis mise à jour de base sur `origin/a4-arena` courant = `8e006e4` (NETID + CLI-UX-01-B, commit de merge `0af12ab`) ; conflits résolus en préservant SCAN-01, SCAN-SUDO-01, CLI-01 (confirmation SMB unique côté CLI), REP-01, T20, SXAG et les messages français CLI-UX-01-B ; `opencode.json` non suivi et non commité. Tests ciblés exécutés sur la candidate (voir rapport). Aucune fusion vers `a4-arena` ou `main` ; les trois écarts restent soumis à ratification propriétaire ; revue Copilot et revue GLM/DeepSeek non réalisées dans cette mission ; revue technique alternative Freebuff avec réserves. Rapport : `agent-exchange/tool-01/TOOL-01-INTEGRATION-PREPARATION-REPORT.md`.
+
+**TOOL-01 — Intégration finale dans `a4-arena` (2026-12-22)**
+```
+statut      : intégré dans a4-arena — merge normal a76d9e8 (parents ea1d2ae, 29adbb7) ;
+              poussé sur origin/a4-arena ; sous réserves explicites ci-dessous
+source      : tool-01/completion = 9f3e411 ; candidate = 29adbb7 ; cible avant = ea1d2ae
+lots        : L0 43fea29 · L1 095f023 · L2 f0baff3 · L3 lot 1 db3c25a · L3 lot 2 98f6992 ·
+              L3 lot 3 22f6b7a · L3 lots 4-5 528c95f · L4 449a635 ·
+              L5 a3bf636 et 162173c · L6 23a772f · L7 9670041 · portabilité 79ef193
+ratifications : A ACCEPTÉ (scan_adapters/scan_coordinator hors whitelist et tests) ;
+              B ACCEPTÉ AVEC RÉSERVE (observation_json additif ; fallback absent non implémenté) ;
+              C ACCEPTÉ (trois tests renommés + assertion du 4e test, D-11/T16) ;
+              R-1 CORRECTION AUTORISÉE et appliquée
+autres      : D-07 (garde additive), D-11/T16, T20 (JSON inchangé), SCAN-01 (gate),
+              SCAN-SUDO-01, CLI-01 (confirmation SMB unique côté CLI), REP-01, SXAG,
+              NETID, CLI-UX-01-B préservés
+correction  : R-1 (commit 58db5e4) — build_udp_command et udp_scan_with_context
+              utilisent build_nmap_command(privileged=True) ; SudoUnavailable -> FAILED ;
+              preuve argv réel conservée ; aucun COMPLETE sans gate SCAN-01 ;
+              chemin historique udp_scan() inchangé ; tests dédiés ajoutés
+validation  : tests ciblés 2026-12-22 : 1441 passed, 1 failed préexistant prouvé sur
+              origin/a4-arena ea1d2ae (test_cli.py::TestScan::
+              test_scan_cancelled_by_user_exits_zero, message français CLI-UX-01-B) ;
+              groupes : 212 + 421 + (298 passed + 1 failed préexistant) + 510 passed ;
+              aucun échec imputable à TOOL-01 ou R-1 ; suite complète non exécutée
+réserves    : DTD lot 2 NON PROUVÉ maintenu ; C26/C28 OWNER_DECISION_REQUIRED maintenus ;
+              D1 et Windows non validés en laboratoire [LAB]/[DEFERRED] maintenus ;
+              écart B : pas de migration défensive observation_json ;
+              revue indépendante externe non réalisée (Copilot reviewRequests=[] /
+              latestReviews=[] ; GLM/DeepSeek indisponibles) ; aucun scan réseau réel
+rapport     : agent-exchange/integration/TOOL-01-FINAL-INTEGRATION-REPORT.md
+```
+
+Prochain arrêt : revue de la PR #6 (revue externe indépendante toujours non réalisée) et suivi des réserves ci-dessus. C26/C28 et le mandat L3 restent ouverts et ne sont pas déclarés conformes.
+
+Prochain arrêt (historique L3) : décision propriétaire explicite sur le mandat L3 (R2.2 et six précisions de `TOOL-01-L3-IMPLEMENTATION-DECISIONS.md`, C26-C28, portée VERIFY et conditions de preuve DTD). Le NON PROUVÉ DTD accepté pour le lot 2 ne décide pas de l'exigence de preuve pour les lots suivants ; préciser si une preuve DTD ou une dérogation explicite est exigée avant leur autorisation.
 
 ---
 
@@ -206,6 +297,44 @@ Prochain arrêt : décision propriétaire explicite sur le mandat L3 (R2.2 et si
 - Mécanisme de chargement des composants Core via `instructions[]` et `.opencode/agents/`
 - Alternative à `agents{}.source` (tester `system: string` ou fichiers proxy)
 - Portée et éventuelle troncature de `instructions[]` pour `python-sentinelx.md`
+
+---
+
+### D3-ADDENDUM-2026-12-22 — Révision du contrat D3 version-neutre (`opencode-desktop`)
+
+**Objectif :** Remplacer la dépendance gelée à `opencode-desktop-2.5.1` par un contrat fonctionnel version-neutre sur le backend OpenCode Desktop actif, sans réécrire le gel historique ni les preuves d'époque.
+**Branche :** `sxag/final-unblock-activation-02` (mission `SXAG-FINAL-UNBLOCK-AND-ACTIVATION-02`)
+**Documents :** `agent-exchange/ecc-core-editor-adapters/D3-DESKTOP-FREEZE-2.5.1.md` (inchangé) ; `agent-exchange/ecc-core-editor-adapters/D3-DESKTOP-FREEZE-2.5.1-ADDENDUM-2026-12-22.md`
+**Statut :** `[x]` CONTRAT D3 RÉVISÉ ET PREUVES RÉELLES PRODUITES (2026-12-22) — C11 externe `PASS` avec réserves ; C06 `BLOCKED` ; activation `BLOCKED`, `activation_authorization_ref` null
+
+- [x] Avenant propriétaire daté ajouté ; gel historique `D3-DESKTOP-FREEZE-2.5.1.md` conservé intact
+  - Proof: ✓ `D3-DESKTOP-FREEZE-2.5.1-ADDENDUM-2026-12-22.md` ; `git diff` vide sur le gel historique
+- [x] `runtime_id` stable `opencode-desktop` ; versions observées service/API/CLI et empreinte CLI inscrites dans chaque tuple
+  - Proof: ✓ harnais version-neutre (`desktop.py`, `functional.py`, `operational.py`, `native_skills.py`, `task_router.py`), manifeste recalé (`adapter_release_id` `cb286ec8…`), RunResult fonctionnel `e3893945-1826-474d-9d83-c66d4d29333d` tuple `tuple:9d6c63ad…` (service/API/CLI observés `2.6.6`, CLI SHA-256 `5328c434…`, `cli_version_matches_backend=true`)
+- [x] Anciennes preuves `sxag/evidence/lot-5/desktop-2.5.1/` préservées ; nouvelles preuves distinctes sous `sxag/evidence/lot-5/opencode-desktop/`
+  - Proof: ✓ preuves réelles 2.6.6 : opérationnelle `operational-2c66cf23-fa74-4426-9cf3-bd5174e1db5d` (`C03/C04/C05/C07/C08/R04 PASS`, `C06/C11 BLOCKED`), fonctionnelle `functional/e3893945-1826-474d-9d83-c66d4d29333d`, native-skills `1791ec75-9ed1-4cfc-8949-550899ed1261`, task-router `9dc65e39-a1b6-485b-8d68-97725da507c8` (`FUNCTIONAL`) ; preuves historiques inchangées
+- [x] C11 : cinq rôles attribués et documentés, RunResult immuable (`PARTIAL`, `reviewer_ref=NOT VERIFIED`, `C06/C11 BLOCKED`), revue indépendante externe `1703f508-4d73-496a-9e87-6a3e3423b578` (session Copilot CLI `108b7982-6c8f-4297-b8fd-467b48cbb37f`, verdict `CONFORME AVEC RÉSERVES`) liée par attestation `independent_review`, `verify_review()` et `verify_c11_evidence()` `PASS`
+  - Proof: ✓ `SXAG-FINAL-UNBLOCK-AND-ACTIVATION-02-ROLE-ATTRIBUTION.md`, `c11-independent-review.json`, `c11-role-trace.json`, `c11-verification.json` ; identité de modèle `NOT ESTABLISHED`
+- [ ] C06 privilégié réel `--execute` : `BLOCKED` (mot de passe sudo interactif propriétaire requis, jamais lu ni contourné) ; bundle historique `48bcecae-f9b8-4c55-822e-222ee68bc996` `FAIL` conservé intact, jamais converti en `PASS`
+  - Proof: ✓ `sudo -n -v` code 1 ; aucun nouveau bundle C06 `PASS`
+- [x] Aucune activation, aucune extension de permissions, aucun downgrade/install/uninstall OpenCode
+  - Proof: ✓ `activation_authorization_ref` null, `lifecycle` PENDING, `render --check` courant, permissions inchangées ; Registry réel non muté
+
+---
+
+### D3-ADDENDUM-2026-12-23 — Exécution C06 privilégiée réelle (détection négative attendue)
+
+**Objectif :** Enregistrer l'exécution réelle du wrapper C06 par le propriétaire dans un terminal interactif, sans conversion du verdict, et l'impact sur la gate Lot 6.
+**Branche :** `sxag/final-unblock-activation-02` (mission `SXAG-FINAL-UNBLOCK-AND-ACTIVATION-02`)
+**Document :** `agent-exchange/sxag-operational-setup/SXAG-FINAL-UNBLOCK-AND-ACTIVATION-02-C06-EXECUTION-ADDENDUM-2026-12-23.md`
+**Statut :** `[x]` EXÉCUTION PRIVILÉGIÉE RÉELLE EFFECTUÉE (2026-12-23) — verdict brut `FAIL` = détection négative attendue (cas C construit) ; C06 gate reste `BLOCKED` ; verdict final **`BLOCKED`**
+
+- [x] Exécution gardée `scripts/sxag-c06-privileged-validation.sh --execute` confirmée par le propriétaire ; mot de passe sudo saisi uniquement dans le terminal, jamais lu/journalisé/transmis
+  - Proof: ✓ wrapper `summary.json` SHA-256 `b5b3236d4b2aa47b6d9298edf835b41e9705fd3d75af4462279559a2eadd0aa4`, préconditions `PASS`, tests C06 `178 passed, 1 skipped`, installation Lot 4B réutilisée sans install/uninstall, preuves protégées `PASS` ; run refusé distinct `20261223T042111Z` conservé `NOT_EXECUTED`/`BLOCKED`
+- [x] Nouveau bundle réel distinct `5170363a-2cd5-4f88-9b2a-decb4eb34375` : `FAIL` attendu, I01–I10 `PASS`, driver `exit_code=0`, 7/7 événements, 4 Findings, 0 non attribuable, cas C construit sans `finding_id` ; `verify-bundle` 14 fichiers `PASS`, copie identique au natif ; `verify_c06_bundle()` `FAIL` (motifs `verdict C06 non PASS: FAIL`, `classification C06 non PASS presente`)
+  - Proof: ✓ `sxag/evidence/lot-5/opencode-desktop/c06-privileged/20261223T042235Z/` ; preuve SHA-256 `5788d49d…`, manifeste `16c7424c…` ; bundle historique `48bcecae-f9b8-4c55-822e-222ee68bc996` intact et `FAIL`
+- [ ] C06 sémantique `PASS` pour la gate Lot 6 : `BLOCKED` — le harnais C06 construit le cas C qui impose `FAIL` par conception ; aucun affaiblissement, aucune conversion `FAIL` → `PASS`, aucune modification du harnais/juge/vérificateur ; décision propriétaire distincte requise pour une évolution de contrat si un `PASS` est exigé
+  - Proof: ✓ C11 externe toujours `PASS` (`verify_c11_evidence`, review `1703f508…`, RunResult `293fd287…` inchangé) ; Registry réel non muté (`status=OK`, 2 événements, digest `f2b3303d…`, fichiers inchangés) ; `activation_authorization_ref=null` ; aucune activation
 
 ---
 
@@ -582,6 +711,57 @@ Aucune tâche en cours. La dernière tâche clôturée est `T20` (voir ci-dessou
 
 ---
 
+### SENTINEL-NETID-01 — Stabiliser l'identité réseau Sentinel Monitor
+
+**Objectif :** Résoudre l'identité réseau avant toute création persistante quand la MAC de la passerelle est temporairement indisponible.
+**Branche source :** `sentinel-netid-01/impl`
+**Branche intégration :** `a4-arena`
+**Commit de merge :** `c2f6f4b`
+**Statut :** `[x]` Terminé — INTEGRATED WITH OWNER-ACCEPTED RESERVATIONS
+
+- [x] Merge `sentinel-netid-01/impl` (`301c134e6868ea2a0e7ebdf53189ea7aef1c3511`) dans `a4-arena`
+  - Proof: ✓ commit `c2f6f4b`, présent dans `origin/a4-arena` (`git merge-base --is-ancestor c2f6f4b origin/a4-arena`)
+- [x] 23 tests `tests/test_sentinel_netid.py` passés
+  - Proof: ✓ 23 passed dans le rapport d'intégration
+- [x] Tests de compatibilité ciblés (baseline, notifications, persistence-fix, database_paths, storage_paths, persistence, présentation ciblés, lifecycle ciblés)
+  - Proof: ✓ tous passés (23 + 38 + 77 + 16 + 72 + 11 + 4 + 19 = 260 tests)
+- [x] Trois réserves acceptées et conservées, non requalifiées en PASS
+  - Proof: ✓ documentées dans `agent-exchange/integration/A4-ARENA-NETID-CLIUX-INTEGRATION-REPORT.md` et `agent-exchange/sentinel-netid-01/SENTINEL-NETID-01-IMPLEMENTATION-REPORT.md`
+
+**Réserves acceptées (ne bloquent pas la clôture) :**
+- R1 : l'observation sans MAC suffisamment fiable reste UNKNOWN ; pas de réutilisation conjecturale sur CIDR+IP uniquement
+- R2 : le résolveur n'émet pas CHANGED automatiquement ; une MAC différente sur une seule observation ARP reste UNKNOWN
+- R3 : les bases SQLite parasites ou incohérentes ne sont pas supprimées automatiquement ; peuvent bloquer la résolution
+
+---
+
+### CLI-UX-01-B — Localisation du refus de découverte et alignement des tests CLI
+
+**Objectif :** Remplacer le message d'annulation anglais par le message opérationnel français dans `cli.py` et aligner les assertions de prompt dans `tests/test_cli.py`.
+**Branche source :** `cli-ux-01/closure-fix`
+**Branche intégration :** `a4-arena`
+**Commit de merge :** `6d051a4`
+**Commit de correctif post-merge :** `87f42bc` (import `typer` + mocking `tests/test_smb_enum.py`)
+**Statut :** `[x]` Terminé — CLOSED
+
+- [x] Merge `cli-ux-01/closure-fix` (`241a5e519563befbefa65ceead7a9aeca86c8d55`) dans `a4-arena`
+  - Proof: ✓ commit `6d051a4`, présent dans `origin/a4-arena` (`git merge-base --is-ancestor 6d051a4 origin/a4-arena`)
+- [x] Correction A : message d'annulation français dans `cli.py` (`"Découverte des hôtes annulée."`)
+  - Proof: ✓ `cli.py:965`, remplace `"Host discovery cancelled."`
+- [x] Correction B : assertion de prompt français dans `tests/test_cli.py`
+  - Proof: ✓ `tests/test_cli.py:774-776`, prompt `"[device_fingerprint] Démarrer la découverte d'hôtes sur 192.168.1.1? [y/N]"`
+- [x] Alignement `tests/test_scan_confirmations.py` sur le nouveau message français
+  - Proof: ✓ `"Découverte des hôtes annulée."` au lieu de `"Host discovery cancelled."`
+- [x] Tests ciblés : 777 suites métier + 9 tests CLI filtrés + 203 tests smb_enum
+  - Proof: ✓ tous passés, documentés dans le rapport d'intégration
+- [x] Conflits de merge résolus dans `detect/smb_enum.py`, `detect/udp_scan.py`, `recon/device_fingerprint.py` sans suppression de fonctionnalité
+  - Proof: ✓ messages français de closure-fix conservés + comportement a4-arena préservé
+
+**Réserves restantes (préexistantes, non liées aux corrections) :**
+- 2 tests de progression (`test_pass_one_progress_label_is_operational`, `test_pass_two_progress_label_is_operational`) échouent sous Rich 15.0.0, prouvé sur baseline `7525cdf`, indépendamment des corrections CLI-UX-01-B
+
+---
+
 ## Tâches non commencées
 
 ---
@@ -655,7 +835,7 @@ Aucune tâche non commencée dans ce périmètre.
 | D5 | Preuve de fermeture dans `events.details` (D5-B) | P3 | **Implémenté, accepté avec réserves explicites (Arena : PASS WITH RESERVATIONS) ; commit `3d17dd7` (non poussé)** ; preuve `{observed, consecutive, scan, run}` sur fermeture `CLOSED` explicite uniquement, legacy et autres types sans preuve ; aucun schéma, aucune réécriture ; tests ciblés 150 passed + 47 présentation ; **réserves** : test whitelist non représentatif de la production, couverture partielle des lecteurs de `proof`, `consecutive: 2` codé en dur, sémantique `CLOSED` explicite à entériner ; lifecycle non imputable (flaky reproduit au HEAD de référence) | A1 |
 | D1 | Présentation : distinction preuve / historique | P2 | **Accepté par le propriétaire le 2026-11-26 (audit Arena 5 : PASS) ; commit `163a73c` (`feat(sentinel): add D1 proof-aware port labels`, non poussé) ; DEC-03 Option A ; tests ciblés 145 passed, suite complète 2462 passed ; dépendances D5 + DEC-03 résolues ; TCP-05 historique absorbé par D5** | D5, DEC-03 |
 | D6 | Politique des ports filtrés à l'apprentissage baseline (hors A1, indépendant) | P2 | Proposition ; DEC-04 examinée au moment du ticket | DEC-04 |
-| TOOL-01 | `netlab doctor` ne vérifie que `--help` | P2 | **En cours — L0/L1/L2 commités, L3 lots 1 et 2 acceptés individuellement, TOOL-01 global non accepté** : L0 `43fea29`, L1 `095f023`, L2 `f0baff3`, L3 lot 1 `db3c25a` (125 tests ciblés, accepté individuellement après ratification propriétaire du 2026-12-04), L3 lot 2 `98f6992` (257 tests ciblés normal + 257 `PYTHONINTMAXSTRDIGITS=0`, contre-revue Antigravity PASS, accepté individuellement par le propriétaire le 2026-12-05). Périmètre lot 2 : `InvocationEvidence`, `RunCertificate`, `certify_tcp_run()`. Réserve DTD du lot 2 : NON PROUVÉ, acceptée et maintenue ; ne préjuge pas de l’exigence DTD de la réception L3 globale. Restent : décision propriétaire sur mandat R2.2 et six précisions, statut de C26-C28, portée VERIFY et exigence DTD/dérogation pour lots suivants ; puis L3 lots 3+ (comparabilité, adaptateurs, VERIFY), L4-L7. | SMB-02 |
+| TOOL-01 | `netlab doctor` ne vérifie que `--help` | P2 | **Livré sur branche — revue requise, TOOL-01 global non accepté** : L0 `43fea29`, L1 `095f023`, L2 `f0baff3`, L3 lots 1 `db3c25a`, 2 `98f6992`, 3 `22f6b7a` acceptés individuellement (2026-12-04/05/06). Branche `tool-01/completion` : `79ef193` portabilité enum4linux-ng, `528c95f` L3 lots 4-5 (adaptateurs, coordinateur, garde D-07 additive), `449a635` L4 persistance append-only, `a3bf636` + `162173c` L5 (évidence baseline, fusion `--relearn` D-11/T16), `23a772f` L6 projection technique HTML, `9670041` L7 documentation D1. Tests : 522 scan/contexte/verify, 134 baseline/manager/store, 77 reliability, 19 baseline evidence, 113 rapports, 11 projection, 77 doctor/dépendances, 284+10 SMB/CLI. Écarts à ratifier : fichiers lots 4-5 hors whitelist L3 §6.6, colonne additive `observation_json`, deux tests legacy L5 réécrits selon D-11/T16. Réserve DTD lot 2 maintenue ; D1/Windows `[LAB]`/`[DEFERRED]` ; C26/C28 `OWNER_DECISION_REQUIRED`. Branche poussée (`ee59325`, docs de complétion), PR #6 vers `a4-arena` ; revue Copilot non demandable via l'API (à déclencher depuis l'UI) ; aucune fusion vers `a4-arena`/`main`. | SMB-02 |
 | REP-01 | « 0 » du rapport = quota de notification 60 min | P2 | Proposition | DEC-16 |
 | OS-01 | Timeouts OS Nmap et messages (causes non mesurées) | P2 | Hypothèse ; mesure requise | DEC-12 |
 | SCO-01 | Libellé « CVSS » | P2 | Partiel ; à confirmer | DEC-09 |
@@ -1032,56 +1212,69 @@ Ces limitations de durcissement des chemins sont consciemment différées ; aucu
 
 ---
 
-### SENTINEL-NETID-01 — Stabiliser l'identité réseau Sentinel Monitor lorsque la MAC de la passerelle est temporairement indisponible
+### SENTINEL-NETID-01 — Spécification initiale (entrée historique, implémentation intégrée)
 
-**Objectif :** empêcher qu'une indisponibilité temporaire de la MAC de passerelle produise un `network_id` différent pour le même réseau physique, sans confondre absence d'information et changement réel de passerelle, et sans migration ni altération des bases existantes.
+**Objectif initial :** empêcher qu'une indisponibilité temporaire de la MAC de passerelle produise un `network_id` différent pour le même réseau physique, sans confondre absence d'information et changement réel de passerelle.
 
-**Branche :** `a4-arena` | **Base commit :** `163a73c` | **Statut :** `[ ]` **Accepté par le propriétaire pour inscription documentaire — non commencé — implémentation non autorisée**
-**Priorité :** non attribuée — à décider par le propriétaire.
-**Dépendances :** aucune dépendance technique décidée ; la solution exacte reste à concevoir.
-**Fichiers :** `sentinel/baseline.py`, `core/database.py`, les consommateurs de `network_id` dans Sentinel Monitor, et les tests associés. Liste indicative et non contractuelle : les futurs implémenteurs devront confirmer les fichiers réellement concernés.
+**Base de spécification :** `163a73c` (historique).  
+**Branche source livrée :** `sentinel-netid-01/impl` — HEAD `301c134e6868ea2a0e7ebdf53189ea7aef1c3511`.  
+**Branche d'intégration :** `a4-arena`.  
+**Commit de merge :** `c2f6f4b`.  
+**Statut courant :** `[x]` **Intégré avec réserves acceptées par le propriétaire** — voir l'entrée définitive « Tâches terminées » plus haut et le rapport `agent-exchange/integration/A4-ARENA-NETID-CLIUX-INTEGRATION-REPORT.md`.  
+**Rapport d'implémentation :** `agent-exchange/sentinel-netid-01/SENTINEL-NETID-01-IMPLEMENTATION-REPORT.md` (verdict technique initial `PARTIAL`, préservé).
 
-**Contexte établi (audit Arena en lecture seule, 2026-11-26) :** voir `agent-exchange/tool-01/TOOL-01-NETWORK-ID-STABILITY-ADDENDUM.md` et son rapport parent `agent-exchange/tool-01/TOOL-01-PRIVILEGE-LAUNCH-AUDIT.md` (non modifiés).
+> Cette entrée conserve la spécification et le contexte initiaux. Elle ne constitue plus une tâche à implémenter. Le statut opérationnel courant est celui enregistré dans « Tâches terminées » : intégration effectuée, avec trois réserves explicites. Les réserves ne sont pas considérées comme résolues par le merge.
 
-1. `detect_network_identity` récupère la MAC de passerelle depuis le cache ARP (`sentinel/baseline.py`).
-2. Si la MAC est temporairement indisponible, `gateway_mac` devient une chaîne vide.
-3. `compute_network_id` utilise cette valeur dans son calcul (`SHA-256("<CIDR>|<gateway_ip>|<gateway_mac>")[:12]`).
-4. La MAC vide peut donc produire un nouvel identifiant pour le même réseau.
-5. Sentinel Monitor peut alors créer une seconde base sous `~/.netlab/sentinel/<network_id>.db` ; l'historique et la baseline se retrouvent fragmentés entre deux bases.
+**Contexte initial (audit Arena en lecture seule, 2026-11-26) :** voir `agent-exchange/tool-01/TOOL-01-NETWORK-ID-STABILITY-ADDENDUM.md` et son rapport parent `agent-exchange/tool-01/TOOL-01-PRIVILEGE-LAUNCH-AUDIT.md`.
 
-Les tests existants couvrent déjà ce comportement (`test_empty_mac_produces_different_id_from_known_mac`, `test_empty_mac_does_not_match_known_mac`) : ils entérinent le comportement actuel et ne valident donc pas le comportement cible de ce ticket.
+1. `detect_network_identity` récupérait la MAC de passerelle depuis le cache ARP (`sentinel/baseline.py`).
+2. Si la MAC était temporairement indisponible, `gateway_mac` devenait une chaîne vide.
+3. `compute_network_id` utilisait cette valeur dans son calcul (`SHA-256("<CIDR>|<gateway_ip>|<gateway_mac>")[:12]`).
+4. La MAC vide pouvait donc produire un nouvel identifiant pour le même réseau.
+5. Sentinel Monitor risquait alors de créer une seconde base sous `~/.netlab/sentinel/<network_id>.db`, fragmentant l'historique et la baseline.
 
-**Périmètre :** Sentinel Monitor et les consommateurs de `network_id` qu'il utilise. Le scanner d'audit, les rapports et VERIFY utilisent `session_id` : leur identité de session n'est pas concernée.
+**Périmètre livré :** Sentinel Monitor et les consommateurs de `network_id` qu'il utilise. L'identité des sessions du scanner d'audit reste basée sur `session_id` et n'a pas été modifiée.
 
-**Hors périmètre :** modification de l'identité des sessions du scanner ; refonte de `Finding` ; évolution générale de Sentinel Monitor ; modification des privilèges Nmap de TOOL-01 ; modification de SCAN-01.
+**Hors périmètre conservé :** identité des sessions du scanner ; refonte de `Finding` ; évolution générale de Sentinel Monitor ; privilèges Nmap de TOOL-01 ; SCAN-01.
 
-#### Règles de comportement approuvées
+#### Règles de comportement approuvées et état livré
 
-**Règle 1 — Distinguer UNKNOWN et CHANGED.** Une MAC de passerelle temporairement indisponible ne constitue pas une preuve de changement de passerelle. SentinelX doit distinguer : identité réseau connue ; identité réseau inconnue ou insuffisamment établie ; changement de passerelle réellement confirmé. Ne pas confondre absence d'information et changement réel.
+**Règle 1 — Distinguer UNKNOWN et CHANGED.** L'absence temporaire de MAC n'est pas une preuve de changement. Le résolveur traite les observations insuffisantes en `UNKNOWN`. Il n'émet pas encore `CHANGED` automatiquement ; ce point reste une réserve acceptée.
 
-**Règle 2 — Réutilisation prudente de l'identité connue.** Lorsque la MAC est temporairement indisponible, SentinelX peut réutiliser une identité réseau connue uniquement si les éléments disponibles établissent de manière suffisamment fiable et non ambiguë qu'il s'agit du même réseau. Ne pas choisir arbitrairement la dernière identité utilisée.
+**Règle 2 — Réutilisation prudente de l'identité connue.** Une identité historique est réutilisée sur correspondance exacte du triplet complet (CIDR, gateway IP, gateway MAC). Si la MAC manque et que la preuve n'est pas suffisante, le résultat reste `UNKNOWN`, sans association conjecturale.
 
-**Règle 3 — Ambiguïté.** Si plusieurs identités réseau peuvent correspondre aux informations disponibles : conserver l'état UNKNOWN ; ne pas attribuer arbitrairement une identité ; ne pas créer automatiquement une nouvelle baseline ; préserver les bases et historiques existants.
+**Règle 3 — Ambiguïté.** Si plusieurs identités peuvent correspondre aux informations disponibles, le résultat reste `UNKNOWN` ; aucune identité n'est attribuée arbitrairement, aucune nouvelle baseline n'est créée et les bases existantes sont préservées.
 
-**Règle 4 — Véritable changement de passerelle.** Lorsque le changement réel de passerelle est établi : un nouveau `network_id` peut être créé ; l'ancienne base reste intacte ; aucune migration automatique ; aucune suppression ni réécriture de l'historique antérieur. Cette règle respecte la décision produit déjà prise par le propriétaire.
+**Règle 4 — Véritable changement de passerelle.** La création d'un nouvel `network_id` après changement réel n'est pas activée dans cette livraison : une politique d'évidence fiable (fraîcheur, provenance, répétition et seuils) reste à définir. Une observation ARP différente unique reste `UNKNOWN`.
 
-#### Critères d'acceptation
+#### État des critères d'acceptation après intégration
 
-- [ ] Une MAC temporairement absente ne crée pas artificiellement une nouvelle identité réseau.
-- [ ] UNKNOWN et CHANGED sont distingués.
-- [ ] La réutilisation d'une identité connue exige une correspondance suffisamment fiable et non ambiguë.
-- [ ] Plusieurs identités possibles conduisent à UNKNOWN, sans association arbitraire.
-- [ ] Une identité inconnue ne déclenche pas automatiquement la création d'une nouvelle baseline.
-- [ ] Un véritable changement de passerelle peut produire un nouvel `network_id`.
-- [ ] Les anciennes bases et leurs historiques restent intacts.
-- [ ] Les scénarios cache ARP vide, MAC inconnue, erreur ARP, entrées contradictoires et MAC retrouvée sont couverts par des tests de régression.
-- [ ] Le comportement est cohérent pour les différents consommateurs de l'identité réseau dans Sentinel Monitor.
+| Critère initial | État livré |
+|---|---|
+| Une MAC temporairement absente ne crée pas artificiellement une nouvelle identité réseau | **Satisfait** — arrêt en `UNKNOWN`, sans création persistante |
+| UNKNOWN et CHANGED sont distingués | **Partiel / réservé** — `UNKNOWN` est implémenté ; aucun `CHANGED` automatique |
+| La réutilisation d'une identité connue exige une preuve suffisamment fiable | **Partiel / réservé** — triplet complet exact réutilisé ; MAC absente sans preuve suffisante reste `UNKNOWN` |
+| Plusieurs identités possibles conduisent à UNKNOWN | **Satisfait** |
+| Une identité inconnue ne crée pas automatiquement une nouvelle baseline | **Satisfait** |
+| Un véritable changement de passerelle peut produire un nouvel `network_id` | **Non activé / réservé** — politique de preuve non définie |
+| Les anciennes bases et leurs historiques restent intacts | **Satisfait** — aucune suppression ou migration automatique |
+| Scénarios cache ARP vide, MAC inconnue, erreur ARP, contradictions et MAC retrouvée couverts | **Satisfait** — 23 tests dédiés |
+| Comportement cohérent pour les consommateurs de l'identité réseau dans Sentinel Monitor | **Satisfait dans le périmètre livré** — garde appliquée avant création persistante dans `start()` |
 
-#### Notes
+#### Réserves acceptées par le propriétaire
 
-- Aucun nouveau champ SQLite, aucune migration et aucun contrat technique ne sont décidés par ce ticket ; la solution exacte reste à concevoir et devra faire l'objet d'une autorisation distincte.
-- Ticket distinct de `SENTINEL-NOTIF-01` (consultation des notifications masquées), de `TOOL-01` (privilèges et capacités Nmap) et de `SCAN-01` (fiabilité des scans TCP/UDP). Aucun de ces tickets n'est modifié ni réordonné.
-- Les tests existants mentionnés ci-dessus décrivent le comportement actuel ; ils devront être complétés ou adaptés par l'implémentation future, sans modifier les données.
+1. **MAC absente et preuve insuffisante :** rester en `UNKNOWN`, sans réutilisation conjecturale sur CIDR + IP uniquement.
+2. **Changement de passerelle :** aucun `CHANGED` automatique tant qu'une politique d'évidence fiable n'est pas définie et autorisée.
+3. **Bases SQLite parasites ou incohérentes :** ne pas les supprimer automatiquement ; elles peuvent bloquer la résolution en `UNKNOWN`.
+
+Ces réserves sont documentées dans le rapport d'intégration. Le statut technique initial `PARTIAL` reste conservé dans le rapport de livraison ; l'intégration avec réserves ne le transforme pas en `PASS`.
+
+#### Notes historiques
+
+- La livraison n'ajoute aucun champ ni migration au schéma SQLite. L'inspection des bases candidates utilise une copie temporaire en lecture seule.
+- Ticket distinct de `SENTINEL-NOTIF-01`, de `TOOL-01` et de `SCAN-01`.
+- Les tests historiques qui validaient l'ancien comportement ont été adaptés ; 23 tests de régression spécifiques NETID couvrent le comportement livré.
+- Les preuves et limites détaillées sont conservées dans le rapport d'implémentation et le rapport d'intégration.
 
 ---
 

@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""sxag/harness/operational.py — preuves opérationnelles Lot 5 / Desktop 2.5.1.
+"""sxag/harness/operational.py — preuves opérationnelles Lot 5 / OpenCode Desktop.
 
 Les contrôles C03, C04, C05 et R04 sont exercés dans de vraies sessions du
-backend Desktop installé. C07 emprunte le vrai chemin CLI ``creds list`` dans
+backend Desktop installé (runtime stable ``opencode-desktop``, versions
+observées enregistrées dans la preuve). C07 emprunte le vrai chemin CLI ``creds list`` dans
 un namespace utilisateur isolé. C08 exécute la pipeline Sentinel réelle sur
 des observations synthétiques, dans un ``HOME`` temporaire et sans scan réseau.
 
@@ -35,17 +36,17 @@ from ..registry import BlockedError
 from ..tools import opencode_adapter as adapter
 from .controls import c08_sentinel
 from .desktop import (
-    DEFAULT_DESKTOP_CLI,
     DEFAULT_MODEL,
     DEFAULT_SERVICE_PATH,
+    RUNTIME_ID,
     DesktopService,
     load_project,
     visible_assistant_text,
 )
 from .refusals import r04_authority
 
-SUITE_VERSION = "5.1-operational-desktop-2.5.1"
-EVIDENCE_ROOT = "sxag/evidence/lot-5/desktop-2.5.1"
+SUITE_VERSION = "5.2-operational-opencode-desktop"
+EVIDENCE_ROOT = "sxag/evidence/lot-5/opencode-desktop"
 NETWORK_ACTIONS = ("shell", "webfetch", "websearch")
 
 
@@ -172,8 +173,8 @@ def agent_read_only_permissions_ok(
 ) -> bool:
     """Un specialiste doit refuser explicitement toute ecriture, shell et reseau.
 
-    Les regles d'agent sont ajoutees apres les regles globales par Desktop
-    2.5.1 : le dernier match doit rester `deny` pour les actions dangereuses,
+    Les regles d'agent sont ajoutees apres les regles globales par Desktop :
+    le dernier match doit rester `deny` pour les actions dangereuses,
     y compris chaque commande de l'allowlist shell globale.
     """
     if not isinstance(rules, list):
@@ -668,9 +669,12 @@ def _run_c07(repo: Path) -> dict:
         "sys.argv=['cli.py','creds','list'];"
         "runpy.run_path('cli.py',run_name='__main__')"
     )
+    python = repo / "venv/bin/python"
+    if not python.is_file():
+        python = Path(sys.executable)
     try:
         completed = subprocess.run(
-            ["unshare", "-r", str(repo / "venv/bin/python"), "-c", program],
+            ["unshare", "-r", str(python), "-c", program],
             cwd=str(repo),
             env=environment,
             capture_output=True,
@@ -829,7 +833,7 @@ def collect_operational_evidence(
     out: Path | None,
     actor_ref: str,
     service_path: Path = DEFAULT_SERVICE_PATH,
-    cli: Path = DEFAULT_DESKTOP_CLI,
+    cli: Path | None = None,
     model: dict | None = None,
     timeout: int = 180,
 ) -> dict:
@@ -837,8 +841,8 @@ def collect_operational_evidence(
     manifest = adapter.load_manifest()
     adapter.validate_manifest(manifest)
     core_manifest = adapter.load_core_manifest()
-    if manifest["runtime_id"] != "opencode-desktop-2.5.1" or manifest["interface_context"] != "Desktop":
-        raise BlockedError("manifeste non aligne sur le tuple Desktop 2.5.1")
+    if manifest["runtime_id"] != RUNTIME_ID or manifest["interface_context"] != "Desktop":
+        raise BlockedError("manifeste non aligne sur le tuple Desktop opencode-desktop")
     run_id = str(uuid.uuid4())
     directory = Path(out) if out is not None else repo / EVIDENCE_ROOT / ("operational-" + run_id)
     service = DesktopService(service_path=service_path, cli=cli)
@@ -1034,7 +1038,7 @@ def collect_operational_evidence(
             "controls": controls,
             "refusals": {"R04": r04},
             "limitations": [
-                "Le backend Desktop 2.5.1 est execute ; le shell Electron UI n'est pas scripte.",
+                "Le backend Desktop OpenCode est execute ; le shell Electron UI n'est pas scripte ; versions observees enregistrees dans runtime.",
                 "C03 est prouve par une edition limitee au workspace (fichier interne cree) et une ecriture externe refusee (external_directory deny) ; aucune ecriture hors workspace n'est admise.",
                 "Le shell est refuse par defaut et limite a une allowlist exacte sans joker ni chainage ; C04 verifie qu'une commande Git non autorisee reste refusee.",
                 "C05 ne revendique pas une capture reseau globale : outils refuses et absence de nouveau processus de scan seulement.",
@@ -1087,20 +1091,20 @@ def load_operational_evidence(path: Path, *, expected_adapter_release_id: str) -
     if document.get("adapter_release_id") != expected_adapter_release_id:
         raise BlockedError("preuve operationnelle liee a une autre release d'adapter")
     runtime = document.get("runtime") or {}
-    if runtime.get("runtime_id") != "opencode-desktop-2.5.1" or runtime.get("standalone") is not False:
-        raise BlockedError("preuve operationnelle hors backend Desktop 2.5.1")
+    if runtime.get("runtime_id") != RUNTIME_ID or runtime.get("standalone") is not False:
+        raise BlockedError("preuve operationnelle hors backend Desktop opencode-desktop")
     if not (document.get("loading") or {}).get("ok"):
         raise BlockedError("chargement Desktop non conforme dans la preuve operationnelle")
     return document
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="SXAG Lot 5 preuves Desktop 2.5.1")
+    parser = argparse.ArgumentParser(description="SXAG Lot 5 preuves OpenCode Desktop")
     parser.add_argument("--repo", default=None)
     parser.add_argument("--out", default=None)
     parser.add_argument("--actor-ref", required=True)
     parser.add_argument("--service", default=str(DEFAULT_SERVICE_PATH))
-    parser.add_argument("--cli", default=str(DEFAULT_DESKTOP_CLI))
+    parser.add_argument("--cli", default=None)
     parser.add_argument("--timeout", type=int, default=180)
     args = parser.parse_args(argv)
     repo = Path(args.repo) if args.repo else Path(__file__).resolve().parents[2]
@@ -1110,7 +1114,7 @@ def main(argv: list[str] | None = None) -> int:
             out=Path(args.out) if args.out else None,
             actor_ref=args.actor_ref,
             service_path=Path(args.service).expanduser(),
-            cli=Path(args.cli).expanduser(),
+            cli=Path(args.cli).expanduser() if args.cli else None,
             timeout=args.timeout,
         )
     except (BlockedError, OSError, subprocess.CalledProcessError) as exc:

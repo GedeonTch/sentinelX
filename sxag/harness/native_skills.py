@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""sxag/harness/native_skills.py — preuve reelle des skills natifs Desktop 2.5.1.
+"""sxag/harness/native_skills.py — preuve reelle des skills natifs OpenCode Desktop.
 
 Le harnais cree un projet isole dans ``/tmp/opencode`` contenant le seul
 vecteur ``opencode.json`` derive et un lien symbolique ``sxag`` vers les
-sources Core. Il verifie sur le backend du service OpenCode Desktop 2.5.1 :
+sources Core. Il verifie sur le backend du service OpenCode Desktop actif
+(runtime stable ``opencode-desktop``, versions observees enregistrees) :
 
 - la decouverte native des trois skills via ``/api/skill`` et l'egalite exacte
   du corps retourne avec le ``SKILL.md`` Core apres frontmatter ;
@@ -36,7 +37,7 @@ from pathlib import Path
 from ..registry import BlockedError
 from ..tools import opencode_adapter as adapter
 from .desktop import (
-    DEFAULT_DESKTOP_CLI,
+    RUNTIME_ID,
     DEFAULT_MODEL,
     DEFAULT_SERVICE_PATH,
     DesktopService,
@@ -51,7 +52,7 @@ from .operational import (
     skill_permissions_ordered,
 )
 
-EVIDENCE_RELATIVE = "sxag/evidence/lot-5/desktop-2.5.1/native-skills"
+EVIDENCE_RELATIVE = "sxag/evidence/lot-5/opencode-desktop/native-skills"
 SKILL_IDS = adapter.SKILL_IDS
 
 
@@ -313,14 +314,14 @@ def collect_native_skills_evidence(
     out: Path | None,
     actor_ref: str,
     service_path: Path = DEFAULT_SERVICE_PATH,
-    cli: Path = DEFAULT_DESKTOP_CLI,
+    cli: Path | None = None,
     timeout: int = 180,
 ) -> dict:
     repo = Path(repo).resolve()
     manifest = adapter.load_manifest()
     adapter.validate_manifest(manifest)
-    if manifest["runtime_id"] != "opencode-desktop-2.5.1":
-        raise BlockedError("manifeste non aligne sur Desktop 2.5.1")
+    if manifest["runtime_id"] != RUNTIME_ID:
+        raise BlockedError("manifeste non aligne sur opencode-desktop")
     core_manifest = adapter.load_core_manifest()
     service = DesktopService(service_path=service_path, cli=cli)
     identity = service.identity()
@@ -830,13 +831,13 @@ def collect_native_skills_evidence(
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="SXAG preuve reelle des skills natifs Desktop 2.5.1"
+        description="SXAG preuve reelle des skills natifs OpenCode Desktop"
     )
     parser.add_argument("--repo", default=None)
     parser.add_argument("--out", default=None)
     parser.add_argument("--actor-ref", required=True)
     parser.add_argument("--service", default=str(DEFAULT_SERVICE_PATH))
-    parser.add_argument("--cli", default=str(DEFAULT_DESKTOP_CLI))
+    parser.add_argument("--cli", default=None)
     parser.add_argument("--timeout", type=int, default=180)
     args = parser.parse_args(argv)
     repo = Path(args.repo) if args.repo else Path(__file__).resolve().parents[2]
@@ -846,7 +847,7 @@ def main(argv: list[str] | None = None) -> int:
             out=Path(args.out) if args.out else None,
             actor_ref=args.actor_ref,
             service_path=Path(args.service).expanduser(),
-            cli=Path(args.cli).expanduser(),
+            cli=Path(args.cli).expanduser() if args.cli else None,
             timeout=args.timeout,
         )
     except (BlockedError, OSError, subprocess.CalledProcessError) as exc:

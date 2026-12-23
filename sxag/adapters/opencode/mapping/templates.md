@@ -27,5 +27,5 @@ vecteur unique `opencode.json`.
 ## Etat
 
 `PARTIAL / FUNCTIONAL` pour le chargement des trois textes (inclus dans les 10
-entrees chargees sur le backend Desktop 2.5.1). Leur utilisation effective
+entrees chargees sur le backend OpenCode Desktop). Leur utilisation effective
 par un agent n'est pas testee.

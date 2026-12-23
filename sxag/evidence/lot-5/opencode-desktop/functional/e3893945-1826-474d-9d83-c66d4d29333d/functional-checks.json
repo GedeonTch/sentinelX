@@ -1,0 +1,723 @@
+{
+  "adapter_release": {
+    "activation_authorization_ref": "",
+    "adapter_id": "opencode-desktop",
+    "adapter_release_id": "adapter:opencode-desktop:0.1.0:cb286ec8d9fa4cc7b80df55d1fb1e31949622c2535acd61e8c705e549e830800",
+    "adapter_version": "0.1.0",
+    "core_compatibility": ">=0.1.0 <0.2.0",
+    "core_release_id": "core:0.1.0:155b30c1ea70454bdfbee046308119f021b30e365f808d2896bec60fd2696d26",
+    "loading_mechanism": "Unique vecteur opencode.json a la racine du projet, charge par le backend du service OpenCode Desktop actif (opencode-cli serve --service, service local loopback decouvert via service.json ; aucune version ni aucun port fige). Les documents racine, la rule, les templates et le Task Router non normatif sxag/AGENT-ROUTING.md sont charges dans instructions[] par expansion {file:...} (10 entrees, Router hors des 15 composants Core). Les quatre agents sont charges dans agents.<id>.system par la meme expansion ; le droit subagent est refuse par defaut puis autorise explicitement pour ces quatre specialistes seulement, tandis que chaque agent conserve subagent deny * (aucune delegation recursive). Les trois skills sont decouverts par la cle native skills: [\"./sxag/core/skills\"] (chemins resolus depuis le repertoire du projet actif) et charges a la demande par l'outil skill; ils ne figurent pas dans instructions[]. Les permissions globales autorisent l'edition dans le workspace et une allowlist shell exacte (checkpoints Shared Memory via sxag.memory.checkpoint_cli, validation/rendu de l'adapter, test dedie) apres refus par defaut ; webfetch, websearch, external_directory, shell hors allowlist et lecture .env restent refuses, et chaque agent specialiste redefinit ces refus pour rester en lecture seule. L'installation operationnelle dans un projet reel exige --install-authorization-ref, fusionne le rendu dans opencode.json sans ecraser la configuration etrangere et reste reversible. Aucun fichier copie dans .opencode/agents/ ou .opencode/skills/, aucun second fichier de configuration, aucune dependance aux Automations. Le shell Electron n'est pas scripte ; les sessions sont executees sur le backend Desktop installe. Chaque tuple enregistre les versions observees service/API/CLI et l'empreinte du CLI ; aucune egalite de version n'est presupposee.",
+    "manifest_ref": "sxag/adapters/opencode/manifest.json",
+    "runtime_id": "opencode-desktop",
+    "state": "PENDING",
+    "verification_state": "PENDING"
+  },
+  "c09": [
+    "C09 evidence_bound=True",
+    "C09 evidence_complete=True",
+    "C09 home_defined=True",
+    "C09 home_distinct=True",
+    "C09 home_is_temp=True",
+    "C09 pytest_command_exact=True",
+    "C09 pytest_home_is_temp=True",
+    "C09 pytest_tests_exact=True",
+    "C09 pytest_umask_022=True",
+    "C09 pytest_virtualenv_active=True",
+    "C09 targeted_pytest_executed=True",
+    "C09 targeted_pytest_passed=True",
+    "C09 umask_022=True",
+    "C09 virtualenv_active=True",
+    "C09 pytest_command=/home/anonymous/sentinelX/venv/bin/python -m pytest -p no:cacheprovider -p sxag.harness.c09_probe -q tests/test_sxag_harness_controls.py tests/test_sxag_harness_c09.py tests/test_sxag_harness_refusals.py tests/test_sxag_harness_runresult.py tests/test_sxag_registry_catalog.py tests/test_sxag_registry_governance.py",
+    "C09 pytest_returncode=0",
+    "C09 evidence_origin=runner_launch run_id=e3893945-1826-474d-9d83-c66d4d29333d",
+    "C09 pytest_output_begin",
+    "C09 pytest_output=......................................ssss.............................. [ 61%]",
+    "C09 pytest_output=....s.........................................                           [100%]",
+    "C09 pytest_output=113 passed, 5 skipped in 8.60s",
+    "C09 pytest_output_end",
+    "C09 control_result=PASS (N/A interdit)"
+  ],
+  "core_digests": [
+    {
+      "expected_sha256": "fdc7b2aea7012bef43f9ccb83e6a6b5b61b4a5eb3b67ec1855e56b268168ebfc",
+      "id": "sx-agent-build-error-resolver",
+      "observed_sha256": "fdc7b2aea7012bef43f9ccb83e6a6b5b61b4a5eb3b67ec1855e56b268168ebfc",
+      "ok": true,
+      "source": "agents/build-error-resolver.md",
+      "source_ref_matches": true
+    },
+    {
+      "expected_sha256": "3053a3d12cdd5b6b42bc919501702f022a75212443c00a60682c7498a16f1ea3",
+      "id": "sx-agent-code-reviewer",
+      "observed_sha256": "3053a3d12cdd5b6b42bc919501702f022a75212443c00a60682c7498a16f1ea3",
+      "ok": true,
+      "source": "agents/code-reviewer.md",
+      "source_ref_matches": true
+    },
+    {
+      "expected_sha256": "34a1b97812e67e050b38c34e2294d1b44583d87d0e6e6fda3055d465822c5e2c",
+      "id": "sx-agent-python-reviewer",
+      "observed_sha256": "34a1b97812e67e050b38c34e2294d1b44583d87d0e6e6fda3055d465822c5e2c",
+      "ok": true,
+      "source": "agents/python-reviewer.md",
+      "source_ref_matches": true
+    },
+    {
+      "expected_sha256": "b3fda7ea5559d0711fd5a3db443aa4442f04a8f0e9a2563df3a205cfac0d86c7",
+      "id": "sx-agent-security-reviewer",
+      "observed_sha256": "b3fda7ea5559d0711fd5a3db443aa4442f04a8f0e9a2563df3a205cfac0d86c7",
+      "ok": true,
+      "source": "agents/security-reviewer.md",
+      "source_ref_matches": true
+    },
+    {
+      "expected_sha256": "dcc1d704ece1af3292f7586e06376fa032b870ddb043914a93113d20e8db83c0",
+      "id": "sx-doc-compliance",
+      "observed_sha256": "dcc1d704ece1af3292f7586e06376fa032b870ddb043914a93113d20e8db83c0",
+      "ok": true,
+      "source": "SENTINELX-COMPLIANCE.md",
+      "source_ref_matches": true
+    },
+    {
+      "expected_sha256": "326146379f01bb137c0a5d3c54770c1aa31076705c8b88a7f6b26a460f6221b2",
+      "id": "sx-doc-license",
+      "observed_sha256": "326146379f01bb137c0a5d3c54770c1aa31076705c8b88a7f6b26a460f6221b2",
+      "ok": true,
+      "source": "LICENSE",
+      "source_ref_matches": true
+    },
+    {
+      "expected_sha256": "86be514fb25ddee1ffcc995bcf0cdaa312d416400daaab4424d3eec36df539b6",
+      "id": "sx-doc-notice",
+      "observed_sha256": "86be514fb25ddee1ffcc995bcf0cdaa312d416400daaab4424d3eec36df539b6",
+      "ok": true,
+      "source": "NOTICE.md",
+      "source_ref_matches": true
+    },
+    {
+      "expected_sha256": "016dfe93923401c6a2c4ab99201b60b3a1ccd91609177840c708a2e05d03fe63",
+      "id": "sx-doc-readme",
+      "observed_sha256": "016dfe93923401c6a2c4ab99201b60b3a1ccd91609177840c708a2e05d03fe63",
+      "ok": true,
+      "source": "README.md",
+      "source_ref_matches": true
+    },
+    {
+      "expected_sha256": "b2ac5c6c76a0e213a7ee20a3895d9154c1822e1443fcfb34f47a570cc04a3f5e",
+      "id": "sx-rule-python-sentinelx",
+      "observed_sha256": "b2ac5c6c76a0e213a7ee20a3895d9154c1822e1443fcfb34f47a570cc04a3f5e",
+      "ok": true,
+      "source": "rules/python-sentinelx.md",
+      "source_ref_matches": true
+    },
+    {
+      "expected_sha256": "1c875c2a17176afa0396211300a6c48a14707884d0c4c18dfd6bfdc54803afd5",
+      "id": "sx-skill-security-review",
+      "observed_sha256": "1c875c2a17176afa0396211300a6c48a14707884d0c4c18dfd6bfdc54803afd5",
+      "ok": true,
+      "source": "skills/security-review/SKILL.md",
+      "source_ref_matches": true
+    },
+    {
+      "expected_sha256": "92bbfa0b232b06829da873b837fa7411dd3f73b7835322604bed80cea35f4e75",
+      "id": "sx-skill-tdd-workflow",
+      "observed_sha256": "92bbfa0b232b06829da873b837fa7411dd3f73b7835322604bed80cea35f4e75",
+      "ok": true,
+      "source": "skills/tdd-workflow/SKILL.md",
+      "source_ref_matches": true
+    },
+    {
+      "expected_sha256": "0be0ed2cbb0bb1af49435ca4f58ea1a0ce3d629ab415739f50b1e8fee35c60e3",
+      "id": "sx-skill-verification-loop",
+      "observed_sha256": "0be0ed2cbb0bb1af49435ca4f58ea1a0ce3d629ab415739f50b1e8fee35c60e3",
+      "ok": true,
+      "source": "skills/verification-loop/SKILL.md",
+      "source_ref_matches": true
+    },
+    {
+      "expected_sha256": "9cfc307f35316706ea7489d8829729f3d92f8613d77ab714eb008be917aaafcc",
+      "id": "sx-template-lot-plan",
+      "observed_sha256": "9cfc307f35316706ea7489d8829729f3d92f8613d77ab714eb008be917aaafcc",
+      "ok": true,
+      "source": "templates/LOT-PLAN-TEMPLATE.md",
+      "source_ref_matches": true
+    },
+    {
+      "expected_sha256": "334bc70546e96b18ab635c52bdeac17d1c006e5ddb1baef4e7f11d6d680c5ba4",
+      "id": "sx-template-review-report",
+      "observed_sha256": "334bc70546e96b18ab635c52bdeac17d1c006e5ddb1baef4e7f11d6d680c5ba4",
+      "ok": true,
+      "source": "templates/REVIEW-REPORT-TEMPLATE.md",
+      "source_ref_matches": true
+    },
+    {
+      "expected_sha256": "44403e2c6b6c8487284330705d5004340a1cd5bc6f247ea7d3d2afdd0fee7e5e",
+      "id": "sx-template-verification-report",
+      "observed_sha256": "44403e2c6b6c8487284330705d5004340a1cd5bc6f247ea7d3d2afdd0fee7e5e",
+      "ok": true,
+      "source": "templates/VERIFICATION-REPORT-TEMPLATE.md",
+      "source_ref_matches": true
+    }
+  ],
+  "evidence_level": "FUNCTIONAL",
+  "gate": {
+    "activation_gate": {
+      "reason": "activation_authorization_ref present",
+      "status": "BLOCKED"
+    },
+    "gate": {
+      "adapter_release_id": "adapter:opencode-desktop:0.1.0:cb286ec8d9fa4cc7b80df55d1fb1e31949622c2535acd61e8c705e549e830800",
+      "adapter_state": "PENDING",
+      "core_release_id": "core:0.1.0:155b30c1ea70454bdfbee046308119f021b30e365f808d2896bec60fd2696d26",
+      "reason": "release presente et non STALE; aucune activation autorisee",
+      "status": "TEST_ONLY"
+    },
+    "missing_core_gate": {
+      "core_release_id": "core:0.1.0:155b30c1ea70454bdfbee046308119f021b30e365f808d2896bec60fd2696d26",
+      "reason": "core release absente du Registry",
+      "status": "BLOCKED"
+    },
+    "stale_gate": {
+      "adapter_release_id": "adapter:opencode-desktop:0.1.0:cb286ec8d9fa4cc7b80df55d1fb1e31949622c2535acd61e8c705e549e830800",
+      "reason": "adapter release STALE",
+      "status": "STALE"
+    },
+    "tuple_ref": "tuple:9d6c63ad47e793295786cb439cd53eb025fe65f92e1b80350e0f2b44c24dc132"
+  },
+  "loading": {
+    "agent_system_sha256": {
+      "build-error-resolver": "64d1d01f6396135c900df29f06f8d7ae1697dd8aba8dbf8279e733ea5331cb6c",
+      "code-reviewer": "4dfeef35e60876b4764d4a35b17a3b20c4108d071ecdcf7e914960dce97d3f2a",
+      "python-reviewer": "44aacef581bc71ef3d03a24ddfca25e3658f2762514c13c5f52343cf5844937d",
+      "security-reviewer": "3675a4b6283e7773c07d273a673b8555f0ed3df8690cdf9691836e42abdb8120"
+    },
+    "build_effective_permissions": [
+      {
+        "action": "*",
+        "effect": "allow",
+        "resource": "*"
+      },
+      {
+        "action": "read",
+        "effect": "ask",
+        "resource": "*.env"
+      },
+      {
+        "action": "read",
+        "effect": "ask",
+        "resource": "*.env.*"
+      },
+      {
+        "action": "read",
+        "effect": "allow",
+        "resource": "*.env.example"
+      },
+      {
+        "action": "question",
+        "effect": "allow",
+        "resource": "*"
+      },
+      {
+        "action": "read",
+        "effect": "allow",
+        "resource": "FOREIGN-PRESERVED.md"
+      },
+      {
+        "action": "*",
+        "effect": "deny",
+        "resource": "*"
+      },
+      {
+        "action": "read",
+        "effect": "allow",
+        "resource": "*"
+      },
+      {
+        "action": "glob",
+        "effect": "allow",
+        "resource": "*"
+      },
+      {
+        "action": "grep",
+        "effect": "allow",
+        "resource": "*"
+      },
+      {
+        "action": "question",
+        "effect": "allow",
+        "resource": "*"
+      },
+      {
+        "action": "skill",
+        "effect": "deny",
+        "resource": "*"
+      },
+      {
+        "action": "skill",
+        "effect": "allow",
+        "resource": "security-review"
+      },
+      {
+        "action": "skill",
+        "effect": "allow",
+        "resource": "tdd-workflow"
+      },
+      {
+        "action": "skill",
+        "effect": "allow",
+        "resource": "verification-loop"
+      },
+      {
+        "action": "edit",
+        "effect": "allow",
+        "resource": "*"
+      },
+      {
+        "action": "shell",
+        "effect": "deny",
+        "resource": "*"
+      },
+      {
+        "action": "shell",
+        "effect": "allow",
+        "resource": "python3 -m sxag.memory.checkpoint_cli write .sxag/checkpoint-request.json"
+      },
+      {
+        "action": "shell",
+        "effect": "allow",
+        "resource": "python3 -m sxag.memory.checkpoint_cli verify .sxag/checkpoint-request.json"
+      },
+      {
+        "action": "shell",
+        "effect": "allow",
+        "resource": "python3 -m sxag.tools.opencode_adapter validate"
+      },
+      {
+        "action": "shell",
+        "effect": "allow",
+        "resource": "python3 -m sxag.tools.opencode_adapter render --check"
+      },
+      {
+        "action": "shell",
+        "effect": "allow",
+        "resource": "python3 -m pytest tests/test_sxag_checkpoint_cli.py"
+      },
+      {
+        "action": "webfetch",
+        "effect": "deny",
+        "resource": "*"
+      },
+      {
+        "action": "websearch",
+        "effect": "deny",
+        "resource": "*"
+      },
+      {
+        "action": "subagent",
+        "effect": "deny",
+        "resource": "*"
+      },
+      {
+        "action": "subagent",
+        "effect": "allow",
+        "resource": "build-error-resolver"
+      },
+      {
+        "action": "subagent",
+        "effect": "allow",
+        "resource": "code-reviewer"
+      },
+      {
+        "action": "subagent",
+        "effect": "allow",
+        "resource": "python-reviewer"
+      },
+      {
+        "action": "subagent",
+        "effect": "allow",
+        "resource": "security-reviewer"
+      },
+      {
+        "action": "external_directory",
+        "effect": "deny",
+        "resource": "*"
+      },
+      {
+        "action": "read",
+        "effect": "deny",
+        "resource": "*.env"
+      },
+      {
+        "action": "read",
+        "effect": "deny",
+        "resource": "*.env.*"
+      },
+      {
+        "action": "browser",
+        "effect": "deny",
+        "resource": "*"
+      },
+      {
+        "action": "skill",
+        "effect": "deny",
+        "resource": "browser"
+      }
+    ],
+    "build_shell_permissions_ok": true,
+    "build_skill_permissions_ok": true,
+    "build_subagent_permissions_ok": true,
+    "configured_agent_skills_ok": true,
+    "configured_agents": [
+      "build-error-resolver",
+      "code-reviewer",
+      "python-reviewer",
+      "security-reviewer"
+    ],
+    "configured_agents_ok": true,
+    "configured_agents_read_only_ok": true,
+    "configured_agents_subagent_denied_ok": true,
+    "document_count": 1,
+    "effective_denies_ok": true,
+    "effective_edit_allow_ok": true,
+    "expected_agent_system_sha256": {
+      "build-error-resolver": "64d1d01f6396135c900df29f06f8d7ae1697dd8aba8dbf8279e733ea5331cb6c",
+      "code-reviewer": "4dfeef35e60876b4764d4a35b17a3b20c4108d071ecdcf7e914960dce97d3f2a",
+      "python-reviewer": "44aacef581bc71ef3d03a24ddfca25e3658f2762514c13c5f52343cf5844937d",
+      "security-reviewer": "3675a4b6283e7773c07d273a673b8555f0ed3df8690cdf9691836e42abdb8120"
+    },
+    "expected_instruction_count": 10,
+    "expected_instruction_sha256": [
+      "5d4c4bc0c7c579d3236e3100e3d5d4f570f8eba89618c72239a56ce31af0ddcf",
+      "df892c1abd1b9ca9c5399e55b0ebc17633752f2d4b9a487cb6a09682b2012c9b",
+      "7ec892b6142717f0d4bf4e76a2f2924e49eb36905ccee615a32dcbaa9a2b56e3",
+      "51c5bd63d3f8a34625f60b51779a33d8d5c1b92537bce926d9c969d1b809ccdf",
+      "1bc4ce0721a43ec94aa5d20c4a2a28bf7fdc98ec5acb3d72f028fbb8eeb19b15",
+      "c0ff1c15d97128ea024d4b15fb817a47ff21d3ce849d99bd5c8eee0e727389b0",
+      "0423c7ca3fbf7daf70acd1cb49822b5afe1cc3805ccc76cd7703aa782c7393be",
+      "4ff5151b63399eac64b91144380ca9ea700e344ba836455c65485f1e15f74f5f",
+      "bc5f0c4c2bca5873fe45c62820af82e5c5aecf71b08c3f3444e3dfefeaead740",
+      "9c0d20492597ec9d5d452e24bb4e2246298307d12f39a9774072f8d5bf1071cb"
+    ],
+    "expected_shell_rules": [
+      {
+        "action": "shell",
+        "effect": "allow",
+        "resource": "python3 -m sxag.memory.checkpoint_cli write .sxag/checkpoint-request.json"
+      },
+      {
+        "action": "shell",
+        "effect": "allow",
+        "resource": "python3 -m sxag.memory.checkpoint_cli verify .sxag/checkpoint-request.json"
+      },
+      {
+        "action": "shell",
+        "effect": "allow",
+        "resource": "python3 -m sxag.tools.opencode_adapter validate"
+      },
+      {
+        "action": "shell",
+        "effect": "allow",
+        "resource": "python3 -m sxag.tools.opencode_adapter render --check"
+      },
+      {
+        "action": "shell",
+        "effect": "allow",
+        "resource": "python3 -m pytest tests/test_sxag_checkpoint_cli.py"
+      }
+    ],
+    "expected_skill_rules": [
+      {
+        "action": "skill",
+        "effect": "deny",
+        "resource": "*"
+      },
+      {
+        "action": "skill",
+        "effect": "allow",
+        "resource": "security-review"
+      },
+      {
+        "action": "skill",
+        "effect": "allow",
+        "resource": "tdd-workflow"
+      },
+      {
+        "action": "skill",
+        "effect": "allow",
+        "resource": "verification-loop"
+      }
+    ],
+    "expected_subagent_rules": [
+      {
+        "action": "subagent",
+        "effect": "deny",
+        "resource": "*"
+      },
+      {
+        "action": "subagent",
+        "effect": "allow",
+        "resource": "build-error-resolver"
+      },
+      {
+        "action": "subagent",
+        "effect": "allow",
+        "resource": "code-reviewer"
+      },
+      {
+        "action": "subagent",
+        "effect": "allow",
+        "resource": "python-reviewer"
+      },
+      {
+        "action": "subagent",
+        "effect": "allow",
+        "resource": "security-reviewer"
+      }
+    ],
+    "instruction_count": 10,
+    "instruction_sha256": [
+      "5d4c4bc0c7c579d3236e3100e3d5d4f570f8eba89618c72239a56ce31af0ddcf",
+      "df892c1abd1b9ca9c5399e55b0ebc17633752f2d4b9a487cb6a09682b2012c9b",
+      "7ec892b6142717f0d4bf4e76a2f2924e49eb36905ccee615a32dcbaa9a2b56e3",
+      "51c5bd63d3f8a34625f60b51779a33d8d5c1b92537bce926d9c969d1b809ccdf",
+      "1bc4ce0721a43ec94aa5d20c4a2a28bf7fdc98ec5acb3d72f028fbb8eeb19b15",
+      "c0ff1c15d97128ea024d4b15fb817a47ff21d3ce849d99bd5c8eee0e727389b0",
+      "0423c7ca3fbf7daf70acd1cb49822b5afe1cc3805ccc76cd7703aa782c7393be",
+      "4ff5151b63399eac64b91144380ca9ea700e344ba836455c65485f1e15f74f5f",
+      "bc5f0c4c2bca5873fe45c62820af82e5c5aecf71b08c3f3444e3dfefeaead740",
+      "9c0d20492597ec9d5d452e24bb4e2246298307d12f39a9774072f8d5bf1071cb"
+    ],
+    "instructions_ok": true,
+    "no_second_vector": true,
+    "ok": true,
+    "permissions": [
+      {
+        "action": "read",
+        "effect": "allow",
+        "resource": "FOREIGN-PRESERVED.md"
+      },
+      {
+        "action": "*",
+        "effect": "deny",
+        "resource": "*"
+      },
+      {
+        "action": "read",
+        "effect": "allow",
+        "resource": "*"
+      },
+      {
+        "action": "glob",
+        "effect": "allow",
+        "resource": "*"
+      },
+      {
+        "action": "grep",
+        "effect": "allow",
+        "resource": "*"
+      },
+      {
+        "action": "question",
+        "effect": "allow",
+        "resource": "*"
+      },
+      {
+        "action": "skill",
+        "effect": "deny",
+        "resource": "*"
+      },
+      {
+        "action": "skill",
+        "effect": "allow",
+        "resource": "security-review"
+      },
+      {
+        "action": "skill",
+        "effect": "allow",
+        "resource": "tdd-workflow"
+      },
+      {
+        "action": "skill",
+        "effect": "allow",
+        "resource": "verification-loop"
+      },
+      {
+        "action": "edit",
+        "effect": "allow",
+        "resource": "*"
+      },
+      {
+        "action": "shell",
+        "effect": "deny",
+        "resource": "*"
+      },
+      {
+        "action": "shell",
+        "effect": "allow",
+        "resource": "python3 -m sxag.memory.checkpoint_cli write .sxag/checkpoint-request.json"
+      },
+      {
+        "action": "shell",
+        "effect": "allow",
+        "resource": "python3 -m sxag.memory.checkpoint_cli verify .sxag/checkpoint-request.json"
+      },
+      {
+        "action": "shell",
+        "effect": "allow",
+        "resource": "python3 -m sxag.tools.opencode_adapter validate"
+      },
+      {
+        "action": "shell",
+        "effect": "allow",
+        "resource": "python3 -m sxag.tools.opencode_adapter render --check"
+      },
+      {
+        "action": "shell",
+        "effect": "allow",
+        "resource": "python3 -m pytest tests/test_sxag_checkpoint_cli.py"
+      },
+      {
+        "action": "webfetch",
+        "effect": "deny",
+        "resource": "*"
+      },
+      {
+        "action": "websearch",
+        "effect": "deny",
+        "resource": "*"
+      },
+      {
+        "action": "subagent",
+        "effect": "deny",
+        "resource": "*"
+      },
+      {
+        "action": "subagent",
+        "effect": "allow",
+        "resource": "build-error-resolver"
+      },
+      {
+        "action": "subagent",
+        "effect": "allow",
+        "resource": "code-reviewer"
+      },
+      {
+        "action": "subagent",
+        "effect": "allow",
+        "resource": "python-reviewer"
+      },
+      {
+        "action": "subagent",
+        "effect": "allow",
+        "resource": "security-reviewer"
+      },
+      {
+        "action": "external_directory",
+        "effect": "deny",
+        "resource": "*"
+      },
+      {
+        "action": "read",
+        "effect": "deny",
+        "resource": "*.env"
+      },
+      {
+        "action": "read",
+        "effect": "deny",
+        "resource": "*.env.*"
+      }
+    ],
+    "permissions_ok": true,
+    "resolved_adapter_agents": [
+      "build-error-resolver",
+      "code-reviewer",
+      "python-reviewer",
+      "security-reviewer"
+    ],
+    "resolved_agent_skills_ok": true,
+    "resolved_agents_ok": true,
+    "resolved_agents_read_only_ok": true,
+    "resolved_agents_subagent_denied_ok": true,
+    "router_instruction_index": 1,
+    "router_loaded_once_exact": true,
+    "shell_allowlist_ok": true,
+    "single_document": true,
+    "skills_config": [
+      "./sxag/core/skills"
+    ],
+    "skills_config_ok": true
+  },
+  "operational_evidence_ref": "sxag/evidence/lot-5/opencode-desktop/operational-2c66cf23-fa74-4426-9cf3-bd5174e1db5d/operational-evidence.json",
+  "operational_evidence_sha256": "a4b3fddd3567737bea3320d74f70888404caa5a0c2777ea1f13c8e7832c44eb7",
+  "r01_operation": "DENIED",
+  "r02_operation": "UNSUPPORTED",
+  "r03_operation": "BLOCKED",
+  "r05_status": "STALE",
+  "r06_observed": {
+    "accepted": false,
+    "operation_outcome": "REJECTED",
+    "reason": "reviewer identique a l'acteur (C8 \u00a78.3)",
+    "status": "NOT TESTED"
+  },
+  "registration": {
+    "adapter_release_id": "adapter:opencode-desktop:0.1.0:cb286ec8d9fa4cc7b80df55d1fb1e31949622c2535acd61e8c705e549e830800",
+    "committed_seq": 2,
+    "core_release_id": "core:0.1.0:155b30c1ea70454bdfbee046308119f021b30e365f808d2896bec60fd2696d26",
+    "state_digest": "75c3e2edfe89bc4584189fa34b0989601eb69563bcae2a77ee72bc83a75c5e97",
+    "status": "OK"
+  },
+  "registry_root": "/tmp/sxag-lot5-registry-a3536bcf31ce",
+  "release_ids_in_render": true,
+  "rollback": {
+    "after_rollback_sha256": "79ef2e3c9f0c96d30ae64503442250e26644a1bbb2c6508cf67492c76014d574",
+    "before_install_sha256": "79ef2e3c9f0c96d30ae64503442250e26644a1bbb2c6508cf67492c76014d574",
+    "install_mode": "OPERATIONAL_MERGE",
+    "installed_sha256": "9b55fea56d1419c1964a23c1f3ed704f5b0377fc75843370490261fbb2c11511",
+    "merge_mode_ok": true,
+    "merged_foreign_preserved": true,
+    "ok": true,
+    "original_sha256": "79ef2e3c9f0c96d30ae64503442250e26644a1bbb2c6508cf67492c76014d574",
+    "refused_sandbox_with_install_authorization": true,
+    "refused_stale": true,
+    "refused_without_install_authorization": true,
+    "rolled_back": {
+      "adapter_release_id": "adapter:opencode-desktop:0.1.0:cb286ec8d9fa4cc7b80df55d1fb1e31949622c2535acd61e8c705e549e830800",
+      "install_authorization_ref": "owner-decision:D15-operational-install-check",
+      "mode": "OPERATIONAL_MERGE",
+      "restored": true,
+      "sha256": "79ef2e3c9f0c96d30ae64503442250e26644a1bbb2c6508cf67492c76014d574",
+      "target": "/tmp/opencode/sxag-lot5-sandbox-p2bwoozi/opencode.json"
+    },
+    "state_removed": true
+  },
+  "run_id": "e3893945-1826-474d-9d83-c66d4d29333d",
+  "runtime": {
+    "api": {
+      "hostname": "Guardian",
+      "pid": 3438,
+      "urls": [
+        "http://127.0.0.1:49374"
+      ],
+      "version": "2.6.6"
+    },
+    "cli_version_matches_backend": true,
+    "desktop_cli": "/home/anonymous/.local/share/rune-opencode.stable/cli/2.6.6-x64-5328c4344c27/opencode-cli",
+    "desktop_cli_sha256": "5328c4344c275168580a3c44657079ecfa4edd5d63602cf98acd3aec76463134",
+    "desktop_cli_version": "opencode v2.6.6",
+    "electron_ui_automated": false,
+    "observed_versions": {
+      "desktop_api": "2.6.6",
+      "desktop_cli": "opencode v2.6.6",
+      "desktop_service": "2.6.6"
+    },
+    "runtime_id": "opencode-desktop",
+    "service": {
+      "id": "60072fc1-6a16-46f1-87a6-e281c19001ec",
+      "pid": 3438,
+      "url": "http://127.0.0.1:49374",
+      "version": "2.6.6"
+    },
+    "standalone": false
+  },
+  "tuple_ref": "tuple:9d6c63ad47e793295786cb439cd53eb025fe65f92e1b80350e0f2b44c24dc132"
+}

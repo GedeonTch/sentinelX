@@ -37,6 +37,39 @@ ID_FIELDS = {
 }
 IMMUTABLE_ENTITIES = ("core_releases", "adapter_releases", "runs")
 SHA256_LEN = 64
+# Lot 6 : transitions controlees des releases d'adapter. Elles ne sont pas des
+# `put` : une transition ne peut jamais reecrire un contenu de release, elle ne
+# deplace qu'un etat de cycle de vie, avec une trace d'activation conservee.
+ACTIVATION_TRANSITION_OPS = (
+    "activate",
+    "mark_stale",
+    "revoke_activation",
+    "record_failure",
+    "record_rollback_partial",
+)
+ACTIVATION_MEMBERS = (
+    "authorization_ref",
+    "decision",
+    "owner_ref",
+    "authorization_date",
+    "scope",
+    "tuple",
+    "tuple_ref",
+    "run_id",
+    "run_result_sha256",
+    "reviewer_ref",
+    "review_id",
+    "review_verdict",
+    "test_authorization_ref",
+    "c06_run_id",
+    "c06_proof_sha256",
+    "c06_bundle_manifest_sha256",
+    "rollback_inventory_sha256",
+    "capabilities",
+    "conditions",
+    "compensations",
+    "activated_at",
+)
 
 
 # --------------------------------------------------------------------- etat
@@ -123,6 +156,214 @@ def _normalize_record(entity: str, record: dict) -> dict:
     return normalized
 
 
+def _text(value: object, label: str) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise BlockedError("%s absent ou vide" % label)
+    return value
+
+
+def _digest(value: object, label: str) -> str:
+    if (
+        not isinstance(value, str)
+        or len(value) != SHA256_LEN
+        or any(char not in "0123456789abcdef" for char in value)
+    ):
+        raise BlockedError("%s mal forme" % label)
+    return value
+
+
+def validate_activation(activation: object) -> dict:
+    if not isinstance(activation, dict):
+        raise BlockedError("activation non objet")
+    if set(activation) != set(ACTIVATION_MEMBERS):
+        raise BlockedError(
+            "activation non conforme (manquants %s, en trop %s)"
+            % (
+                sorted(set(ACTIVATION_MEMBERS) - set(activation)),
+                sorted(set(activation) - set(ACTIVATION_MEMBERS)),
+            )
+        )
+    for name in (
+        "authorization_ref",
+        "decision",
+        "owner_ref",
+        "authorization_date",
+        "scope",
+        "tuple_ref",
+        "run_id",
+        "reviewer_ref",
+        "review_id",
+        "review_verdict",
+        "test_authorization_ref",
+        "c06_run_id",
+        "activated_at",
+    ):
+        _text(activation[name], "activation.%s" % name)
+    for name in (
+        "run_result_sha256",
+        "c06_proof_sha256",
+        "c06_bundle_manifest_sha256",
+        "rollback_inventory_sha256",
+    ):
+        _digest(activation[name], "activation.%s" % name)
+    tuple_doc = activation["tuple"]
+    if not isinstance(tuple_doc, dict) or set(tuple_doc) != set(runresult_mod.TUPLE_MEMBERS):
+        raise BlockedError("activation.tuple non conforme")
+    for name in runresult_mod.TUPLE_MEMBERS:
+        _text(tuple_doc[name], "activation.tuple.%s" % name)
+    capabilities = activation["capabilities"]
+    if (
+        not isinstance(capabilities, list)
+        or not capabilities
+        or any(not isinstance(item, str) or not item.strip() for item in capabilities)
+        or len(set(capabilities)) != len(capabilities)
+    ):
+        raise BlockedError("activation.capabilities mal formees")
+    conditions = activation["conditions"]
+    if not isinstance(conditions, list) or any(
+        not isinstance(item, str) or not item.strip() for item in conditions
+    ):
+        raise BlockedError("activation.conditions mal formees")
+    compensations = activation["compensations"]
+    if not isinstance(compensations, list) or any(
+        not isinstance(item, dict) or not item for item in compensations
+    ):
+        raise BlockedError("activation.compensations mal formees")
+    return copy.deepcopy(activation)
+
+
+def _adapter_record(state: dict, identifier: object) -> dict:
+    if not isinstance(identifier, str) or not identifier.strip():
+        raise BlockedError("identifiant d'adapter release absent")
+    record = state["adapter_releases"].get(identifier)
+    if record is None:
+        raise BlockedError("adapter release absente: %s" % identifier)
+    return record
+
+
+def _apply_adapter_transition(state: dict, operation: dict, index: int) -> None:
+    """Applique une transition de cycle de vie sur une release d'adapter."""
+    if operation.get("entity") != "adapter_releases":
+        raise BlockedError("transition %d reservee a adapter_releases" % index)
+    kind = operation["op"]
+    identifier = operation.get("id")
+    record = _adapter_record(state, identifier)
+    state_value = record.get("state")
+
+    if kind == "activate":
+        if set(operation) != {"op", "entity", "id", "activation"}:
+            raise BlockedError("operation activate %d : membres non conformes" % index)
+        if state_value != "PENDING":
+            raise BlockedError(
+                "activation refusee depuis l'etat %r (PENDING attendu)" % state_value
+            )
+        activation = validate_activation(operation["activation"])
+        if record.get("activation_authorization_ref") not in ("", None):
+            raise BlockedError("activation deja presente sur la release")
+        record["state"] = "CURRENT"
+        record["lifecycle"] = "CURRENT"
+        record["verification_state"] = "VERIFIED"
+        record["activation_authorization_ref"] = activation["authorization_ref"]
+        record["activation"] = activation
+        return
+
+    if kind == "mark_stale":
+        if set(operation) != {
+            "op", "entity", "id", "reason", "observed_context", "recorded_at"
+        }:
+            raise BlockedError("operation mark_stale %d : membres non conformes" % index)
+        if state_value != "CURRENT":
+            raise BlockedError(
+                "invalidation refusee depuis l'etat %r (CURRENT attendu)" % state_value
+            )
+        _text(operation["reason"], "mark_stale.reason")
+        _text(operation["recorded_at"], "mark_stale.recorded_at")
+        if not isinstance(operation["observed_context"], dict):
+            raise BlockedError("mark_stale.observed_context non objet")
+        record["state"] = "STALE"
+        record["lifecycle"] = "STALE"
+        record["stale"] = {
+            "reason": operation["reason"],
+            "observed_context": copy.deepcopy(operation["observed_context"]),
+            "recorded_at": operation["recorded_at"],
+        }
+        return
+
+    if kind == "revoke_activation":
+        if set(operation) != {
+            "op", "entity", "id", "authorization_ref", "reason", "recorded_at"
+        }:
+            raise BlockedError("operation revoke_activation %d : membres non conformes" % index)
+        if state_value not in ("CURRENT", "STALE"):
+            raise BlockedError(
+                "revocation refusee depuis l'etat %r (CURRENT ou STALE attendu)" % state_value
+            )
+        _text(operation["authorization_ref"], "revoke_activation.authorization_ref")
+        _text(operation["reason"], "revoke_activation.reason")
+        _text(operation["recorded_at"], "revoke_activation.recorded_at")
+        record["state"] = "REVOKED"
+        record["lifecycle"] = "REVOKED"
+        record["revocation"] = {
+            "authorization_ref": operation["authorization_ref"],
+            "reason": operation["reason"],
+            "recorded_at": operation["recorded_at"],
+        }
+        return
+
+    if kind == "record_failure":
+        if set(operation) != {
+            "op", "entity", "id", "authorization_ref", "reason", "failure_ref", "recorded_at"
+        }:
+            raise BlockedError("operation record_failure %d : membres non conformes" % index)
+        if state_value != "PENDING":
+            raise BlockedError(
+                "echec pre-activation refuse depuis l'etat %r (PENDING attendu)" % state_value
+            )
+        for name in ("authorization_ref", "reason", "failure_ref", "recorded_at"):
+            _text(operation[name], "record_failure.%s" % name)
+        record["state"] = "BLOCKED"
+        record["lifecycle"] = "BLOCKED"
+        record["runtime_failure"] = {
+            "authorization_ref": operation["authorization_ref"],
+            "reason": operation["reason"],
+            "failure_ref": operation["failure_ref"],
+            "recorded_at": operation["recorded_at"],
+        }
+        return
+
+    if kind == "record_rollback_partial":
+        if set(operation) != {
+            "op", "entity", "id", "reason", "inventory_before_sha256",
+            "inventory_after_sha256", "recovery_ref", "recorded_at",
+        }:
+            raise BlockedError(
+                "operation record_rollback_partial %d : membres non conformes" % index
+            )
+        if state_value not in ("CURRENT", "STALE"):
+            raise BlockedError(
+                "rollback partiel refuse depuis l'etat %r (CURRENT ou STALE attendu)"
+                % state_value
+            )
+        _text(operation["reason"], "record_rollback_partial.reason")
+        _text(operation["recovery_ref"], "record_rollback_partial.recovery_ref")
+        _text(operation["recorded_at"], "record_rollback_partial.recorded_at")
+        _digest(operation["inventory_before_sha256"], "inventory_before_sha256")
+        _digest(operation["inventory_after_sha256"], "inventory_after_sha256")
+        record["state"] = "PARTIAL"
+        record["lifecycle"] = "PARTIAL"
+        record["rollback_partial"] = {
+            "reason": operation["reason"],
+            "inventory_before_sha256": operation["inventory_before_sha256"],
+            "inventory_after_sha256": operation["inventory_after_sha256"],
+            "recovery_ref": operation["recovery_ref"],
+            "recorded_at": operation["recorded_at"],
+            "success": False,
+        }
+        return
+
+    raise BlockedError("operation inconnue: %r" % (kind,))
+
+
 def apply_operations(state: dict, operations: object) -> dict:
     """Rejoue un delta complet sur une copie de l'etat (aucune mutation en place)."""
     if not isinstance(operations, list):
@@ -150,6 +391,8 @@ def apply_operations(state: dict, operations: object) -> dict:
                         "enregistrement immuable modifie: %s/%s" % (entity, identifier)
                     )
             records[identifier] = copy.deepcopy(record)
+        elif kind in ACTIVATION_TRANSITION_OPS:
+            _apply_adapter_transition(new_state, operation, index)
         elif kind == "revoke":
             if entity not in ("core_releases", "adapter_releases"):
                 raise BlockedError(
