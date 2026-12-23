@@ -26,6 +26,8 @@ from core.finding import (
     Severity, Category, Confidence, Exposure, FindingStatus,
 )
 from core.risk_scorer import FORMULA_DESCRIPTION
+from reports import generator as report_generator
+import cli
 from reports.generator import (
     generate_report,
     _count_by_severity,
@@ -62,6 +64,8 @@ def make_finding(
     target_port=445,
     target_service="microsoft-ds",
     service_version="Microsoft Windows Server 2019",
+    category=Category.SERVICE,
+    evidence=None,
 ) -> Finding:
     return Finding(
         session_id=SESSION,
@@ -73,8 +77,8 @@ def make_finding(
         severity=severity,
         confidence=Confidence.CONFIRMED,
         exposure=Exposure.INTERNAL,
-        category=Category.SERVICE,
-        evidence=Evidence(
+        category=category,
+        evidence=evidence or Evidence(
             raw="PORT 445/tcp open microsoft-ds",
             command=f"nmap -sV {target_ip}",
         ),
@@ -1404,3 +1408,68 @@ class TestJsonContractT20:
             "total_findings", "open_findings", "verified_findings",
             "inventory_observations", "worst_current_threat",
         }
+
+
+class TestSmbInventoryClassificationR1:
+    """R1: HTML and CLI classify representative Findings with the same rule."""
+
+    @pytest.mark.parametrize("module,category,severity,expected_inventory", [
+        ("device_fingerprint", Category.NETWORK, Severity.INFO, True),
+        ("smb_enum", Category.NETWORK, Severity.INFO, True),
+        ("smb_enum", Category.SERVICE, Severity.INFO, True),
+        ("smb_enum", Category.SERVICE, Severity.HIGH, False),
+        ("smb_enum", Category.CONFIG, Severity.MEDIUM, False),
+        ("smb_enum", Category.CREDENTIAL, Severity.MEDIUM, False),
+        ("smb_enum", Category.CONFIG, Severity.INFO, False),
+        ("tcp_scan", Category.NETWORK, Severity.INFO, False),
+    ])
+    def test_cli_and_html_agree(self, module, category, severity, expected_inventory):
+        finding = make_finding(
+            module=module, category=category, severity=severity,
+            target_ip="192.168.1.20", target_port=445,
+            target_service="WORKGROUP",
+        )
+        assert report_generator._is_inventory_observation(finding) is expected_inventory
+        assert cli._is_inventory_observation(finding) is expected_inventory
+
+    def test_smb_inventory_observation_and_security_finding_are_separated(self, tmp_path):
+        db.save_finding(_device("192.168.1.20"))
+        db.save_finding(make_finding(
+            module="smb_enum", category=Category.NETWORK, severity=Severity.INFO,
+            target_ip="192.168.1.20", target_port=445,
+            target_service="WORKGROUP", service_version="Domain: WORKGROUP",
+            evidence=Evidence(raw='{"domain": "WORKGROUP-ONLY"}',
+                              command="enum4linux-ng -A 192.168.1.20"),
+        ))
+        db.save_finding(make_finding(
+            module="smb_enum", category=Category.SERVICE, severity=Severity.HIGH,
+            target_ip="192.168.1.20", target_port=445,
+            target_service="SMBv1", service_version="SMB1 dialect",
+            evidence=Evidence(raw='{"dialects": ["SMB1-ONLY"]}',
+                              command="enum4linux-ng -A 192.168.1.20"),
+        ))
+        content = _render(tmp_path)
+
+        inventory = _host_subsection_html(content, "192.168.1.20", "inventory")
+        security = _host_subsection_html(content, "192.168.1.20", "security")
+        assert "WORKGROUP-ONLY" in inventory
+        assert "WORKGROUP-ONLY" not in security
+        assert "SMB1-ONLY" in security
+        assert "SMB1-ONLY" not in inventory
+        assert '<div class="val">2</div><div class="lbl">Inventory observations</div>' in content
+
+    def test_json_kind_follows_the_inventory_rule(self, tmp_path):
+        db.save_finding(make_finding(
+            module="smb_enum", category=Category.NETWORK, severity=Severity.INFO,
+            target_ip="192.168.1.20", target_service="WORKGROUP",
+        ))
+        db.save_finding(make_finding(
+            module="smb_enum", category=Category.CONFIG, severity=Severity.HIGH,
+            target_ip="192.168.1.20", target_service="smb_weak_password_policy",
+        ))
+        output = tmp_path / "report.json"
+        assert generate_report(SESSION, "json", str(output)) is True
+        data = json.loads(output.read_text(encoding="utf-8"))
+        by_service = {item["target_service"]: item for item in data["findings"]}
+        assert by_service["WORKGROUP"]["kind"] == "observation"
+        assert by_service["smb_weak_password_policy"]["kind"] == "finding"

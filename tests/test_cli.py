@@ -2502,9 +2502,97 @@ class TestUnifiedSmbPresentation:
         assert "Security Findings (0)" in out
         assert "No Security Finding recorded" in out
 
+    def test_security_only_renders_password_policy_once(self):
+        findings = [f for f in self._smb_findings()
+                    if not cli._is_inventory_observation(f)]
+        out = self._render(findings)
+        assert "Security Findings (3)" in out
+        assert out.count("Password policy") == 1
+        assert out.index("Security Findings (3)") < out.index("Password policy :")
+
     def test_no_findings_keeps_no_smb_findings_message(self):
         out = self._render([])
         assert "No SMB findings for 192.168.1.10." in out
+
+    def test_password_policy_is_under_security_findings_once(self):
+        out = self._render(self._smb_findings())
+        security = out.index("Security Findings (3)")
+        policy = out.index("Password policy :")
+        assert security < policy < out.index("Session :")
+        assert out.count("Password policy") == 1
+        policy_line = next(line for line in out.splitlines() if "Password policy" in line)
+        assert "min_len=0" in policy_line and "lockout=0" in policy_line
+        assert "high" in policy_line
+        assert "smb_weak_password_policy" in policy_line
+
+
+class TestSmbInventoryDetailR3:
+    """R3: findings list shows SMB details from evidence; non-SMB unchanged."""
+
+    @staticmethod
+    def _smb_finding(**kwargs):
+        defaults = dict(
+            module="smb_enum", target_ip="192.168.1.10", target_port=445,
+            target_service="smb_users_enumerated", service_version=None,
+            category=Category.NETWORK, severity=Severity.INFO,
+            evidence=Evidence(
+                raw='{"users": ["admin", "guest"], "count": 2}',
+                command="enum4linux-ng -A 192.168.1.10",
+            ),
+        )
+        defaults.update(kwargs)
+        return make_finding(**defaults)
+
+    def test_smb_detail_uses_evidence_in_inventory_block(self):
+        out = _capture_rendering_at_width(
+            cli._render_inventory_block, [self._smb_finding()], width=160,
+        )
+        assert "2 utilisateur(s) : admin, guest" in out
+
+    def test_findings_list_shows_smb_detail(self):
+        finding = self._smb_finding()
+        import core.logger
+        buffer = StringIO()
+        console = Console(file=buffer, width=160, color_system=None)
+        with patch.object(core.logger, "_console", console), \
+             patch("core.database.get_findings", return_value=[finding]):
+            result = runner.invoke(app, ["findings", "list", "--session", "session-001"])
+        assert result.exit_code == 0
+        out = buffer.getvalue()
+        assert "2 utilisateur(s) : admin, guest" in out
+        assert "smb_users_enumerated" in out
+
+    def test_malformed_smb_evidence_is_safe(self):
+        finding = self._smb_finding(
+            evidence=Evidence(raw="not json", command="enum4linux-ng"),
+            service_version=None,
+        )
+        out = _capture_rendering_at_width(
+            cli._render_inventory_block, [finding], width=160,
+        )
+        assert "—" in out
+
+    def test_smb_detail_falls_back_to_service_version(self):
+        finding = self._smb_finding(
+            target_service="WORKGROUP",
+            evidence=Evidence(raw="{bad json", command="enum4linux-ng"),
+            service_version="WORKGROUP",
+        )
+        out = _capture_rendering_at_width(
+            cli._render_inventory_block, [finding], width=160,
+        )
+        assert "WORKGROUP" in out
+
+    def test_non_smb_inventory_keeps_service_version(self):
+        finding = make_finding(
+            module="device_fingerprint", target_ip="192.168.1.10", target_port=None,
+            target_service="host", service_version="kernel 5.15.0",
+            category=Category.NETWORK, severity=Severity.INFO,
+        )
+        out = _capture_rendering_at_width(
+            cli._render_inventory_block, [finding], width=160,
+        )
+        assert "kernel 5.15.0" in out
 
 
 class TestFindingDetailStateExplanation:

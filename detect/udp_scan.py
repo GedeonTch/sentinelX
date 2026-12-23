@@ -182,7 +182,7 @@ def udp_scan(
 
     if not auto_confirm:
         confirmed = typer.confirm(
-            f"[udp_scan] Analyser les ports UDP sur {target} (profil : {profile})? "
+            f"[Analyse UDP] Analyser les ports UDP sur {target} (profil : {profile})? "
             f"[nécessite root, peut être lent]"
         )
         if not confirmed:
@@ -201,7 +201,7 @@ def udp_scan(
         xml_output = _run_nmap_udp(target, profile, ports)
 
     if not xml_output:
-        display(f"[yellow]No response from nmap UDP scan on {target}.[/yellow]")
+        display(f"[yellow]Aucune réponse de l'analyse UDP sur {target}.[/yellow]")
         raise UdpScanFailed(f"Nmap UDP scan returned no result for {target}")
 
     _check_udp_xml(xml_output, target)
@@ -346,11 +346,11 @@ def udp_scan_with_context(
 
     if not auto_confirm:
         confirmed = typer.confirm(
-            f"[udp_scan] Scan UDP ports on {target} (profile: {profile})? "
+            f"[Analyse UDP] Scan UDP ports on {target} (profile: {profile})? "
             f"[requires root, may be slow]"
         )
         if not confirmed:
-            display("[yellow]UDP scan cancelled.[/yellow]")
+            display("[yellow]Analyse UDP annulée.[/yellow]")
             raise UdpScanCancelled(f"User cancelled UDP scan for {target}")
 
     requested_scope = normalize_ports(ports)

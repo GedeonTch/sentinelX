@@ -48,7 +48,7 @@ from core.database import (
     get_scan_run_details,
     get_session,
 )
-from core.finding import Finding, Severity
+from core.finding import Category, Finding, Severity
 from core.logger import display
 from core.risk_scorer import FORMULA_DESCRIPTION
 from core import storage_paths
@@ -353,9 +353,23 @@ def _report_formula_description() -> str:
     return "\n".join(lines)
 
 
+# Same semantic rule as cli._is_inventory_observation(): device_fingerprint
+# Findings are inventory; smb_enum Findings are inventory only when they are
+# INFO in the NETWORK or SERVICE category. Every other Finding is security.
+_INVENTORY_MODULE = "device_fingerprint"
+_SMB_INVENTORY_MODULE = "smb_enum"
+_SMB_INVENTORY_CATEGORIES = (Category.NETWORK, Category.SERVICE)
+
+
 def _is_inventory_observation(finding: Finding) -> bool:
     """Return whether a persisted record is inventory, not a vulnerability."""
-    return finding.module == "device_fingerprint"
+    if finding.module == _INVENTORY_MODULE:
+        return True
+    return (
+        finding.module == _SMB_INVENTORY_MODULE
+        and finding.severity == Severity.INFO
+        and finding.category in _SMB_INVENTORY_CATEGORIES
+    )
 
 
 def _finding_payload(finding: Finding) -> dict:
@@ -365,7 +379,7 @@ def _finding_payload(finding: Finding) -> dict:
     payload["current_risk_score"] = finding.risk_score if is_open else None
     payload["risk_scope"] = "current" if is_open else "historical_only"
     payload["kind"] = (
-        "observation" if finding.module == "device_fingerprint" else "finding"
+        "observation" if _is_inventory_observation(finding) else "finding"
     )
     return payload
 
@@ -435,7 +449,10 @@ def _ip_sort_key(ip: Optional[str]) -> tuple:
 def _observed_ips(findings: List[Finding]) -> List[str]:
     """Machines observed by discovery: IPs with a device_fingerprint Finding."""
     return sorted(
-        {f.target_ip for f in findings if _is_inventory_observation(f) and f.target_ip},
+        {
+            f.target_ip for f in findings
+            if f.module == _INVENTORY_MODULE and f.target_ip
+        },
         key=_ip_sort_key,
     )
 

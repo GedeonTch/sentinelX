@@ -8,8 +8,12 @@ Critical negative tests:
 """
 
 import subprocess
+from io import StringIO
 import pytest
 from unittest.mock import patch
+
+import core.logger
+from rich.console import Console
 
 from core.finding import (
     Category,
@@ -21,6 +25,7 @@ from detect.udp_scan import (
     UdpScanCancelled,
     UdpScanFailed,
     udp_scan,
+    udp_scan_with_context,
     _parse_udp_xml,
     _extract_udp_service,
     _run_nmap_udp,
@@ -351,3 +356,66 @@ class TestUdpScan:
              patch("detect.udp_scan._run_nmap_udp", return_value=UDP_XML_ONE_OPEN):
             result = udp_scan("192.168.1.1", "session-test")
         assert all(f.risk_score is None for f in result)
+
+
+class TestUdpScanUserMessages:
+    """R2: standalone UDP messages use product wording; diagnostics stay."""
+
+    def test_confirmation_prompt_uses_product_label(self):
+        with patch("detect.udp_scan.typer.confirm", return_value=False) as confirm:
+            with pytest.raises(UdpScanCancelled):
+                udp_scan("192.168.1.1", "session-test")
+        prompt = confirm.call_args.args[0]
+        assert prompt.startswith("[Analyse UDP]")
+        assert "[udp_scan]" not in prompt
+
+    def test_context_confirmation_prompt_uses_product_label(self):
+        with patch("detect.udp_scan.typer.confirm", return_value=False) as confirm:
+            with pytest.raises(UdpScanCancelled):
+                udp_scan_with_context(
+                    "192.168.1.1", "session-test", context_id="ctx-test",
+                )
+        prompt = confirm.call_args.args[0]
+        assert prompt.startswith("[Analyse UDP]")
+        assert "[udp_scan]" not in prompt
+
+    def test_no_response_message_is_french_without_nmap(self):
+        buffer = StringIO()
+        console = Console(file=buffer, width=120, color_system=None)
+        with patch.object(core.logger, "_console", console), \
+             patch("detect.udp_scan.typer.confirm", return_value=True), \
+             patch("detect.udp_scan._run_nmap_udp", return_value=None):
+            with pytest.raises(UdpScanFailed):
+                udp_scan("192.168.1.1", "session-test")
+        out = buffer.getvalue()
+        assert "Aucune réponse de l'analyse UDP sur 192.168.1.1." in out
+        assert "No response from nmap" not in out
+        assert "nmap" not in out
+
+    def test_nmap_not_found_diagnostic_is_preserved(self):
+        buffer = StringIO()
+        console = Console(file=buffer, width=120, color_system=None)
+        with patch.object(core.logger, "_console", console), \
+             patch("detect.udp_scan.subprocess.run", side_effect=FileNotFoundError):
+            assert _run_nmap_udp("192.168.1.1", "normal", "53") is None
+        assert "nmap not found. Run 'netlab doctor'." in buffer.getvalue()
+
+    def test_nmap_failed_exit_diagnostic_is_preserved(self):
+        completed = subprocess.CompletedProcess(["nmap"], 1, "", "requires root")
+        buffer = StringIO()
+        console = Console(file=buffer, width=120, color_system=None)
+        with patch.object(core.logger, "_console", console), \
+             patch("detect.udp_scan.subprocess.run", return_value=completed):
+            assert _run_nmap_udp("192.168.1.1", "normal", "53") is None
+        out = buffer.getvalue()
+        assert "nmap UDP scan failed (exit 1): requires root" in out
+
+    def test_xml_parse_error_diagnostic_is_preserved(self):
+        buffer = StringIO()
+        console = Console(file=buffer, width=120, color_system=None)
+        with patch.object(core.logger, "_console", console), \
+             patch("detect.udp_scan.typer.confirm", return_value=True), \
+             patch("detect.udp_scan._run_nmap_udp", return_value="not xml <<<"):
+            with pytest.raises(UdpScanFailed):
+                udp_scan("192.168.1.1", "session-test")
+        assert "Failed to parse nmap UDP XML output." in buffer.getvalue()

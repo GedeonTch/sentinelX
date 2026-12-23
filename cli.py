@@ -630,11 +630,13 @@ def _smb_inventory_detail(finding: Finding) -> str:
         evidence = {}
     service = finding.target_service or ""
     if service == "smb_users_enumerated":
-        usernames = evidence.get("users", [])
-        count = evidence.get("count", len(usernames))
-        if usernames:
-            return f"{count} utilisateur(s) : {', '.join(str(u) for u in usernames)}"
-        return f"{count} utilisateur(s)"
+        usernames = evidence.get("users")
+        if isinstance(usernames, (list, tuple)):
+            count = evidence.get("count", len(usernames))
+            if usernames:
+                return f"{count} utilisateur(s) : {', '.join(str(u) for u in usernames)}"
+            return f"{count} utilisateur(s)"
+        return finding.service_version or "—"
     if service == "smb_access_refused":
         return "Session anonyme refusée"
     if "domain" in evidence:
@@ -668,21 +670,18 @@ def _smb_policy_summary(findings: list) -> Optional[str]:
 
 
 def _render_smb_inventory_section(
-    target: str, inventory: list, policy_summary: Optional[str],
+    target: str, inventory: list,
 ) -> None:
     """Render the single unified SMB inventory section for one target.
 
-    The section keeps the ``SMB Inventory — {target}`` heading, shows the
-    password policy summary once, and renders every inventory observation
-    once inside the ``Inventory Observations (M)`` block.
+    The section keeps the ``SMB Inventory — {target}`` heading and renders
+    every inventory observation once inside the ``Inventory Observations (M)``
+    block. The password policy is a security Finding, so it is rendered under
+    Security Findings, not here.
     """
     from rich.console import Group as RenderGroup
 
     body: list = []
-    if policy_summary:
-        body.append(Text.from_markup(
-            f"[bold]Password policy :[/bold] {escape(policy_summary)}"
-        ))
     body.append(Text.from_markup(
         f"[bold]Inventory Observations ({len(inventory)})[/bold]"
     ))
@@ -723,12 +722,27 @@ def _render_smb_results(target: str, findings: list, session_id: str) -> None:
     security.sort(key=lambda f: _SEVERITY_RANK.get(f.severity, len(_SEVERITY_RANK)))
 
     # ── A. Unified SMB inventory section ────────────────────────────────
-    _render_smb_inventory_section(
-        target, inventory, _smb_policy_summary(findings),
-    )
+    _render_smb_inventory_section(target, inventory)
 
     # ── B. Security Findings ─────────────────────────────────────────────
-    _render_security_block(security)
+    # The password policy is a security Finding: keep its historical summary
+    # once, inside the Security Findings block, with its severity and service.
+    policy_notes = []
+    policy_summary = _smb_policy_summary(findings)
+    if policy_summary:
+        policy_finding = next(
+            (f for f in security if f.target_service == _SMB_POLICY_SERVICE),
+            None,
+        )
+        severity = (
+            f" (gravité : {policy_finding.severity.value}, {_SMB_POLICY_SERVICE})"
+            if policy_finding is not None else f" ({_SMB_POLICY_SERVICE})"
+        )
+        policy_notes.append(
+            f"  [bold]Password policy :[/bold] {escape(policy_summary)}"
+            f"{escape(severity)}"
+        )
+    _render_security_block(security, notes=policy_notes)
 
     # ── C. Session info ──────────────────────────────────────────────────
     display(f"[bold green]Session :[/bold green] {session_id}")
@@ -3275,8 +3289,13 @@ def _render_findings_compact(findings: List[Finding], *, include_target: bool,
         )
 
 
-def _render_security_block(findings: List[Finding]) -> None:
-    """Render the Security Findings block for one machine."""
+def _render_security_block(
+    findings: List[Finding], notes: Optional[List[str]] = None,
+) -> None:
+    """Render the Security Findings block for one machine.
+
+    ``notes`` are optional extra lines that belong to this security block.
+    """
     display(f"[bold]Security Findings ({len(findings)})[/bold]")
     if not findings:
         # Zero findings never means clean: say what this block does not prove.
@@ -3284,12 +3303,16 @@ def _render_security_block(findings: List[Finding]) -> None:
             "[dim]  No Security Finding recorded for this machine. "
             "This does not prove that it is clean.[/dim]"
         )
-        return
-
-    if _console_width() < _WIDE_FINDINGS_TABLE_MIN_WIDTH:
+    elif _console_width() < _WIDE_FINDINGS_TABLE_MIN_WIDTH:
         _render_findings_compact(findings, include_target=False)
-        return
+    else:
+        _render_security_findings_table(findings)
+    for note in notes or ():
+        display(note)
 
+
+def _render_security_findings_table(findings: List[Finding]) -> None:
+    """Render the wide Security Findings table."""
     table = Table(box=box.ROUNDED, padding=(0, 0))
     table.add_column("ID", style="dim", min_width=12, max_width=12, no_wrap=True)
     table.add_column("Severity")
@@ -3336,10 +3359,15 @@ def _render_inventory_block(findings: List[Finding]) -> None:
     table.add_column("Detail")
     table.add_column("Confidence")
     for f in findings:
+        detail = (
+            _smb_inventory_detail(f)
+            if f.module == _SMB_INVENTORY_MODULE
+            else f.service_version
+        )
         table.add_row(
             format_finding_id(f.id),
             escape(f.target_service or "—"),
-            escape(f.service_version or "—"),
+            escape(detail or "—"),
             f.confidence.name,
         )
     display(table)
