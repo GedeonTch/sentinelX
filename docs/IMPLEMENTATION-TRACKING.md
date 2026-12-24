@@ -444,17 +444,19 @@ Prochain arrêt (historique L3) : décision propriétaire explicite sur le manda
 ### T23-B — Extension des détections Sentinel
 
 **Objectif :** 5 nouveaux types d'événements sans Finding, correction de `new_host` et `new_port`.
-**Branche :** `a4-arena` | **Commit :** `3657498` | **Auteur :** Arena Code
-**Statut :** `[x]` Terminé
+**Branche :** `a4-arena` | **Commit d'implémentation :** `08ee34acb2b544d2eb829c002b67457b30772dee` | **Intégration :** merge `d9509ab83c22835de479ebefd37c9ebaa9981fd5` | **Rapport :** `agent-exchange/t23-b-silent-event-state/T23-B-SILENT-EVENT-STATE-REPORT.md` (mise à jour `0dcd1cf27b22429c523c3679e492d4fd47d3fb8b`) | **Auteur :** Arena Code
+**Statut :** `[x]` Terminé — **INTÉGRÉ — PASS** (2026-12-24)
 
 - [x] Implémentation conforme à la spec ARENA.md révision 12 (B1/B2/B3)
-  - Proof: ✓ commit `3657498`, push `origin/a4-arena`, revue Kiro (verdict : conforme avec réserves)
+  - Proof: ✓ commit `08ee34a`, intégré dans `origin/a4-arena` par merge `d9509ab`; rapport corrigé et intégré par `0dcd1cf`; merge CLI-UX-01 `b30a4d7` sans modifier `sentinel/alerting.py` ni `sentinel/notifications.py`.
 - [x] Tests : 1960 existants + nouveaux T23-B passent
-  - Proof: ✓ 2024–2026 passed après commit (2 flaky lifecycle sous forte charge, passent en isolation)
+  - Proof: ✓ suite ciblée post-intégration `102 passed in 1945.32s` (alerting/notifications/findings_list); `git diff --check` clean; `compileall` exit 0.
+- [x] Clôture documentaire et intégration CLI-UX-01
+  - Proof: ✓ section de clôture ajoutée au rapport T23-B; `docs/IMPLEMENTATION-TRACKING.md` mis à jour; merge CLI-UX-01 `b30a4d7`.
 
 **Réserves acceptées (ne bloquent pas la clôture) :**
-- `host_ports_initialized` utilise `state="whitelisted"` pour contourner le quota — solution propre reportée à un ticket futur
-- `_classify_host` ne vérifie pas le champ `dev` explicitement — amélioration secondaire différée
+- `_classify_host` ne vérifie pas le champ `dev` explicitement — amélioration secondaire différée.
+- Le contournement antérieur de quota par `state="whitelisted"` pour `host_ports_initialized` a été remplacé par l'implémentation approuvée `state="silent"`; les événements whitelist légitimes conservent `state="whitelisted"` (non réservé, non bloquant).
 
 ---
 
@@ -1019,9 +1021,28 @@ son verdict §14 est `PASS WITH RESERVATIONS`).
 ### CLI-UX-01 — Identité SentinelX et cohérence de la restitution CLI
 
 **Objectif :** harmoniser l'expérience CLI de l'ensemble de SentinelX — l'utilisateur interagit avec SentinelX, pas avec Nmap, enum4linux-ng ou les autres outils internes.
-**Statut :** `[ ]` Non commencé. **Implémentation non autorisée.** Ticket de conception.
+**Statut :** `[x]` Terminé — **INTÉGRÉ — PASS WITH RECORDED ENVIRONMENT RESERVATION** (2026-12-24)
+**Source :** `cli-ux-01/closure-corrections` @ `638fad11b3fcdaa08572e91d98d618d2689209f8` (implémentation `2e167b3159e4e9228f6cf15a5a384bbe520b8bf6`, corrections R1–R4 `94a1cb4914db2e45a3fd221230239e85db60625b`)
+**Intégration :** merge `--no-ff` `b30a4d73a461ee0533faa242976a0a698a3b04da` dans `a4-arena` (base `d9509ab83c22835de479ebefd37c9ebaa9981fd5`)
+**Rapport :** `agent-exchange/cli-ux-01/CLI-UX-01-IMPLEMENTATION-REPORT.md`
 **Priorité :** non attribuée — à décider par le propriétaire.
 **Dépendances :** aucune dépendance technique bloquante identifiée ; l'axe B suppose que les modules modifiés sont stables.
+
+#### Clôture et intégration (2026-12-24)
+
+- [x] Intégration de `cli-ux-01/closure-corrections` (source unique) via merge `--no-ff` `b30a4d7`; `cli-ux-01/implementation-approved` n'a pas été fusionné séparément.
+  - Proof: ✓ merge `b30a4d7` (parents `0dcd1cf` et `638fad1`); `git diff --check` clean.
+- [x] Préservation de l'implémentation T23-B et des documents de plan CLI-UX-01.
+  - Proof: ✓ `sentinel/alerting.py` et `sentinel/notifications.py` inchangés par le merge; les documents de plan et de plan-integration sont toujours présents sur `a4-arena`.
+- [x] Tests post-intégration.
+  - Proof: ✓ suite CLI-UX-01 `751 passed, 2 failed` (les 2 échecs sont les échecs connus de rendu Rich de progression, préexistant sur `9cfae14` et non causés par ce ticket); `test_cli_coherence.py` `59 passed`; `test_scan_adapters.py` `35 passed`.
+- [x] Mise à jour des rapports de livraison.
+  - Proof: ✓ section d'intégration ajoutée dans `CLI-UX-01-IMPLEMENTATION-REPORT.md`.
+
+**Réserves enregistrées :**
+- Les deux échecs de rendu Rich de progression (`test_pass_one_progress_label_is_operational`, `test_pass_two_progress_label_is_operational`) restent une réserve d'environnement; ils sont préexistantes, non corrigées et non masquées.
+- R1–R4 (corrections de clôture) restent corrigées et ne sont pas rouvertes.
+- La suite complète de 106 fichiers n'a pas été exécutée; aucun scan réseau réel; Windows non validé en laboratoire.
 
 #### Périmètre transversal
 

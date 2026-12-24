@@ -178,6 +178,31 @@ The implementation-commit tests added by the branch cover:
 - The two Rich progress-rendering failures reported by the independent DeepSeek review were reproduced by DeepSeek on base `9cfae14`; they did not fail in this correction environment.
 - Worktrees `/tmp/cli-ux-01-impl` (implementation branch) and `/tmp/cli-ux-01-corrections` (correction branch) remain in place.
 
-## Confirmation on integration
+## Confirmation on integration (pre-integration state)
 
-`a4-arena` was not modified. `main` was not modified. The implementation branch and the correction branch were pushed for separate close-out and integration.
+At the time of this report, `a4-arena` was not modified and `main` was not modified. The implementation branch and the correction branch were pushed for separate close-out and integration.
+
+## Integration into a4-arena (2026-12-24)
+
+| Field | Value |
+|---|---|
+| Source branch | `cli-ux-01/closure-corrections` @ `638fad11b3fcdaa08572e91d98d618d2689209f8` |
+| Sole source | yes — `cli-ux-01/implementation-approved` was not merged separately |
+| Integration base | `d9509ab83c22835de479ebefd37c9ebaa9981fd5` (`origin/a4-arena` before this integration) |
+| Merge commit | `b30a4d73a461ee0533faa242976a0a698a3b04da` (`--no-ff`) |
+| T23-B preservation | `sentinel/alerting.py` and `sentinel/notifications.py` unchanged by the merge; T23-B implementation `08ee34a` remains intact |
+| CLI plan documents | `CLI-UX-01-IMPLEMENTATION-PLAN.md` and `CLI-UX-01-PLAN-INTEGRATION-REPORT.md` remain present on `a4-arena` |
+
+### Post-merge validation
+
+- CLI-UX-01 suite (`tests/test_cli.py`, `test_device_fingerprint.py`, `test_scan_confirmations.py`, `test_tcp_scan.py`, `test_smb_enum.py`, `test_reports.py`, `test_udp_scan.py`): `751 passed, 2 failed in 989.65s`.
+- The two failures are the known Rich progress-rendering baseline failures `test_pass_one_progress_label_is_operational` and `test_pass_two_progress_label_is_operational`; DeepSeek reproduced both on base `9cfae14`, and they are not caused by this ticket. They were not altered or masked.
+- `tests/test_cli_coherence.py`: `59 passed in 484.43s`.
+- `tests/test_scan_adapters.py`: `35 passed in 7.57s`.
+- `git diff --check`: clean. `python -m compileall -q sentinel detect recon reports`: exit 0.
+
+### Final status
+
+**INTEGRATED — PASS WITH RECORDED ENVIRONMENT RESERVATION** (2026-12-24).
+
+The four closure corrections R1–R4 remain corrected and are not reopened. The full 106-file suite was not run; no real network scan and no Windows lab validation were performed.

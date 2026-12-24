@@ -100,3 +100,19 @@ artifacts unrelated to this ticket.
 ## Verdict
 
 **PASS**
+
+---
+
+## T23-B Integration Closure (2026-12-24)
+
+| Field | Value |
+|---|---|
+| Implementation SHA | `08ee34acb2b544d2eb829c002b67457b30772dee` |
+| Target base SHA | `d9509ab83c22835de479ebefd37c9ebaa9981fd5` (`origin/a4-arena` before the T23-B report integration) |
+| Integration SHA | `0dcd1cf27b22429c523c3679e492d4fd47d3fb8b` (documentation-only commit integrating this corrected report) |
+| Report update SHA | `0dcd1cf27b22429c523c3679e492d4fd47d3fb8b` (corrections); the closure section is appended by the final documentation commit recorded in the delivery report |
+| CLI-UX-01 merge SHA | `b30a4d73a461ee0533faa242976a0a698a3b04da` (`--no-ff`, source `cli-ux-01/closure-corrections` @ `638fad11b3fcdaa08572e91d98d618d2689209f8`) |
+| Post-integration test results | T23-B suite: `102 passed in 1945.32s`. CLI-UX-01 suite after the merge: `751 passed, 2 failed`; the two failures are the known Rich progress-rendering baseline failures (`test_pass_one_progress_label_is_operational`, `test_pass_two_progress_label_is_operational`), reproduced on base `9cfae14` by DeepSeek and not caused by this ticket. `test_cli_coherence.py`: `59 passed in 484.43s`; `test_scan_adapters.py`: `35 passed in 7.57s`. `git diff --check` clean; `python -m compileall -q sentinel detect recon reports` exit 0. |
+| Final status | **INTEGRATED — PASS** |
+
+The T23-B implementation files `sentinel/alerting.py` and `sentinel/notifications.py` were unchanged by the CLI-UX-01 merge (`b30a4d7`), so the approved T23-B behavior remains intact. The accepted T23-B reservation documented in `docs/IMPLEMENTATION-TRACKING.md` (`_classify_host` not checking the `dev` field explicitly) remains non-blocking. The earlier quota workaround based on `state="whitelisted"` for `host_ports_initialized` was superseded by the approved `state="silent"` implementation, while genuine whitelist events retain `state="whitelisted"`.
