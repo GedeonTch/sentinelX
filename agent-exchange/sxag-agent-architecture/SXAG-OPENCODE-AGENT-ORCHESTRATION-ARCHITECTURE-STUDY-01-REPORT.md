@@ -1032,3 +1032,51 @@ Pour chacun de ces agents, prévoir une règle propre explicite `subagent: deny`
 Cette restriction empêche les boucles et la prolifération de sous-agents. Elle ne doit pas être confondue avec le mode de l'agent : Build peut rester `all` (sélection directe et délégation par Sx-automation) tout en n'ayant pas lui-même le droit de lancer des enfants.
 
 Avant de retenir ces règles, vérifier qu'aucune capacité nécessaire à un workflow existant ne dépend d'une délégation récursive. Si une dépendance est découverte, la documenter et demander une décision plutôt que d'ouvrir récursivement tous les agents.
+
+
+### 17.13 Corrections explicites des sections 6, 8 et 12
+
+Les descriptions initiales ci-dessous sont remplacées par les règles suivantes et ne doivent pas être reprises dans une future implémentation :
+
+**Section 6 — tous les sous-agents ne sont pas en lecture seule.**
+
+La phrase initiale indiquant que « chaque sous-agent opère en lecture seule dans son domaine » est incorrecte.
+
+Les permissions dépendent du rôle :
+- Build est un agent d'implémentation et doit pouvoir écrire le code et exécuter les tests dans son workspace.
+- `code-reviewer` et `python-reviewer` restent en lecture seule.
+- `security-reviewer` reste une revue statique en lecture seule.
+- `security-tester`, s'il est créé, a besoin des capacités d'exécution nécessaires, mais uniquement dans un environnement isolé dont les limites OS/réseau sont prouvées.
+- Sx-automation coordonne et délègue ; il n'a pas besoin de droits généraux de modification du code pour orchestrer.
+
+**Section 8 — les checkpoints ne doivent pas être supposés accessibles par écriture générale.**
+
+Shared Memory, Registry, Harness et Task Router doivent être utilisés via les interfaces SXAG prévues. Sx-automation reçoit les droits exacts nécessaires à ces interfaces. Il ne faut pas ouvrir `edit: allow *` uniquement pour lui permettre d'écrire un checkpoint si l'API Shared Memory ou un outil dédié existe déjà.
+
+**Section 12 — menu Desktop corrigé.**
+
+Le menu principal attendu expose uniquement les agents sélectionnables :
+
+| Agent dans le menu | Mode |
+|---|---|
+| Build | `all` |
+| Plan | `primary` |
+| Sx-automation | `primary` |
+
+`Review`, `Security Tester`, `code-reviewer`, `python-reviewer` et `security-reviewer` ne doivent pas apparaître dans le menu principal lorsqu'ils sont déclarés en mode `subagent`. Ils sont appelés par Sx-automation via la délégation.
+
+Le diagramme de menu de la section 12 est donc une illustration initiale erronée et est remplacé par ce tableau. Le mode `subagent` signifie que l'agent est disponible pour être appelé par un parent autorisé ; il ne signifie pas qu'il figure dans la sélection principale.
+
+### 17.14 Clarification sur les sous-agents appelables et la profondeur
+
+La délégation est contrôlée par la permission `subagent` du parent, dont la ressource est l'ID exact de l'agent enfant. La permission du parent ne change pas le mode de l'enfant.
+
+Dans la configuration cible :
+- Sx-automation autorise nominativement Build, code-reviewer, python-reviewer, security-reviewer et, après sa création éventuelle, security-tester ;
+- Build, Plan et les spécialistes ne lancent pas eux-mêmes de sous-agents dans le workflow de base ;
+- Plan n'est pas un enfant de Sx-automation et demeure sélectionnable directement ;
+- seuls les agents déclarés dans un mode compatible avec l'exécution en sous-agent peuvent être invoqués par l'outil de délégation.
+
+La profondeur maximale du workflow standard est donc un niveau : Sx-automation → spécialiste. Les exceptions exigent une décision d'architecture distincte, motivée et testée.
+
+Référence : https://opencode.ai/docs/tools/
