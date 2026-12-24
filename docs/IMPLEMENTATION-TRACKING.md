@@ -453,6 +453,8 @@ Prochain arrêt (historique L3) : décision propriétaire explicite sur le manda
   - Proof: ✓ suite ciblée post-intégration `102 passed in 1945.32s` (alerting/notifications/findings_list); `git diff --check` clean; `compileall` exit 0.
 - [x] Clôture documentaire et intégration CLI-UX-01
   - Proof: ✓ section de clôture ajoutée au rapport T23-B; `docs/IMPLEMENTATION-TRACKING.md` mis à jour; merge CLI-UX-01 `b30a4d7`.
+- [x] Final a4-arena integration
+  - Proof: ✓ remote `a4-arena` `49d20c6f36f5140767bba45325738c15344c47fe` includes this closure (`788c5bc023ce9e15d34a90a331f9a66920355300`) and preserves concurrent SXAG commits unmodified (not authored or altered by this session).
 
 **Réserves acceptées (ne bloquent pas la clôture) :**
 - `_classify_host` ne vérifie pas le champ `dev` explicitement — amélioration secondaire différée.
@@ -1038,6 +1040,8 @@ son verdict §14 est `PASS WITH RESERVATIONS`).
   - Proof: ✓ suite CLI-UX-01 `751 passed, 2 failed` (les 2 échecs sont les échecs connus de rendu Rich de progression, préexistant sur `9cfae14` et non causés par ce ticket); `test_cli_coherence.py` `59 passed`; `test_scan_adapters.py` `35 passed`.
 - [x] Mise à jour des rapports de livraison.
   - Proof: ✓ section d'intégration ajoutée dans `CLI-UX-01-IMPLEMENTATION-REPORT.md`.
+- [x] Final a4-arena integration.
+  - Proof: ✓ remote `a4-arena` `49d20c6f36f5140767bba45325738c15344c47fe` includes this closure (`788c5bc023ce9e15d34a90a331f9a66920355300`) and preserves concurrent SXAG commits unmodified (not authored or altered by this session).
 
 **Réserves enregistrées :**
 - Les deux échecs de rendu Rich de progression (`test_pass_one_progress_label_is_operational`, `test_pass_two_progress_label_is_operational`) restent une réserve d'environnement; ils sont préexistantes, non corrigées et non masquées.

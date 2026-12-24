@@ -192,6 +192,8 @@ At the time of this report, `a4-arena` was not modified and `main` was not modif
 | Merge commit | `b30a4d73a461ee0533faa242976a0a698a3b04da` (`--no-ff`) |
 | T23-B preservation | `sentinel/alerting.py` and `sentinel/notifications.py` unchanged by the merge; T23-B implementation `08ee34a` remains intact |
 | CLI plan documents | `CLI-UX-01-IMPLEMENTATION-PLAN.md` and `CLI-UX-01-PLAN-INTEGRATION-REPORT.md` remain present on `a4-arena` |
+| Final a4-arena integration SHA | `49d20c6f36f5140767bba45325738c15344c47fe` (remote `a4-arena` including this closure and the concurrent SXAG lot6/shell-policy merges) |
+| Concurrent remote integration | During the final push, `origin/a4-arena` advanced with SXAG lot6 and shell-policy commits (`4d0473da6de38175b0376c9d7ac86ccf2c52260e`, `49d20c6f36f5140767bba45325738c15344c47fe`, and the lot6 merges) authored by the owner. They were preserved, not modified, by this session; this closure commit fast-forwards on top of `49d20c6f36f5140767bba45325738c15344c47fe`. |
 
 ### Post-merge validation
 
