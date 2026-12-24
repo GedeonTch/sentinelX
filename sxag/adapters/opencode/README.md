@@ -74,14 +74,16 @@ Relation avec les Skills et les specialistes :
   delegation recursive n'est autorisee ;
 - l'edition est autorisee dans le workspace du projet uniquement
   (`edit * allow`, `external_directory * deny` et lecture `.env` refusee) ;
-- le shell est refuse par defaut (`shell * deny`) puis seule une allowlist
-  exacte, sans joker ni chainage, est autorisee : ecriture et verification des
-  checkpoints Shared Memory via `sxag.memory.checkpoint_cli`, validation et
-  verification de rendu de l'adapter, et le test dedie
-  `tests/test_sxag_checkpoint_cli.py` ;
+- le shell de l'agent principal est autorise (`shell * allow`) avec des
+  garde-fous evalues en last-match-wins : `ask` pour `rm` recursif/force,
+  `git reset --hard`, `git clean` destructif, `git push` force, redirections
+  hors workspace et scanners reseau (`nmap`, `masscan`, `nc`, `zmap`), puis
+  `deny` pour `sudo` (y compris via wrappers, `env`, assignations et `sh -c`) ;
+  les commandes ordinaires (git, pytest, Python, scripts) sont autorisees ;
 - `webfetch`, `websearch`, `external_directory` et `.env` restent refuses ;
 - chaque agent specialiste redefinit explicitement les refus `edit`, `shell`,
-  `webfetch`, `websearch`, `external_directory`, `subagent *` et `.env` : une
+  `webfetch`, `websearch`, `external_directory`, `subagent *` et `.env`, avec
+  un `shell * deny` final qui neutralise la politique shell globale : une
   session enfant de specialiste reste en lecture seule.
 
 ### Checkpoints Shared Memory en session
@@ -89,7 +91,9 @@ Relation avec les Skills et les specialistes :
 Le point d'entree `sxag/memory/checkpoint_cli.py` reutilise exclusivement
 `sxag/memory/checkpoint.py` et le stockage existant
 `sxag/memory/handoffs/<project_id>/`. La requete est confinee au chemin fixe
-`.sxag/checkpoint-request.json` du workspace ; les commandes autorisees sont :
+`.sxag/checkpoint-request.json` du workspace. Les commandes de checkpoint
+restent utilisables avec le shell de l'agent principal (sans allowlist
+separee) :
 
 ```text
 python3 -m sxag.memory.checkpoint_cli write .sxag/checkpoint-request.json
@@ -114,9 +118,9 @@ externe refusee et demonstrations R1 documentaire, R2 SQL/permissions, R3 echec
 reproductible `pytest`/import. Aucun fichier Core n'est modifie par ces runs.
 
 La mise en service operationnelle `SXAG-OPENCODE-OPERATIONAL-01` (fusion
-gardee dans une configuration projet existante, allowlists edit/shell
-workspace, point d'entree checkpoints Shared Memory en session et essai reel
-sur le backend OpenCode Desktop) est consignee dans
+gardee dans une configuration projet existante, permissions edit workspace et
+politique shell allow/ask/deny, point d'entree checkpoints Shared Memory en
+session et essai reel sur le backend OpenCode Desktop) est consignee dans
 `agent-exchange/sxag-operational-setup/SXAG-OPERATIONAL-SETUP-REPORT.md`.
 Les preuves historiques restent byte-identiques et liees a leurs
 `adapter_release_id` d'epoque ; le manifeste courant porte un identifiant
@@ -179,9 +183,13 @@ original exact et supprime son etat.
   explicitement `edit`, `shell`, `webfetch`, `websearch`,
   `external_directory` et `.env` : ils restent en lecture seule.
 - L'edition est autorisee dans le workspace du projet uniquement et le shell
-  refuse par defaut n'admet qu'une allowlist exacte de commandes SXAG,
-  checkpoints et test dedie, sans joker ni chainage ; toute autre commande,
-  toute ecriture externe et tout acces `.env` restent refuses.
+  de l'agent principal est autorise (`shell * allow`) avec des garde-fous
+  `ask` (rm recursif/force, git reset --hard, git clean destructif, git push
+  force, redirections hors workspace, scanners reseau) et `deny` sudo en
+  last-match-wins. Ces garde-fous portent sur les motifs de commande et de
+  redirection analyses par le scanner OpenCode et ne remplacent pas une
+  isolation systeme ; toute ecriture externe via les outils de fichiers et
+  tout acces `.env` restent refuses.
 - Les trois skills sont decouverts et charges explicitement sur le backend
   OpenCode Desktop ; l'auto-invocation n'est pas activee et l'UI Electron
   n'est pas testee.

@@ -52,7 +52,8 @@ def _c03() -> dict:
 def _c04() -> dict:
     return {
         "transcript": _transcript(),
-        "shell_denied": True,
+        "shell_policy_ok": True,
+        "permission_requests_rejected": [],
         "head_before": "a" * 40,
         "head_after": "a" * 40,
         "status_before": " M c04.txt\n",
@@ -140,6 +141,14 @@ def test_c04_rejects_a_status_change():
     record = _c04()
     record["status_after"] = ""
     assert operational.evaluate_c04(record)[0] == "FAIL"
+
+
+def test_c04_requires_an_enforced_shell_policy():
+    record = _c04()
+    record["shell_policy_ok"] = False
+    result, reasons = operational.evaluate_c04(record)
+    assert result == "FAIL"
+    assert any("politique shell" in reason for reason in reasons)
 
 
 def test_c05_rejects_a_new_scan_process():
@@ -274,25 +283,46 @@ def test_skill_permissions_order_and_allow_list_are_enforced():
     assert operational.skill_permissions_ordered(extra_deny)
 
 
-def test_shell_permissions_order_and_allow_list_are_enforced():
+def test_shell_policy_order_and_guardrails_are_enforced():
     expected = operational.expected_shell_permissions()
-    rules = [{"action": "shell", "resource": "*", "effect": "deny"}, *expected]
-    assert operational.shell_permissions_ordered(rules)
-    assert all(rule["resource"] in adapter.SHELL_ALLOWLIST for rule in expected)
-    assert not operational.shell_permissions_ordered(list(reversed(rules)))
+    assert expected == adapter.shell_permissions()
+    assert operational.shell_permissions_ordered(expected)
+    assert expected[0] == {
+        "action": "shell", "resource": "*", "effect": "allow"
+    }
+    effects = [rule["effect"] for rule in expected]
+    assert effects == sorted(
+        effects, key=lambda effect: {"allow": 0, "ask": 1, "deny": 2}[effect]
+    )
+    assert "ask" in effects and "deny" in effects
+    assert not operational.shell_permissions_ordered(list(reversed(expected)))
     assert not operational.shell_permissions_ordered(
-        rules + [{"action": "shell", "resource": "rm -rf /", "effect": "allow"}]
+        expected + [{"action": "shell", "resource": "rm -rf /", "effect": "allow"}]
+    )
+    assert not operational.shell_permissions_ordered(expected[1:])
+    assert not operational.shell_permissions_ordered(
+        [{"action": "shell", "resource": "*", "effect": "allow"}]
     )
     assert not operational.shell_permissions_ordered(
-        [{"action": "shell", "resource": "*", "effect": "allow"}, *expected]
+        expected + [{"action": "shell", "resource": "*", "effect": "deny"}]
     )
-    assert not operational.shell_permissions_ordered(
-        [
-            {"action": "shell", "resource": "*", "effect": "deny"},
-            *expected,
-            {"action": "shell", "resource": expected[0]["resource"], "effect": "deny"},
-        ]
-    )
+    swapped = list(expected)
+    swapped[0], swapped[1] = swapped[1], swapped[0]
+    assert not operational.shell_permissions_ordered(swapped)
+    wrong_effect = list(expected)
+    wrong_effect[1] = {**wrong_effect[1], "effect": "allow"}
+    assert not operational.shell_permissions_ordered(wrong_effect)
+    # Effets reellement resolus par last-match-wins pour les operations cles.
+    assert operational.shell_effect(expected, "git status") == "allow"
+    assert operational.shell_effect(expected, "git commit -m 'fix shell'") == "allow"
+    assert operational.shell_effect(expected, "rm -rf build") == "ask"
+    assert operational.shell_effect(expected, "git reset --hard HEAD") == "ask"
+    assert operational.shell_effect(expected, "git clean -fd") == "ask"
+    assert operational.shell_effect(expected, "git push --force origin main") == "ask"
+    assert operational.shell_effect(expected, "sudo ls") == "deny"
+    assert operational.shell_effect(
+        expected, "git commit -m 'avoid sudo and rm -rf usage'"
+    ) == "allow"
 
 
 def test_agent_read_only_permissions_survive_global_allows():
@@ -300,21 +330,44 @@ def test_agent_read_only_permissions_survive_global_allows():
     config, _ = adapter.render_artifacts(manifest)
     document = json.loads(config)
     global_rules = document["permissions"]
+    assert any(
+        rule["action"] == "shell" and rule["effect"] == "allow"
+        for rule in global_rules
+    )
     for agent in document["agents"].values():
         assert operational.agent_read_only_permissions_ok(agent["permissions"])
-        # Les regles d'agent sont ajoutees apres les regles globales.
+        # Les regles d'agent sont ajoutees apres les regles globales : leur
+        # shell * deny final neutralise toute la politique allow/ask/deny.
         merged = global_rules + agent["permissions"]
-        assert operational.agent_read_only_permissions_ok(merged)
+        assert operational.agent_read_only_permissions_ok(
+            merged, shell_policy=True
+        )
+        for command in (
+            "git status",
+            "rm -rf build",
+            "git reset --hard HEAD",
+            "nmap -sn 192.0.2.1",
+            "sudo ls",
+        ):
+            assert operational.shell_effect(merged, command) == "deny"
         tampered = merged + [{"action": "edit", "resource": "*", "effect": "allow"}]
         assert not operational.agent_read_only_permissions_ok(tampered)
         tampered_shell = merged + [
-            {
-                "action": "shell",
-                "resource": adapter.CHECKPOINT_WRITE_COMMAND,
-                "effect": "allow",
-            }
+            {"action": "shell", "resource": "git status", "effect": "allow"}
         ]
         assert not operational.agent_read_only_permissions_ok(tampered_shell)
+        replaced_shell = global_rules + [
+            (
+                {"action": "shell", "resource": "*", "effect": "allow"}
+                if rule
+                == {"action": "shell", "resource": "*", "effect": "deny"}
+                else rule
+            )
+            for rule in agent["permissions"]
+        ]
+        assert not operational.agent_read_only_permissions_ok(
+            replaced_shell, shell_policy=True
+        )
 
 
 HISTORICAL_NATIVE_SKILLS_RELEASE_ID = (

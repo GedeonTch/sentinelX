@@ -56,11 +56,12 @@ liste ordonnee, du refus vers les seules autorisations attendues :
 OpenCode evalue les regles dans l'ordre, la derniere correspondance gagnant :
 tout autre ID de skill reste refuse. Les autres restrictions demeurent
 inchangees : les permissions globales autorisent l'edition dans le workspace
-et une allowlist shell exacte (checkpoints Shared Memory, validation/rendu de
-l'adapter, test dedie) tout en refusant `external_directory`, le shell hors
-allowlist, `webfetch`, `websearch` et la lecture des fichiers `*.env` /
-`*.env.*` ; chaque agent redefinit explicitement ces refus dans ses propres
-permissions pour rester en lecture seule.
+et le shell de l'agent principal (`shell * allow`, garde-fous `ask` pour les
+operations sensibles et `deny` sudo en last-match-wins) tout en refusant
+`external_directory`, `webfetch`, `websearch` et la lecture des fichiers
+`*.env` / `*.env.*` ; chaque agent redefinit explicitement ces refus dans ses
+propres permissions, avec un `shell * deny` final, pour rester en lecture
+seule.
 
 ## Preuves et etat
 

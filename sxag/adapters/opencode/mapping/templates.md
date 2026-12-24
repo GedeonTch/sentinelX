@@ -21,8 +21,8 @@ vecteur unique `opencode.json`.
   non normatif (`sxag/AGENT-ROUTING.md`) et les documents/rule Core, dans
   l'ordre trie des identifiants.
 - Le chargement des documents reste en lecture seule ; les permissions
-  globales d'edition workspace et l'allowlist shell SXAG ne modifient ni le
-  contenu ni le role normatif de ces sources.
+  globales d'edition workspace et la politique shell de l'agent principal ne
+  modifient ni le contenu ni le role normatif de ces sources.
 
 ## Etat
 

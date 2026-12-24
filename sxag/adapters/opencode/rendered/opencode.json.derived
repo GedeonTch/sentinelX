@@ -2,7 +2,7 @@
   "$schema": "https://opencode.ai/config.json",
   "_sxag": {
     "activation_authorization_ref": null,
-    "adapter_release_id": "adapter:opencode-desktop:0.1.0:cb286ec8d9fa4cc7b80df55d1fb1e31949622c2535acd61e8c705e549e830800",
+    "adapter_release_id": "adapter:opencode-desktop:0.1.0:69a477a4d012ce58d2ea81653e2ab993e5e4b14367a1af31b5dad72f2290226d",
     "core_release_id": "core:0.1.0:155b30c1ea70454bdfbee046308119f021b30e365f808d2896bec60fd2696d26",
     "generated_by": "sxag/tools/opencode_adapter.py",
     "non_normative": true,
@@ -343,33 +343,2273 @@
     },
     {
       "action": "shell",
-      "effect": "deny",
+      "effect": "allow",
       "resource": "*"
     },
     {
       "action": "shell",
-      "effect": "allow",
-      "resource": "python3 -m sxag.memory.checkpoint_cli write .sxag/checkpoint-request.json"
+      "effect": "ask",
+      "resource": "rm -*r*"
     },
     {
       "action": "shell",
-      "effect": "allow",
-      "resource": "python3 -m sxag.memory.checkpoint_cli verify .sxag/checkpoint-request.json"
+      "effect": "ask",
+      "resource": "*/rm -*r*"
     },
     {
       "action": "shell",
-      "effect": "allow",
-      "resource": "python3 -m sxag.tools.opencode_adapter validate"
+      "effect": "ask",
+      "resource": "*=*rm -*r*"
     },
     {
       "action": "shell",
-      "effect": "allow",
-      "resource": "python3 -m sxag.tools.opencode_adapter render --check"
+      "effect": "ask",
+      "resource": "*env *rm -*r*"
     },
     {
       "action": "shell",
-      "effect": "allow",
-      "resource": "python3 -m pytest tests/test_sxag_checkpoint_cli.py"
+      "effect": "ask",
+      "resource": "*command *rm -*r*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*exec *rm -*r*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*nice *rm -*r*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*nohup *rm -*r*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*timeout *rm -*r*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*time *rm -*r*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*setsid *rm -*r*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*xargs *rm -*r*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*eval *rm -*r*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*sh -*c *rm -*r*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "rm -*R*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*/rm -*R*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*=*rm -*R*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*env *rm -*R*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*command *rm -*R*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*exec *rm -*R*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*nice *rm -*R*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*nohup *rm -*R*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*timeout *rm -*R*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*time *rm -*R*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*setsid *rm -*R*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*xargs *rm -*R*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*eval *rm -*R*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*sh -*c *rm -*R*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "rm -*f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*/rm -*f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*=*rm -*f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*env *rm -*f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*command *rm -*f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*exec *rm -*f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*nice *rm -*f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*nohup *rm -*f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*timeout *rm -*f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*time *rm -*f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*setsid *rm -*f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*xargs *rm -*f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*eval *rm -*f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*sh -*c *rm -*f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "rm * -*r*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*/rm * -*r*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*=*rm * -*r*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*env *rm * -*r*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*command *rm * -*r*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*exec *rm * -*r*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*nice *rm * -*r*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*nohup *rm * -*r*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*timeout *rm * -*r*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*time *rm * -*r*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*setsid *rm * -*r*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*xargs *rm * -*r*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*eval *rm * -*r*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*sh -*c *rm * -*r*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "rm * -*R*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*/rm * -*R*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*=*rm * -*R*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*env *rm * -*R*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*command *rm * -*R*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*exec *rm * -*R*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*nice *rm * -*R*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*nohup *rm * -*R*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*timeout *rm * -*R*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*time *rm * -*R*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*setsid *rm * -*R*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*xargs *rm * -*R*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*eval *rm * -*R*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*sh -*c *rm * -*R*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "rm * -*f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*/rm * -*f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*=*rm * -*f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*env *rm * -*f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*command *rm * -*f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*exec *rm * -*f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*nice *rm * -*f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*nohup *rm * -*f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*timeout *rm * -*f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*time *rm * -*f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*setsid *rm * -*f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*xargs *rm * -*f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*eval *rm * -*f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*sh -*c *rm * -*f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "git reset --hard*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*/git reset --hard*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*=*git reset --hard*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*env *git reset --hard*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*command *git reset --hard*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*exec *git reset --hard*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*nice *git reset --hard*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*nohup *git reset --hard*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*timeout *git reset --hard*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*time *git reset --hard*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*setsid *git reset --hard*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*xargs *git reset --hard*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*eval *git reset --hard*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*sh -*c *git reset --hard*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "git -* reset --hard*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*/git -* reset --hard*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*=*git -* reset --hard*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*env *git -* reset --hard*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*command *git -* reset --hard*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*exec *git -* reset --hard*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*nice *git -* reset --hard*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*nohup *git -* reset --hard*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*timeout *git -* reset --hard*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*time *git -* reset --hard*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*setsid *git -* reset --hard*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*xargs *git -* reset --hard*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*eval *git -* reset --hard*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*sh -*c *git -* reset --hard*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "git clean -*f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*/git clean -*f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*=*git clean -*f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*env *git clean -*f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*command *git clean -*f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*exec *git clean -*f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*nice *git clean -*f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*nohup *git clean -*f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*timeout *git clean -*f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*time *git clean -*f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*setsid *git clean -*f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*xargs *git clean -*f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*eval *git clean -*f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*sh -*c *git clean -*f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "git clean * -*f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*/git clean * -*f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*=*git clean * -*f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*env *git clean * -*f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*command *git clean * -*f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*exec *git clean * -*f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*nice *git clean * -*f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*nohup *git clean * -*f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*timeout *git clean * -*f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*time *git clean * -*f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*setsid *git clean * -*f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*xargs *git clean * -*f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*eval *git clean * -*f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*sh -*c *git clean * -*f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "git -* clean -*f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*/git -* clean -*f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*=*git -* clean -*f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*env *git -* clean -*f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*command *git -* clean -*f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*exec *git -* clean -*f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*nice *git -* clean -*f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*nohup *git -* clean -*f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*timeout *git -* clean -*f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*time *git -* clean -*f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*setsid *git -* clean -*f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*xargs *git -* clean -*f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*eval *git -* clean -*f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*sh -*c *git -* clean -*f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "git -* clean * -*f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*/git -* clean * -*f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*=*git -* clean * -*f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*env *git -* clean * -*f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*command *git -* clean * -*f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*exec *git -* clean * -*f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*nice *git -* clean * -*f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*nohup *git -* clean * -*f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*timeout *git -* clean * -*f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*time *git -* clean * -*f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*setsid *git -* clean * -*f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*xargs *git -* clean * -*f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*eval *git -* clean * -*f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*sh -*c *git -* clean * -*f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "git push -f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*/git push -f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*=*git push -f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*env *git push -f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*command *git push -f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*exec *git push -f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*nice *git push -f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*nohup *git push -f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*timeout *git push -f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*time *git push -f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*setsid *git push -f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*xargs *git push -f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*eval *git push -f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*sh -*c *git push -f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "git push -?f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*/git push -?f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*=*git push -?f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*env *git push -?f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*command *git push -?f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*exec *git push -?f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*nice *git push -?f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*nohup *git push -?f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*timeout *git push -?f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*time *git push -?f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*setsid *git push -?f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*xargs *git push -?f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*eval *git push -?f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*sh -*c *git push -?f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "git push * -f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*/git push * -f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*=*git push * -f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*env *git push * -f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*command *git push * -f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*exec *git push * -f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*nice *git push * -f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*nohup *git push * -f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*timeout *git push * -f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*time *git push * -f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*setsid *git push * -f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*xargs *git push * -f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*eval *git push * -f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*sh -*c *git push * -f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "git push * -?f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*/git push * -?f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*=*git push * -?f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*env *git push * -?f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*command *git push * -?f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*exec *git push * -?f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*nice *git push * -?f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*nohup *git push * -?f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*timeout *git push * -?f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*time *git push * -?f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*setsid *git push * -?f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*xargs *git push * -?f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*eval *git push * -?f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*sh -*c *git push * -?f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "git -* push -f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*/git -* push -f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*=*git -* push -f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*env *git -* push -f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*command *git -* push -f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*exec *git -* push -f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*nice *git -* push -f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*nohup *git -* push -f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*timeout *git -* push -f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*time *git -* push -f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*setsid *git -* push -f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*xargs *git -* push -f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*eval *git -* push -f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*sh -*c *git -* push -f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "git -* push -?f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*/git -* push -?f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*=*git -* push -?f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*env *git -* push -?f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*command *git -* push -?f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*exec *git -* push -?f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*nice *git -* push -?f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*nohup *git -* push -?f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*timeout *git -* push -?f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*time *git -* push -?f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*setsid *git -* push -?f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*xargs *git -* push -?f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*eval *git -* push -?f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*sh -*c *git -* push -?f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "git -* push * -f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*/git -* push * -f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*=*git -* push * -f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*env *git -* push * -f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*command *git -* push * -f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*exec *git -* push * -f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*nice *git -* push * -f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*nohup *git -* push * -f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*timeout *git -* push * -f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*time *git -* push * -f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*setsid *git -* push * -f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*xargs *git -* push * -f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*eval *git -* push * -f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*sh -*c *git -* push * -f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "git -* push * -?f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*/git -* push * -?f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*=*git -* push * -?f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*env *git -* push * -?f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*command *git -* push * -?f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*exec *git -* push * -?f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*nice *git -* push * -?f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*nohup *git -* push * -?f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*timeout *git -* push * -?f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*time *git -* push * -?f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*setsid *git -* push * -?f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*xargs *git -* push * -?f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*eval *git -* push * -?f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*sh -*c *git -* push * -?f*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "git push +*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*/git push +*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*=*git push +*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*env *git push +*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*command *git push +*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*exec *git push +*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*nice *git push +*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*nohup *git push +*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*timeout *git push +*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*time *git push +*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*setsid *git push +*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*xargs *git push +*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*eval *git push +*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*sh -*c *git push +*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "git push * +*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*/git push * +*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*=*git push * +*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*env *git push * +*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*command *git push * +*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*exec *git push * +*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*nice *git push * +*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*nohup *git push * +*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*timeout *git push * +*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*time *git push * +*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*setsid *git push * +*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*xargs *git push * +*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*eval *git push * +*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*sh -*c *git push * +*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "git -* push +*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*/git -* push +*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*=*git -* push +*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*env *git -* push +*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*command *git -* push +*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*exec *git -* push +*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*nice *git -* push +*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*nohup *git -* push +*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*timeout *git -* push +*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*time *git -* push +*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*setsid *git -* push +*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*xargs *git -* push +*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*eval *git -* push +*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*sh -*c *git -* push +*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "git -* push * +*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*/git -* push * +*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*=*git -* push * +*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*env *git -* push * +*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*command *git -* push * +*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*exec *git -* push * +*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*nice *git -* push * +*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*nohup *git -* push * +*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*timeout *git -* push * +*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*time *git -* push * +*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*setsid *git -* push * +*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*xargs *git -* push * +*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*eval *git -* push * +*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*sh -*c *git -* push * +*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "nc*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*/nc*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*=*nc*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*env *nc*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*command *nc*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*exec *nc*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*nice *nc*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*nohup *nc*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*timeout *nc*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*time *nc*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*setsid *nc*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*xargs *nc*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*eval *nc*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*sh -*c *nc*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "masscan*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*/masscan*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*=*masscan*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*env *masscan*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*command *masscan*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*exec *masscan*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*nice *masscan*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*nohup *masscan*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*timeout *masscan*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*time *masscan*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*setsid *masscan*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*xargs *masscan*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*eval *masscan*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*sh -*c *masscan*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "nmap*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*/nmap*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*=*nmap*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*env *nmap*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*command *nmap*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*exec *nmap*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*nice *nmap*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*nohup *nmap*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*timeout *nmap*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*time *nmap*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*setsid *nmap*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*xargs *nmap*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*eval *nmap*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*sh -*c *nmap*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "zmap*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*/zmap*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*=*zmap*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*env *zmap*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*command *zmap*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*exec *zmap*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*nice *zmap*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*nohup *zmap*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*timeout *zmap*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*time *zmap*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*setsid *zmap*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*xargs *zmap*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*eval *zmap*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*sh -*c *zmap*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*>*/bin/*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*>*/boot/*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*>*/dev/shm/*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*>*/dev/sd*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*>*/dev/hd*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*>*/dev/vd*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*>*/dev/xvd*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*>*/dev/nvme*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*>*/dev/mmcblk*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*>*/dev/mapper/*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*>*/dev/disk/*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*>*/dev/loop*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*>*/dev/md*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*>*/dev/dm-*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*>*/etc/*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*>*/home/*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*>*/lib/*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*>*/lib32/*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*>*/lib64/*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*>*/media/*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*>*/mnt/*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*>*/opt/*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*>*/proc/*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*>*/root/*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*>*/run/*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*>*/sbin/*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*>*/srv/*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*>*/sys/*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*>*/tmp/*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*>*/usr/*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*>*/var/*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*>*~/*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*>*../*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*>*$HOME/*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*>*${HOME}/*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*>*$TMPDIR/*"
+    },
+    {
+      "action": "shell",
+      "effect": "ask",
+      "resource": "*>*${TMPDIR}/*"
+    },
+    {
+      "action": "shell",
+      "effect": "deny",
+      "resource": "sudo*"
+    },
+    {
+      "action": "shell",
+      "effect": "deny",
+      "resource": "*/sudo*"
+    },
+    {
+      "action": "shell",
+      "effect": "deny",
+      "resource": "*=*sudo*"
+    },
+    {
+      "action": "shell",
+      "effect": "deny",
+      "resource": "env *sudo*"
+    },
+    {
+      "action": "shell",
+      "effect": "deny",
+      "resource": "*/env *sudo*"
+    },
+    {
+      "action": "shell",
+      "effect": "deny",
+      "resource": "command *sudo*"
+    },
+    {
+      "action": "shell",
+      "effect": "deny",
+      "resource": "*/command *sudo*"
+    },
+    {
+      "action": "shell",
+      "effect": "deny",
+      "resource": "exec *sudo*"
+    },
+    {
+      "action": "shell",
+      "effect": "deny",
+      "resource": "*/exec *sudo*"
+    },
+    {
+      "action": "shell",
+      "effect": "deny",
+      "resource": "nice *sudo*"
+    },
+    {
+      "action": "shell",
+      "effect": "deny",
+      "resource": "*/nice *sudo*"
+    },
+    {
+      "action": "shell",
+      "effect": "deny",
+      "resource": "nohup *sudo*"
+    },
+    {
+      "action": "shell",
+      "effect": "deny",
+      "resource": "*/nohup *sudo*"
+    },
+    {
+      "action": "shell",
+      "effect": "deny",
+      "resource": "timeout *sudo*"
+    },
+    {
+      "action": "shell",
+      "effect": "deny",
+      "resource": "*/timeout *sudo*"
+    },
+    {
+      "action": "shell",
+      "effect": "deny",
+      "resource": "time *sudo*"
+    },
+    {
+      "action": "shell",
+      "effect": "deny",
+      "resource": "*/time *sudo*"
+    },
+    {
+      "action": "shell",
+      "effect": "deny",
+      "resource": "setsid *sudo*"
+    },
+    {
+      "action": "shell",
+      "effect": "deny",
+      "resource": "*/setsid *sudo*"
+    },
+    {
+      "action": "shell",
+      "effect": "deny",
+      "resource": "xargs *sudo*"
+    },
+    {
+      "action": "shell",
+      "effect": "deny",
+      "resource": "*/xargs *sudo*"
+    },
+    {
+      "action": "shell",
+      "effect": "deny",
+      "resource": "eval *sudo*"
+    },
+    {
+      "action": "shell",
+      "effect": "deny",
+      "resource": "*/eval *sudo*"
+    },
+    {
+      "action": "shell",
+      "effect": "deny",
+      "resource": "*sh -*c *sudo*"
     },
     {
       "action": "webfetch",

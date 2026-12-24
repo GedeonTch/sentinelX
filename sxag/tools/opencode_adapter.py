@@ -24,11 +24,13 @@ Principes :
   n'est copie hors de `sxag/core/` ;
 - les permissions globales refusent `*` puis autorisent explicitement la
   lecture/glob/grep/question, les trois Skills, l'edition limitee au workspace
-  (`external_directory` refuse) et une allowlist shell exacte et sans joker
-  (checkpoints Shared Memory, validation renderer, test checkpoint dedie) ;
-  `webfetch`, `websearch`, `external_directory` et `.env` restent refuses ; les
-  quatre agents conservent leur refus `subagent *` et refusent explicitement
-  edition, shell, reseau et repertoire externe ;
+  (`external_directory` refuse) et le shell pour l'agent principal
+  (`shell * allow`) avec des garde-fous `ask` (rm recursif/force, git reset
+  --hard, git clean destructif, git push force, redirections hors workspace,
+  scanners reseau) puis `deny` (sudo), evalues en last-match-wins ; `webfetch`, `websearch`,
+  `external_directory` et `.env` restent refuses ; les quatre agents
+  conservent leur refus `subagent *`, refusent explicitement edition, shell,
+  reseau et repertoire externe, et donc restent en lecture seule ;
 - l'installation sandbox est reservee aux tests ; l'installation operationnelle
   dans un projet reel exige une autorisation d'installation explicite distincte
   de l'activation (`install_authorization_ref`), fusionne de maniere
@@ -88,22 +90,121 @@ SUBAGENT_IDS = (
     "python-reviewer",
     "security-reviewer",
 )
-CHECKPOINT_REQUEST_PATH = ".sxag/checkpoint-request.json"
-CHECKPOINT_WRITE_COMMAND = (
-    "python3 -m sxag.memory.checkpoint_cli write " + CHECKPOINT_REQUEST_PATH
+# Politique shell de l'agent principal. OpenCode evalue les permissions en
+# last-match-wins avec des motifs glob ancres (`*` toute sequence, `?` un
+# caractere, casse sensible pour shell). `shell * allow` est donc place avant
+# les garde-fous `ask`, eux-memes places avant les refus `deny` : un refus
+# l'emporte sur une demande, une demande sur une autorisation.
+SHELL_ASK_PREFIXES = (
+    "",
+    "*/",
+    "*=*",
+    "*env *",
+    "*command *",
+    "*exec *",
+    "*nice *",
+    "*nohup *",
+    "*timeout *",
+    "*time *",
+    "*setsid *",
+    "*xargs *",
+    "*eval *",
+    "*sh -*c *",
 )
-CHECKPOINT_VERIFY_COMMAND = (
-    "python3 -m sxag.memory.checkpoint_cli verify " + CHECKPOINT_REQUEST_PATH
+SHELL_ASK_BASES = (
+    "rm -*r*",
+    "rm -*R*",
+    "rm -*f*",
+    "rm * -*r*",
+    "rm * -*R*",
+    "rm * -*f*",
+    "git reset --hard*",
+    "git -* reset --hard*",
+    "git clean -*f*",
+    "git clean * -*f*",
+    "git -* clean -*f*",
+    "git -* clean * -*f*",
+    "git push -f*",
+    "git push -?f*",
+    "git push * -f*",
+    "git push * -?f*",
+    "git -* push -f*",
+    "git -* push -?f*",
+    "git -* push * -f*",
+    "git -* push * -?f*",
+    "git push +*",
+    "git push * +*",
+    "git -* push +*",
+    "git -* push * +*",
+    "nc*",
+    "masscan*",
+    "nmap*",
+    "zmap*",
 )
-ADAPTER_VALIDATE_COMMAND = "python3 -m sxag.tools.opencode_adapter validate"
-ADAPTER_RENDER_CHECK_COMMAND = "python3 -m sxag.tools.opencode_adapter render --check"
-CHECKPOINT_TEST_COMMAND = "python3 -m pytest tests/test_sxag_checkpoint_cli.py"
-SHELL_ALLOWLIST = (
-    CHECKPOINT_WRITE_COMMAND,
-    CHECKPOINT_VERIFY_COMMAND,
-    ADAPTER_VALIDATE_COMMAND,
-    ADAPTER_RENDER_CHECK_COMMAND,
-    CHECKPOINT_TEST_COMMAND,
+SHELL_ASK_REDIRECT_ROOTS = (
+    "/bin/",
+    "/boot/",
+    "/dev/shm/",
+    "/dev/sd",
+    "/dev/hd",
+    "/dev/vd",
+    "/dev/xvd",
+    "/dev/nvme",
+    "/dev/mmcblk",
+    "/dev/mapper/",
+    "/dev/disk/",
+    "/dev/loop",
+    "/dev/md",
+    "/dev/dm-",
+    "/etc/",
+    "/home/",
+    "/lib/",
+    "/lib32/",
+    "/lib64/",
+    "/media/",
+    "/mnt/",
+    "/opt/",
+    "/proc/",
+    "/root/",
+    "/run/",
+    "/sbin/",
+    "/srv/",
+    "/sys/",
+    "/tmp/",
+    "/usr/",
+    "/var/",
+    "~/",
+    "../",
+    "$HOME/",
+    "${HOME}/",
+    "$TMPDIR/",
+    "${TMPDIR}/",
+)
+SHELL_DENY_PREFIXES = (
+    "",
+    "*/",
+    "*=*",
+    "env *",
+    "*/env *",
+    "command *",
+    "*/command *",
+    "exec *",
+    "*/exec *",
+    "nice *",
+    "*/nice *",
+    "nohup *",
+    "*/nohup *",
+    "timeout *",
+    "*/timeout *",
+    "time *",
+    "*/time *",
+    "setsid *",
+    "*/setsid *",
+    "xargs *",
+    "*/xargs *",
+    "eval *",
+    "*/eval *",
+    "*sh -*c *",
 )
 
 
@@ -382,11 +483,56 @@ def _subagent_permissions() -> list[dict]:
     ]
 
 
-def shell_allow_permissions() -> list[dict]:
-    """Allowlist shell exacte, placee apres le refus global `shell *`."""
+def _unique_in_order(values: list[str]) -> list[str]:
+    seen = set()
+    ordered = []
+    for value in values:
+        if value in seen:
+            continue
+        seen.add(value)
+        ordered.append(value)
+    return ordered
+
+
+def shell_ask_permissions() -> list[dict]:
+    """Garde-fous shell `ask` (operations sensibles, dernier motif gagne)."""
+    patterns = _unique_in_order(
+        [
+            prefix + base
+            for base in SHELL_ASK_BASES
+            for prefix in SHELL_ASK_PREFIXES
+        ]
+        + [
+            "*>" + "*" + root + "*"
+            for root in SHELL_ASK_REDIRECT_ROOTS
+        ]
+    )
     return [
-        {"action": "shell", "resource": command, "effect": "allow"}
-        for command in SHELL_ALLOWLIST
+        {"action": "shell", "resource": pattern, "effect": "ask"}
+        for pattern in patterns
+    ]
+
+
+def shell_deny_permissions() -> list[dict]:
+    """Refus shell `deny` (sudo), places apres les demandes `ask`."""
+    return [
+        {"action": "shell", "resource": prefix + "sudo*", "effect": "deny"}
+        for prefix in SHELL_DENY_PREFIXES
+    ]
+
+
+def shell_permissions() -> list[dict]:
+    """Politique shell complete de l'agent principal (ordre significatif).
+
+    `shell * allow` ouvre le shell ; les garde-fous `ask` couvrent les
+    operations sensibles ; les refus `deny` sudo sont en dernier pour gagner
+    sur les demandes. Les specialistes ajoutent ensuite leur propre
+    `shell * deny`, qui gagne sur toute cette politique globale.
+    """
+    return [
+        {"action": "shell", "resource": "*", "effect": "allow"},
+        *shell_ask_permissions(),
+        *shell_deny_permissions(),
     ]
 
 
@@ -394,9 +540,9 @@ def _specialist_permissions() -> list[dict]:
     """Permissions d'un specialiste : lecture seule, sans reseau ni delegation.
 
     Les regles d'agent sont ajoutees apres les regles globales par Desktop :
-    les refus explicites edit/shell/reseau/external_directory gardent
-    donc les specialistes en lecture seule malgre l'edition workspace et
-    l'allowlist shell de l'agent principal.
+    les refus explicites edit/shell/reseau/external_directory gardent donc les
+    specialistes en lecture seule malgre l'edition workspace et la politique
+    shell de l'agent principal (`shell * deny` en fin de fusion gagne).
     """
     return [
         {"action": "edit", "resource": "*", "effect": "deny"},
@@ -467,8 +613,7 @@ def build_render(
             {"action": "question", "resource": "*", "effect": "allow"},
             *_skill_permissions(),
             {"action": "edit", "resource": "*", "effect": "allow"},
-            {"action": "shell", "resource": "*", "effect": "deny"},
-            *shell_allow_permissions(),
+            *shell_permissions(),
             {"action": "webfetch", "resource": "*", "effect": "deny"},
             {"action": "websearch", "resource": "*", "effect": "deny"},
             *_subagent_permissions(),
@@ -658,8 +803,8 @@ def merge_derived_config(existing: dict, derived: dict) -> dict:
     - `skills` et `instructions` etrangers sont conserves, puis les entrees
       derivees absentes sont ajoutees sans doublon ;
     - les regles `permissions` existantes restent dans leur ordre, puis les
-      regles derivees sont ajoutees en fin de liste pour que leur allowlist
-      exacte (last-match-wins) reste effective ;
+      regles derivees sont ajoutees en fin de liste pour que leur politique
+      gardee (last-match-wins) reste effective ;
     - les agents existants (dont `sx-automation`) ne sont jamais modifies ; les
       quatre specialistes SXAG sont ajoutes, et une collision de nom avec un
       agent de definition differente est refusee ;

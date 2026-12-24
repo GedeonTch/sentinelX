@@ -259,24 +259,21 @@ def test_current_render_does_not_expand_permissions():
     config, _ = adapter.render_artifacts(manifest)
     document = json.loads(config)
     permissions = document["permissions"]
-    assert {"action": "shell", "resource": "*", "effect": "deny"} in permissions
+    assert {"action": "shell", "resource": "*", "effect": "allow"} in permissions
+    assert {"action": "shell", "resource": "*", "effect": "deny"} not in permissions
     assert {"action": "external_directory", "resource": "*", "effect": "deny"} in permissions
     assert {"action": "webfetch", "resource": "*", "effect": "deny"} in permissions
     assert {"action": "websearch", "resource": "*", "effect": "deny"} in permissions
     assert {"action": "subagent", "resource": "*", "effect": "deny"} in permissions
     assert {"action": "skill", "resource": "*", "effect": "deny"} in permissions
-    shell_allows = [
-        rule["resource"]
-        for rule in permissions
-        if rule["action"] == "shell" and rule["effect"] == "allow"
-    ]
-    assert shell_allows == list(adapter.SHELL_ALLOWLIST)
-    assert not any(
-        rule["action"] == "shell"
-        and rule["effect"] == "allow"
-        and rule["resource"] not in adapter.SHELL_ALLOWLIST
-        for rule in permissions
-    )
+    shell_rules = [rule for rule in permissions if rule["action"] == "shell"]
+    assert shell_rules == adapter.shell_permissions()
+    assert shell_rules[0] == {
+        "action": "shell", "resource": "*", "effect": "allow"
+    }
+    assert any(rule["effect"] == "ask" for rule in shell_rules)
+    assert any(rule["effect"] == "deny" for rule in shell_rules)
+    assert operational.shell_permissions_ordered(permissions)
     assert not any(
         rule["action"] == "external_directory" and rule["effect"] == "allow"
         for rule in permissions

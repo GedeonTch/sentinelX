@@ -43,9 +43,9 @@ charge.
 - Aucun fichier n'est copie dans `.opencode/` ; aucune seconde source
   d'instructions n'est creee.
 - Le chargement reste en lecture seule ; les permissions globales d'edition
-  workspace et l'allowlist shell SXAG (checkpoints Shared Memory, validation
-  et rendu de l'adapter, test dedie) ne ajoutent aucune source normative et
-  refusent toute ecriture externe au workspace.
+  workspace et la politique shell de l'agent principal (`shell * allow` puis
+  garde-fous `ask`/`deny` last-match-wins) ne ajoutent aucune source normative
+  et les outils de fichiers refusent toute ecriture externe au workspace.
 
 ## Etat
 
