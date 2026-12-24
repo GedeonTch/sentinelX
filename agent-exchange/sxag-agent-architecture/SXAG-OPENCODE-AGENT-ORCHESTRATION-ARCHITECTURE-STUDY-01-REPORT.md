@@ -997,13 +997,20 @@ Cette recommandation décrit une architecture cible corrigée. Elle ne prouve pa
 
 ### 17.11 Précision sur les permissions natives OpenCode V2
 
-La politique de base documentée pour les agents commence par une règle générale `*` / `*` / `allow`, puis applique des exceptions, notamment les demandes concernant les fichiers `.env`. Les agents natifs ajoutent ensuite leurs propres règles. Les règles globales du projet et les règles individuelles sont ajoutées dans leur ordre de priorité ; les dernières correspondances l'emportent.
+Il faut distinguer les règles effectivement chargées et les valeurs par défaut propres aux agents intégrés.
 
-En conséquence, ne pas affirmer qu'une action sans règle explicite aboutit systématiquement à `ask` sans avoir vérifié la version et les couches effectivement chargées. Dans la configuration documentée actuelle, l'absence de règle restrictive supplémentaire peut laisser s'appliquer la politique de base `allow`.
+- Dans le moteur générique de permissions V2, si aucune règle ne correspond à l'action et à la ressource demandées, le résultat est `ask`.
+- Les agents intégrés possèdent toutefois des comportements et permissions par défaut documentés. Par exemple, Build est présenté comme agent de développement avec accès aux outils et à l'extérieur du workspace autorisés par défaut, tandis que Plan conserve des restrictions d'édition des fichiers ordinaires du projet.
+- Les règles globales sont évaluées avant les règles propres à l'agent ; les règles sont combinées et la dernière correspondance l'emporte.
+- Les permissions configurées par SXAG peuvent donc modifier le comportement natif de Build ou Plan, même si leur mode reste inchangé.
 
-Le retour au comportement normal doit donc commencer par supprimer ou corriger les restrictions SXAG qui écrasent cette politique de base, et non par reconstruire artificiellement une permission `allow` pour chaque commande ordinaire.
+Ne pas généraliser une politique `allow` universelle à tous les agents, et ne pas généraliser non plus le fallback `ask` sans tenir compte des règles par défaut du built-in concerné.
 
-Référence : https://opencode.ai/docs/permissions/
+Pour RESTORE-01, l'agent doit comparer les permissions effectives avant et après les règles SXAG sur la version installée, puis retirer les restrictions SXAG qui causent les blocages techniques injustifiés. Il ne doit ni reconstruire artificiellement une liste gigantesque de règles `allow`, ni supposer qu'une permission absente est toujours autorisée.
+
+Références :
+- https://opencode.ai/docs/permissions/
+- https://opencode.ai/docs/agents/
 
 ### 17.12 Délégation non récursive des agents spécialisés
 
