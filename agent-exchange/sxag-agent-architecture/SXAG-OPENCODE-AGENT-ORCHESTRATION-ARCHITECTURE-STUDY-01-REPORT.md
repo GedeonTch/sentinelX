@@ -1080,3 +1080,38 @@ Dans la configuration cible :
 La profondeur maximale du workflow standard est donc un niveau : Sx-automation → spécialiste. Les exceptions exigent une décision d'architecture distincte, motivée et testée.
 
 Référence : https://opencode.ai/docs/tools/
+
+
+### 17.15 Réserve documentaire à résoudre : mode `all` et outil `subagent`
+
+La documentation officielle consultée présente une divergence à ne pas masquer :
+
+- La page **Agents** définit `all` comme un mode qui permet à un agent d'être utilisé comme agent principal ou comme sous-agent.
+- La page **Tools / Subagent** précise que seuls les agents en mode `subagent` peuvent être utilisés par l'outil `subagent`.
+
+Références consultées le 2026-12-24 :
+- https://opencode.ai/docs/agents/ — sections Modes et Built-ins.
+- https://opencode.ai/docs/tools/ — section Automation / Subagent.
+
+La cible `build: all` reste donc une hypothèse à vérifier sur le binaire réellement utilisé (OpenCode Desktop/CLI installé), et non une propriété considérée comme déjà prouvée par l'étude documentaire.
+
+La future validation devra tester sur la version installée :
+1. que `build` reste visible et sélectionnable comme agent principal ;
+2. que Sx-automation peut effectivement appeler l'ID `build` avec l'outil `subagent` ;
+3. que l'enfant démarre avec son propre contexte et ses permissions effectives prévues ;
+4. que le résultat revient au parent sans boucle ni délégation récursive.
+
+Si la version installée refuse `build` en mode `all` comme enfant, ne pas contourner le runtime et ne pas marquer l'architecture PASS. Étudier alors un agent de travail distinct, par exemple `build-worker` en mode `subagent`, partageant explicitement les instructions, Skills et critères du profil Build. Le Build natif reste en mode `primary` pour l'usage direct. Cette solution de repli devra éviter la duplication divergente des prompts et des politiques.
+
+Aucune décision définitive entre ces deux options ne doit être prise sur la seule base du texte documentaire : l'essai de délégation sur la version réellement installée tranche.
+
+### 17.16 Portée de la preuve
+
+Le rapport est une étude documentaire et une inspection de configuration. Il ne prouve pas :
+- qu'un agent `all` est réellement délégable par la version installée ;
+- que la permission `subagent` résout les IDs comme prévu dans le backend installé ;
+- que les permissions et politiques des enfants sont effectives après rechargement ;
+- que le sandbox de Security Tester est en place ;
+- que les appels Shared Memory décrits dans les schémas sont déjà accessibles à Sx-automation avec le profil de permissions proposé.
+
+Ces points sont des critères de validation runtime obligatoires pour la future mission d'implémentation. Le rapport corrigé ne doit pas être utilisé comme configuration exécutable avant cette validation.
