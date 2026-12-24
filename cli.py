@@ -2473,7 +2473,11 @@ def sentinel_findings_list(
 
 @sentinel_findings_app.command("show")
 def sentinel_findings_show(
-    finding_id: str = typer.Argument(..., help="UUID complet du Finding Sentinel."),
+    finding_id: str = typer.Argument(
+        ...,
+        help="UUID complet du Finding Sentinel ou ID court ``FD-XXXXXXXX`` (8 chiffres hexa). "
+             "Les deux formats sont acceptés ; l'UUID complet lève toute ambiguïté.",
+    ),
     session: str = typer.Option(..., "--session", "-s", help="Session Sentinel réelle."),
 ) -> None:
     """Read a Sentinel Finding in its explicit session, never scan Findings."""
