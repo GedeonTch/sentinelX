@@ -40,6 +40,7 @@ from recon.device_fingerprint import (
     DiscoveryFailed,
     FingerprintFindings,
     confirm_discovery,
+    discovery_with_context,
     fingerprint,
 )
 
@@ -361,8 +362,9 @@ class TestConfirmDiscovery:
         with patch("recon.device_fingerprint.typer.confirm", return_value=True) as confirm:
             assert confirm_discovery("192.168.1.0/24") is True
         confirm.assert_called_once_with(
-            "[device_fingerprint] Démarrer la découverte d'hôtes sur 192.168.1.0/24?"
+            "[Découverte] Démarrer la découverte d'hôtes sur 192.168.1.0/24?"
         )
+        assert "[device_fingerprint]" not in confirm.call_args.args[0]
 
     def test_refusal_returns_false(self):
         with patch("recon.device_fingerprint.typer.confirm", return_value=False):
@@ -502,6 +504,18 @@ class TestOperationalMessages:
 
         messages = _displayed_messages(display_mock)
         assert any("Découverte des hôtes annulée." in m for m in messages)
+
+    def test_discovery_context_refusal_is_reported_in_sentinelx_wording(self):
+        with patch("recon.device_fingerprint.typer.confirm", return_value=False), \
+             patch("recon.device_fingerprint.display") as display_mock:
+            with pytest.raises(DiscoveryCancelled):
+                discovery_with_context(
+                    "192.168.1.0/24", "session-test", context_id="ctx-1",
+                )
+
+        messages = _displayed_messages(display_mock)
+        assert any("Découverte des hôtes annulée." in m for m in messages)
+        assert not any("Host discovery cancelled" in m for m in messages)
 
     def test_no_ping_result_is_reported_without_tool_name(self):
         with patch("recon.device_fingerprint.typer.confirm", return_value=True), \

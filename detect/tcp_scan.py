@@ -366,7 +366,7 @@ def tcp_scan(
 
     if not auto_confirm:
         confirmed = typer.confirm(
-            f"[tcp_scan] Analyser les ports TCP {ports} sur {target} (profil : {profile})?"
+            f"[Analyse TCP] Analyser les ports TCP {ports} sur {target} (profil : {profile})?"
         )
         if not confirmed:
             display("[yellow]Analyse TCP annulée.[/yellow]")
@@ -383,7 +383,7 @@ def tcp_scan(
         xml_output = _run_nmap_tcp(target, profile, ports, strict=True)
 
     if not xml_output:
-        display(f"[yellow]No response from nmap TCP scan on {target}.[/yellow]")
+        display(f"[yellow]Aucune réponse de l'analyse TCP sur {target}.[/yellow]")
         raise TcpScanFailed(f"Nmap TCP scan returned no result for {target}")
 
     _check_tcp_xml(xml_output, target)
@@ -559,10 +559,10 @@ def tcp_scan_with_context(
 
     if not auto_confirm:
         confirmed = typer.confirm(
-            f"[tcp_scan] Scan TCP ports {ports} on {target} (profile: {profile})?"
+            f"[Analyse TCP] Scanner les ports TCP {ports} sur {target} (profil : {profile})?"
         )
         if not confirmed:
-            display("[yellow]TCP scan cancelled.[/yellow]")
+            display("[yellow]Analyse TCP annulée.[/yellow]")
             raise TcpScanCancelled(f"User cancelled TCP scan for {target}")
 
     requested_scope = normalize_ports(ports)
@@ -883,7 +883,7 @@ def _check_tcp_xml(xml_output: str, target: str) -> None:
         and host.find("status").get("state") == "up"
     ]
     if not up_hosts:
-        display(f"[yellow]Host {target} is DOWN or was not reported by nmap.[/yellow]")
+        display(f"[yellow]Hôte {target} hors ligne ou non rapporté par l'analyse.[/yellow]")
         raise TcpScanFailed(f"Host {target} is DOWN or not reported by nmap")
 
     if up_hosts[0].get("timedout") == "true":

@@ -761,14 +761,14 @@ class TestRunContract:
         export = json.dumps({"shares": [{"name": "Public", "accessible": True}], "domain": "LAB"})
         findings = _run_entry(_fake_enum_run(export=export))
         assert {f.target_service for f in findings} == {"Public", "LAB"}
-        assert not any("FAILED" in m for m in _messages(shown))
+        assert not any("ÉCHOUÉE" in m for m in _messages(shown))
 
     def test_nonzero_rc_is_failure_even_with_valid_export(self, shown):
         export = json.dumps({"shares": [{"name": "ADMIN$"}]})
         findings = _run_entry(_fake_enum_run(rc=2, stderr="usage: enum4linux-ng", export=export))
         assert findings == []
         messages = _messages(shown)
-        assert any("FAILED" in m and "exit code 2" in m for m in messages)
+        assert any("ÉCHOUÉE" in m and "exit code 2" in m for m in messages)
         assert not any("no shares" in m for m in messages)
 
     def test_nonzero_rc_never_falls_back_to_text(self, shown):
@@ -778,7 +778,7 @@ class TestRunContract:
     def test_rc0_empty_stdout_and_no_export_is_failure(self, shown):
         findings = _run_entry(_fake_enum_run(rc=0, stdout="  \n"))
         assert findings == []
-        assert any("FAILED" in m for m in _messages(shown))
+        assert any("ÉCHOUÉE" in m for m in _messages(shown))
 
     def test_rc0_without_export_uses_text_fallback_and_reads_account(self, shown):
         findings = _run_entry(_fake_enum_run(rc=0, stdout="index: 0x1 Account: alice\n"))
@@ -789,30 +789,30 @@ class TestRunContract:
     def test_rc0_malformed_export_is_failure_without_fallback(self, shown):
         findings = _run_entry(_fake_enum_run(rc=0, stdout=ENUM4LINUX_ADMIN_ONLY, export="{not json"))
         assert findings == []
-        assert any("FAILED" in m and "malformed" in m for m in _messages(shown))
+        assert any("ÉCHOUÉE" in m and "malformed" in m for m in _messages(shown))
 
     def test_rc0_export_that_is_not_an_object_is_failure(self, shown):
         findings = _run_entry(_fake_enum_run(rc=0, stdout=ENUM4LINUX_ADMIN_ONLY, export="[1, 2]"))
         assert findings == []
-        assert any("FAILED" in m for m in _messages(shown))
+        assert any("ÉCHOUÉE" in m for m in _messages(shown))
 
     def test_timeout_is_explicit_failure(self, shown):
         def boom(*args, **kwargs):
             raise subprocess.TimeoutExpired(cmd="enum4linux-ng", timeout=120)
         assert _run_entry(boom) == []
-        assert any("FAILED" in m and "timed out" in m for m in _messages(shown))
+        assert any("ÉCHOUÉE" in m and "timed out" in m for m in _messages(shown))
 
     def test_oserror_is_explicit_failure(self, shown):
         def boom(*args, **kwargs):
             raise OSError("denied")
         assert _run_entry(boom) == []
-        assert any("FAILED" in m and "OSError" in m for m in _messages(shown))
+        assert any("ÉCHOUÉE" in m and "OSError" in m for m in _messages(shown))
 
     def test_missing_binary_is_explicit_failure(self, shown):
         def boom(*args, **kwargs):
             raise FileNotFoundError("enum4linux-ng")
         assert _run_entry(boom) == []
-        assert any("FAILED" in m and "not found" in m for m in _messages(shown))
+        assert any("ÉCHOUÉE" in m and "not found" in m for m in _messages(shown))
 
     def test_stderr_is_redacted_ansi_free_and_not_parsed(self, shown):
         stderr = "\x1b[31mERROR\x1b[0m login failed password: Hunter2-SECRET\n"
@@ -830,12 +830,16 @@ class TestFailureVisibility:
         assert findings == []
         messages = _messages(shown)
         assert any("aucun partage ou information de domaine" in m for m in messages)
-        assert not any("FAILED" in m for m in messages)
+        assert not any("ÉCHOUÉE" in m for m in messages)
 
     def test_failure_message_is_distinct_from_empty_result(self, shown):
         _run_entry(_fake_enum_run(rc=2, stderr="usage"))
         messages = _messages(shown)
-        assert any("FAILED" in m and "not an absence" in m for m in messages)
+        assert any(
+            "Énumération SMB ÉCHOUÉE" in m and "absence de partages" in m
+            for m in messages
+        )
+        assert not any("FAILED" in m for m in messages)
         assert not any("aucun partage ou information de domaine" in m for m in messages)
 
 
@@ -944,7 +948,7 @@ class TestRunSmbEnumOutcome:
         outcome, calls = _run_checked(_fake_enum_run(rc=2, stderr="usage"))
         assert outcome is None
         assert len(calls) == 1
-        assert any("FAILED" in m for m in _messages(shown))
+        assert any("ÉCHOUÉE" in m for m in _messages(shown))
 
     def test_tool_missing_returns_none_without_running(self, shown):
         outcome, calls = _run_checked(None, resolve=None)
@@ -1825,7 +1829,7 @@ class TestEnum4linuxCommandResolution:
             outcome = _run_enum4linux_ng(IP)
         assert outcome is None
         messages = _messages(shown)
-        assert any("FAILED" in message for message in messages)
+        assert any("ÉCHOUÉE" in message for message in messages)
         assert not any("no shares or domain info" in message for message in messages)
 
     def test_scanner_uses_the_shared_resolver_symbol(self):

@@ -29,6 +29,7 @@ from detect.tcp_scan import (
     TcpScanCancelled,
     TcpScanFailed,
     tcp_scan,
+    tcp_scan_with_context,
     _parse_tcp_xml,
     _parse_tcp_xml_with_states,
     _extract_service,
@@ -1385,3 +1386,74 @@ class TestIPAddressValidation:
         )
         result = parse_sentinel_open_ports(xml, "192.168.1.10", "1-1024")
         assert result is None, "missing address must return None"
+
+
+# ---------------------------------------------------------------------------
+# CLI-UX-01 — product wording for confirmation, cancellation, results
+# ---------------------------------------------------------------------------
+
+class TestTcpScanUserMessages:
+    def test_prompt_uses_product_label_without_module_name(self):
+        with patch("detect.tcp_scan.typer.confirm", return_value=True) as confirm, \
+             patch("detect.tcp_scan._run_nmap_tcp", return_value=TCP_XML_UP_NO_OPEN_PORTS):
+            tcp_scan("192.168.1.1", "session-test", auto_confirm=False)
+        prompt = confirm.call_args.args[0]
+        assert prompt.startswith("[Analyse TCP] Analyser les ports TCP ")
+        assert prompt.endswith("sur 192.168.1.1 (profil : normal)?")
+        assert "tcp_scan" not in prompt
+
+    def test_no_response_message_is_french_without_tool_name(self):
+        with patch("detect.tcp_scan.typer.confirm", return_value=True), \
+             patch("detect.tcp_scan._run_nmap_tcp", return_value=None), \
+             patch("detect.tcp_scan.display") as display_mock:
+            with pytest.raises(TcpScanFailed):
+                tcp_scan("192.168.1.1", "session-test")
+        messages = [str(call.args[0]) for call in display_mock.call_args_list]
+        assert any("Aucune réponse de l'analyse TCP sur 192.168.1.1." in m for m in messages)
+        assert not any("No response from nmap" in m for m in messages)
+
+    @pytest.mark.parametrize("xml", [TCP_XML_DOWN_REPORTED, TCP_XML_DOWN_UNREPORTED])
+    def test_host_down_message_is_french_without_tool_name(self, xml):
+        with patch("detect.tcp_scan.typer.confirm", return_value=True), \
+             patch("detect.tcp_scan._run_nmap_tcp", return_value=xml), \
+             patch("detect.tcp_scan.display") as display_mock:
+            with pytest.raises(TcpScanFailed):
+                tcp_scan("192.168.1.1", "session-test")
+        messages = [str(call.args[0]) for call in display_mock.call_args_list]
+        assert any(
+            "Hôte 192.168.1.1 hors ligne ou non rapporté par l'analyse." in m
+            for m in messages
+        )
+        assert not any("was not reported by nmap" in m for m in messages)
+
+    def test_with_context_prompt_and_cancel_are_french(self):
+        with patch("detect.tcp_scan.typer.confirm", return_value=False) as confirm, \
+             patch("detect.tcp_scan.display") as display_mock:
+            with pytest.raises(TcpScanCancelled):
+                tcp_scan_with_context(
+                    "192.168.1.1", "session-test", "normal", "1-1024",
+                    context_id="ctx-1", auto_confirm=False,
+                )
+        prompt = confirm.call_args.args[0]
+        assert prompt == (
+            "[Analyse TCP] Scanner les ports TCP 1-1024 sur 192.168.1.1 (profil : normal)?"
+        )
+        messages = [str(call.args[0]) for call in display_mock.call_args_list]
+        assert any("Analyse TCP annulée." in m for m in messages)
+        assert not any("TCP scan cancelled" in m for m in messages)
+
+    def test_nmap_missing_diagnostic_keeps_tool_name(self):
+        with patch("detect.tcp_scan.run_process", side_effect=FileNotFoundError("nmap")), \
+             patch("detect.tcp_scan.display") as display_mock:
+            assert _run_nmap_tcp("192.168.1.1", "normal", "1-1024") is None
+        messages = [str(call.args[0]) for call in display_mock.call_args_list]
+        assert any("nmap not found" in m for m in messages)
+
+    def test_nmap_timeout_diagnostic_keeps_tool_name(self):
+        with patch(
+            "detect.tcp_scan.run_process",
+            side_effect=subprocess.TimeoutExpired("nmap", 300),
+        ), patch("detect.tcp_scan.display") as display_mock:
+            assert _run_nmap_tcp("192.168.1.1", "normal", "1-1024") is None
+        messages = [str(call.args[0]) for call in display_mock.call_args_list]
+        assert any("nmap TCP scan timed out" in m for m in messages)

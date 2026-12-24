@@ -85,7 +85,7 @@ def confirm_discovery(target: str) -> bool:
     network traffic and, in the scan command, before session creation. TCP and
     UDP keep their own per-module consents.
     """
-    return typer.confirm(f"[device_fingerprint] Démarrer la découverte d'hôtes sur {target}?")
+    return typer.confirm(f"[Découverte] Démarrer la découverte d'hôtes sur {target}?")
 
 
 # ---------------------------------------------------------------------------
@@ -291,7 +291,7 @@ def discovery_with_context(
 
     if not auto_confirm:
         if not confirm_discovery(target):
-            display("[yellow]Host discovery cancelled.[/yellow]")
+            display("[yellow]Découverte des hôtes annulée.[/yellow]")
             raise DiscoveryCancelled("User cancelled host discovery")
 
     argv = build_discovery_command(target)
