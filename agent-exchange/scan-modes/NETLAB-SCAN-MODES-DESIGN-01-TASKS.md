@@ -133,12 +133,19 @@ def run_service_detection_pass(
     Uses SERVICE_DETECTION_FLAGS for version-intensity per profile.
     Does not run SCAN-01 certification (enrichment pass, not coverage proof).
     
+    Caller is responsible for obtaining user consent before calling this
+    function. The pipeline always passes auto_confirm=True after batch consent
+    at the _run_pipeline() level. This function does NOT contain an internal
+    typer.confirm() prompt to avoid double-prompting when called from the
+    pipeline.
+    
     Args:
         target:       IP address (already validated by the pipeline).
         session_id:   Current audit session ID.
         open_ports:   Sorted list of open TCP port numbers.
         profile:      Scan profile — controls version-intensity.
-        auto_confirm: If True, skip the (y/n) prompt.
+        auto_confirm: Unused — present for API compatibility only.
+                      Consent must be obtained by the caller before this call.
     
     Returns:
         List[Finding]: Findings with service_version populated.
@@ -156,14 +163,6 @@ def run_service_detection_pass(
         profile = "normal"
     
     ports_str = ",".join(str(p) for p in sorted(open_ports))
-    
-    if not auto_confirm:
-        confirmed = typer.confirm(
-            f"[Détection services] Scanner les services sur {target} (ports : {ports_str}) ?"
-        )
-        if not confirmed:
-            display("[yellow]Détection des services annulée.[/yellow]")
-            raise TcpScanCancelled(f"User cancelled service detection for {target}")
     
     display(f"[cyan]Identification des services en cours sur {target} (ports : {ports_str})...[/cyan]")
     
@@ -187,7 +186,22 @@ def run_service_detection_pass(
     return findings
 ```
 
-Ajouter une fonction privée `_run_nmap_svc(cmd: List[str]) -> Optional[str]` qui wrape `run_process` avec timeout 300 s (identique à `_run_nmap_tcp_strict` mais sans contrainte de returncode non-zéro pour `-sV` qui peut retourner 1 si certains services ne répondent pas).
+Ajouter une fonction privée `_run_nmap_svc(cmd: List[str]) -> Optional[str]` qui wrape `run_process` avec timeout 300 s. Contrairement à `_run_nmap_tcp_strict`, un returncode non-zéro n'est pas systématiquement fatal pour `-sV` : nmap exit 1 quand certains services ne répondent pas, mais produit un XML valide pour ceux qui ont répondu. La politique est :
+
+- Returncode non-zéro **avec** stdout non-vide → retourner stdout (XML partiel valide).
+- Returncode non-zéro **avec** stdout vide → retourner `None` (nmap a échoué sans produire de résultat).
+
+```python
+def _run_nmap_svc(cmd: List[str]) -> Optional[str]:
+    """Run nmap -sV and return stdout as XML string, or None on hard failure.
+    
+    Unlike _run_nmap_tcp_strict, a non-zero exit code is NOT a hard failure:
+    nmap -sV exits 1 when some service probes don't respond, but still
+    produces valid XML with the services it did identify. Return the output
+    if stdout is non-empty, regardless of exit code. Only return None when
+    stdout is empty (nmap produced no usable output).
+    """
+```
 
 ### Critères de validation
 
@@ -209,10 +223,13 @@ Ajouter après `build_os_command()` et `build_discovery_command()` :
 
 ```python
 def run_os_detection(ip: str) -> Optional[str]:
-    """Run an OS detection pass and return raw XML, or None on failure.
+    """Run an OS detection pass and return raw XML, or None on any failure.
     
     Public wrapper for the pipeline's optional --os step and auto_scan.
     Timeout is fixed at 60 seconds (D-SCAN-MODES-04 — non-configurable in V1).
+    Never raises — DiscoveryFailed (timeout, nmap error) is caught here.
+    The caller receives None and handles it without needing to import
+    DiscoveryFailed.
     
     If nmap times out: returns None, displays a clear timeout message.
     If sudo is unavailable: returns None, displays a clear error message.
@@ -224,7 +241,12 @@ def run_os_detection(ip: str) -> Optional[str]:
     Returns:
         str: Raw XML from nmap OS detection, or None on any failure.
     """
-    return _run_nmap_os(ip)
+    try:
+        return _run_nmap_os(ip)
+    except DiscoveryFailed:
+        # _run_nmap already displayed the timeout/error message.
+        # Callers receive None; they never parse a partial result.
+        return None
 ```
 
 Mettre à jour `_run_nmap_os()` pour afficher un message de timeout explicite distinct du message d'absence de sudo. Actuellement `_run_nmap_os` retourne `None` silencieusement dans certains cas. Vérifier que les deux cas suivants produisent un message `display()` distinct :
@@ -235,7 +257,7 @@ Mettre à jour `_run_nmap_os()` pour afficher un message de timeout explicite di
 ### Critères de validation
 
 - `from recon.device_fingerprint import run_os_detection` : import sans erreur.
-- Avec un mock qui fait timeout sur `_run_nmap` : `run_os_detection("192.168.1.1")` retourne `None` et affiche le message timeout.
+- Avec un mock qui fait timeout sur `_run_nmap` (lève `DiscoveryFailed`) : `run_os_detection("192.168.1.1")` retourne `None` sans propager l'exception et affiche le message timeout.
 - Avec un mock `SudoUnavailable` : retourne `None` et affiche le message sudo.
 - `pytest tests/test_device_fingerprint.py` : tous les tests existants passent.
 
@@ -285,8 +307,9 @@ Insérer après le bloc UDP (step 4) et avant CVE enrichment (step 5), condition
 - Collecter `open_ports_by_ip` depuis `all_tcp_findings`.
 - Si `open_ports_by_ip` est vide pour tous les hôtes : `result.add("services_detection", "empty", ...)`, ne pas lancer nmap.
 - Un seul consentement batch (via `_confirm_batch_scan` ou consentement spécifique), sauf `auto_confirm=True`.
-- Après la passe : appeler `_merge_service_versions(all_tcp_findings, svc_findings)` pour mettre à jour les findings en mémoire.
-- `persist_findings(svc_findings)` : persister uniquement les findings enrichis.
+- Ajouter `"services_detection": "Identification des services"` à `_SCAN_CONFIRM_LABELS` pour que le prompt affiche un libellé lisible (pas le nom interne brut).
+- Après la passe : appeler `_merge_service_versions(all_tcp_findings, svc_findings)` pour mettre à jour les findings en mémoire via `dataclasses.replace()` (pas de mutation directe des champs).
+- `persist_findings(svc_findings)` : persister uniquement les findings enrichis (versions intermédiaires, non-scorées — elles seront remplacées par le persist final step 9).
 - `record_outcome()` pour chaque hôte.
 - `record_run_detail()` si `phase_result` disponible (avec `phase="services_detection"`).
 
@@ -295,9 +318,10 @@ Insérer après le bloc UDP (step 4) et avant CVE enrichment (step 5), condition
 Insérer après `services_detection`, conditionnellement sur `enable_os_detection`. Voir design §3. Points clés :
 
 - Itérer sur `active_ips`.
-- Appeler `run_os_detection(ip)` depuis `recon.device_fingerprint`.
+- Appeler `run_os_detection(ip)` depuis `recon.device_fingerprint` — jamais `_run_nmap_os` directement.
 - Si `os_xml is not None` : appeler `_update_os_findings(host_findings, ip, os_xml, session_id)`.
-- Si `os_xml is None` : `record_outcome(ip, "os_detection", SCAN_OUTCOME_FAILED)`.
+- Si `os_xml is None` : `record_outcome(ip, "os_detection", SCAN_OUTCOME_FAILED)` (run_os_detection a déjà affiché le message d'erreur).
+- Pas de `except DiscoveryFailed` — `run_os_detection` ne propage jamais cette exception.
 - Pas de consentement supplémentaire (l'utilisateur a fourni `--os` explicitement ou `auto_scan` gère son propre prompt).
 
 ### Changement 5 — Helpers dans `cli.py`
@@ -314,8 +338,8 @@ def _merge_service_versions(
 ) -> None:
     """Update service_version and confidence in base_findings from svc_findings.
     Matches by (target_ip, target_port). Uses dataclasses.replace() — does
-    not mutate; updates the list in place by replacing matching elements.
-    Never downgrades confidence.
+    not mutate object fields; updates the list in place by replacing matching
+    elements with new Finding instances. Never downgrades confidence.
     """
 
 def _update_os_findings(
@@ -419,11 +443,11 @@ Le corps de la fonction suit la structure décrite dans le design §4 :
 4. Affichage résumé scan standard via `_render_scan_summary()`.
 5. Extraction `active_ips = result.active_ips`, `open_ports_by_ip = _extract_open_ports(findings)`.
 6. Prompt `-sV` (sauf `--yes`) ou exécution directe.
-7. Si accepté : boucle sur `active_ips`, appel `run_service_detection_pass()`, `_merge_service_versions()`, `persist_findings()`, re-scoring minimal.
+7. Si accepté : boucle sur `active_ips`, appel `run_service_detection_pass()` (avec `auto_confirm=True`), `_merge_service_versions()`, `persist_findings()`, re-scoring minimal.
 8. Prompt `-O` (sauf `--yes`) ou exécution directe — toujours proposé indépendamment de l'étape `-sV`.
 9. Si accepté : boucle sur `active_ips`, appel `run_os_detection()`, `_update_os_findings()`, `persist_findings()`.
 10. `result.add("services_detection", ...)` et `result.add("os_detection", ...)` selon les résultats.
-11. Résumé final via `_render_scan_summary()`.
+11. Résumé final via `_render_scan_summary(result, all_findings)` — `all_findings` est la collection fusionnée et re-scorée : findings du scan standard + findings svc enrichis et re-scorés + findings OS, réunis avant l'appel. Ne pas passer `result.current_findings` ici (il ne reflète que la sortie du pipeline standard).
 
 Envelopper le tout dans `try/except (KeyboardInterrupt, typer.Abort)` avec exit(130).
 
@@ -457,7 +481,7 @@ Après `_merge_service_versions()`, appeler `enrich_findings()` sur les findings
 | `test_scan_services_calls_run_service_detection_pass` | Mock `run_service_detection_pass`, vérifier l'appel avec ports ouverts |
 | `test_scan_services_empty_when_no_open_ports` | Aucun port ouvert → `services_detection = empty` |
 | `test_scan_os_calls_run_os_detection` | Mock `run_os_detection`, vérifier l'appel sur chaque IP |
-| `test_scan_os_timeout_preserves_tcp_findings` | Timeout `-O` → findings TCP en base, `os_detection = failed` |
+| `test_scan_os_timeout_preserves_tcp_findings` | `run_os_detection` retourne `None` (timeout) → findings TCP en base, `os_detection = failed` |
 | `test_scan_services_failure_does_not_erase_tcp` | Échec `-sV` → findings TCP en base |
 | `test_scan_services_os_combined_order` | `-sV` avant `-O` dans le pipeline |
 | `test_auto_scan_command_present` | `netlab auto_scan --help` sans erreur |
@@ -468,6 +492,7 @@ Après `_merge_service_versions()`, appeler `enrich_findings()` sur les findings
 | `test_auto_scan_empty_discover_no_prompts` | 0 hôtes → aucun prompt `-sV` ni `-O` |
 | `test_auto_scan_session_id_propagated` | `--session <id>` → session réutilisée pour toutes les étapes |
 | `test_pipeline_result_active_ips_populated` | `result.active_ips` rempli après DISCOVER |
+| `test_auto_scan_os_proposed_even_if_discover_has_os` | `fingerprint()` retourne des findings avec OS déjà renseigné → `auto_scan` propose quand même `-O` (hypothèse A4) |
 
 ### Critères de validation
 
@@ -493,7 +518,7 @@ Après `_merge_service_versions()`, appeler `enrich_findings()` sur les findings
 
 **`recon/README.md`** — section device_fingerprint :
 
-- Documenter `run_os_detection()` : wrapper public, timeout 60 s fixe, `None` sur échec.
+- Documenter `run_os_detection()` : wrapper public, timeout 60 s fixe, `None` sur tout échec (never raises).
 - Préciser la distinction entre l'OS detection du DISCOVER (`fingerprint()`) et la passe OS supplémentaire (`run_os_detection()` via `--os` ou `auto_scan`).
 
 ### Critères de validation
@@ -610,3 +635,20 @@ Après **T02** : `pytest tests/test_tcp_scan.py tests/test_pipeline_integration.
 Après **T05** : `pytest tests/test_cli.py` → zéro régression sur les tests existants.  
 Après **T07** : `pytest tests/test_cli.py` → zéro régression + nouveaux tests passent.  
 Après **T10** : suite complète → zéro échec, zéro violation architecturale.
+
+---
+
+## Réponses aux findings de la revue NETLAB-SCAN-MODES-DESIGN-01-REVIEW.md
+
+| ID | Sévérité | Traitement |
+|---|---|---|
+| F-01 | HIGH | **Adressé.** T04 : `run_os_detection()` attrape maintenant `DiscoveryFailed` et retourne `None`. Critères de validation mis à jour pour vérifier l'absence de propagation d'exception. |
+| F-02 | HIGH | **Adressé dans DESIGN.md.** T05 Changement 4 appelle `run_os_detection(ip)` depuis `recon.device_fingerprint` — pas de référence à `_run_nmap_os`. Note explicite : pas de `except DiscoveryFailed` dans le caller. |
+| F-03 | HIGH | **Adressé dans DESIGN.md §5.** |
+| F-04 | MEDIUM | **Adressé dans DESIGN.md §3.** |
+| F-05 | MEDIUM | **Adressé.** T03 : `_run_nmap_svc()` est maintenant spécifiée avec la politique "returncode non-zéro avec stdout non-vide → acceptable". |
+| F-06 | MEDIUM | **Adressé dans DESIGN.md §6.** |
+| F-07 | MEDIUM | **Adressé.** T07 step 11 précise maintenant que `all_findings` est la collection fusionnée et re-scorée, et que `result.current_findings` ne doit pas être passé à la place. |
+| F-08 | NIT | **Adressé.** T03 : le prompt interne `typer.confirm()` a été supprimé de `run_service_detection_pass()`. Le docstring indique que le caller est responsable du consentement. `auto_confirm` est conservé comme paramètre d'API mais marqué "Unused". |
+| F-09 | NIT | **Adressé dans DESIGN.md §3 et T05 Changement 3.** `_SCAN_CONFIRM_LABELS` doit inclure `"services_detection": "Identification des services"`. |
+| F-10 | NIT | **Adressé.** T08 : ajout du test `test_auto_scan_os_proposed_even_if_discover_has_os`. |

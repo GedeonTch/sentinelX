@@ -329,3 +329,14 @@ La fonction `tcp_scan_port_state` est inchangée. VERIFY continue de fonctionner
 - Persistance des arguments CLI dans les métadonnées de session (`sessions` table).
 - README pédagogique (français) : livré en même temps que l'implémentation (exigence SentinelX §O), hors périmètre de ce document d'exigences.
 - Merge vers `a4-arena` ou `main` : non autorisé par les décisions D-SCAN-MODES-01 à 04.
+
+---
+
+## 8. Réponses aux findings de la revue NETLAB-SCAN-MODES-DESIGN-01-REVIEW.md
+
+Findings adressés dans les documents de conception (DESIGN.md, TASKS.md). Notes spécifiques à REQUIREMENTS.md :
+
+| ID | Sévérité | Traitement |
+|---|---|---|
+| F-03 | HIGH | EF-07 reste inchangé. La fenêtre d'état partiel entre persist intermédiaire (step 4b) et persist final (step 9) est documentée dans DESIGN.md §5 comme comportement acceptable. EF-07 porte sur l'invariant de non-destruction (findings du scan standard préservés avant toute étape approfondie), ce qui reste correct. |
+| F-10 | NIT | Hypothèse A4 : inchangée. La décision de proposer `-O` même si DISCOVER a déjà détecté l'OS est intentionnelle (D-SCAN-MODES-03). Le test correspondant a été ajouté dans TASKS.md T08. |
