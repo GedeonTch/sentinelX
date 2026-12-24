@@ -846,7 +846,7 @@ Aucune tâche non commencée dans ce périmètre.
 | SCO-02 | Port `info` CONFIRMED dans le score global | P2 | Décision produit | DEC-07 |
 | A2-01 | Résolution d'identifiants incohérente | P2 | Proposition ; décision requise | DEC-11 |
 | DOC-01 | HEAD déclaré obsolète, commits non consignés, CONFIDENCE-CLI | P2 | Étape 0 (hors séquence technique) ; **volet suivi réconcilié le 2026-11-21** ; volet `docs/MASTER-REFERENCE.md` non modifié par cette mission | DEC-02 (approuvée) |
-| CRED-03 | Message de coffre incomplet | P3 | Proposition | — |
+| CRED-03 | Message de coffre incomplet | P3 | **CLOSED — OBSOLETE — SUPERSEDED BY CURRENT T22 CONTRACT** (décision propriétaire du 2026-12-25 ; validation et message CLI déjà conformes à T22 ; aucun correctif nécessaire ; voir bloc de clôture sous le tableau) | — |
 | SCO-03 | Ports 512–514 sans règle | P3 | Décision produit | DEC-08 |
 | VERIFY-01 | Findings `sentinel.*` en PARTIAL « Unsupported module » | P3 | Décision | — |
 | DOC-02 | Chemins et casse (`.cursor/rules/sentinelX.mdc`) | P3 | Proposition | — |
@@ -872,6 +872,8 @@ Aucune tâche non commencée dans ce périmètre.
 - Constats de la même sortie, transférés à SMB-03 (`"smb_dialects": true`) et SMB-04 (`"None"`, `"none"`, `"not set"`).
 
 **SMB-01 — intégration** : intégré et poussé (`6274446`), acceptation propriétaire non retrouvée ; statut « acceptation à confirmer ». Le conflit potentiel avec CONFIDENCE-CLI (`cli.py`, `tests/test_cli.py`) est résolu : `85870ac` est antérieur à l'intégration.
+
+**Clôture CRED-03 (2026-12-25)** : **`CLOSED — OBSOLETE — SUPERSEDED BY CURRENT T22 CONTRACT`**. Décision propriétaire du 2026-12-25 : le contrat T22 courant prévaut sur l'ancienne proposition CRED-03. Contrat applicable (`docs/T22-CREDENTIALS.md`, section « Coffre local ») : phrase de **4 à 1024 caractères**, **aucune exigence de diversité de caractères**, aucune obligation de majuscule, de chiffre ou de symbole ; avertissement non bloquant pour les phrases de moins de 12 caractères. La validation (`core/credential_vault.py`) et le message CLI (`cli.py`) sont déjà cohérents avec ce contrat. Le diagnostic `agent-exchange/cred-03/CRED-03-PASSPHRASE-MESSAGE-FIX-01-REPORT.md` (branche `cred-03/passphrase-message-fix-01`, SHA final `152ec4120e603348407390afcaa26dea1ef40dd3`) a arrêté correctement la mission en `BLOCKED` avant toute modification fonctionnelle, constatant la contradiction entre le ticket et le contrat courant. Tests ciblés existants : **58 passed** (`tests/test_credential_vault.py`, `tests/test_creds_cli.py`). **Aucun correctif nécessaire** ; aucun code, contrat ou test n'a été modifié par la clôture. Rapport de clôture : `agent-exchange/cred-03/CRED-03-OBSOLETE-CLOSURE-01-REPORT.md`. Les propositions de roadmap historiques conservent leur contexte d'origine.
 
 **Spécification A1** : `docs/SENTINEL-TCP-STATES.md` (canonique, commité `187f3f5`) ; copie de travail du paquet V2.2 dans `docs/project-reference/roadmap-v2.2-final/docs-proposees/`.
 
