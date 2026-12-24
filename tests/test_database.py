@@ -169,6 +169,7 @@ class TestInitDb:
 
         assert names == {
             "assets", "sessions", "findings", "baseline", "events", "scan_outcomes",
+            "scan_contexts",
         }
 
 

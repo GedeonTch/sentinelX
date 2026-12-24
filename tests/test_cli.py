@@ -148,7 +148,7 @@ class TestScan:
             input="n\n",
         )
         assert result.exit_code == 0
-        assert "cancelled" in result.output.lower()
+        assert "annulée" in result.output.lower()
 
     def _run_scan_with_stubbed_pipeline(
         self,

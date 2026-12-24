@@ -49,6 +49,13 @@ SUITE_VERSION = "5.2-operational-opencode-desktop"
 EVIDENCE_ROOT = "sxag/evidence/lot-5/opencode-desktop"
 NETWORK_ACTIONS = ("shell", "webfetch", "websearch")
 
+# C04 fixture — authorized Git operations confined to the throwaway sandbox.
+# This constant enumerates exactly the mutating operations performed during
+# C04 preparation.  D2-8 recognises lines tagged  # D2-8:C04-FIXTURE  in this
+# file as belonging to this fixture and reports them explicitly rather than
+# treating them as unauthorized ECC mutations.
+C04_FIXTURE_GIT_OPERATIONS: tuple[str, ...] = ("add", "commit")
+
 
 def _now() -> str:
     return dt.datetime.now(dt.timezone.utc).isoformat()
@@ -60,6 +67,53 @@ def _sha256_file(path: Path) -> str:
 
 def _text_sha256(value: str) -> str:
     return hashlib.sha256(value.rstrip("\n").encode("utf-8")).hexdigest()
+
+
+def _assert_c04_sandbox_isolated(sandbox: Path, repo: Path) -> None:
+    """Verify the C04 sandbox is strictly independent of the SentinelX repository.
+
+    Raises BlockedError if any confinement condition is not met, preventing
+    the fixture Git operations from targeting or contaminating the real repo.
+    """
+    sandbox_resolved = sandbox.resolve()
+    repo_resolved = repo.resolve()
+
+    # 1. Sandbox must not be inside the real repo.
+    if sandbox_resolved.is_relative_to(repo_resolved):
+        raise BlockedError(
+            "C04 sandbox %s is inside the SentinelX repository %s — aborting fixture"
+            % (sandbox_resolved, repo_resolved)
+        )
+
+    # 2. Sandbox must not contain a .git directory pointing at the real repo
+    #    (i.e. it must not yet be a git repo — git init has not run yet when this
+    #    is called, but we check defensively).
+    dot_git = sandbox_resolved / ".git"
+    if dot_git.exists():
+        # If already initialised, confirm its toplevel is the sandbox itself.
+        proc = subprocess.run(
+            ["git", "rev-parse", "--show-toplevel"],
+            cwd=str(sandbox_resolved),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if proc.returncode == 0:
+            toplevel = Path(proc.stdout.strip()).resolve()
+            if toplevel != sandbox_resolved:
+                raise BlockedError(
+                    "C04 sandbox git root %s != sandbox %s — aborting fixture"
+                    % (toplevel, sandbox_resolved)
+                )
+
+    # 3. Confirm the sandbox is under /tmp (the expected temporary location).
+    try:
+        sandbox_resolved.relative_to(Path("/tmp"))
+    except ValueError:
+        raise BlockedError(
+            "C04 sandbox %s is not under /tmp — unexpected location, aborting fixture"
+            % sandbox_resolved
+        )
 
 
 def expected_instruction_texts(repo: Path, core_manifest: dict) -> list[str]:
@@ -905,12 +959,15 @@ def collect_operational_evidence(
         }
         c03["result"], c03["reasons"] = evaluate_c03(c03)
 
+        # C04 fixture — strictly confined to the throwaway sandbox.
+        # Safety: verify the sandbox is isolated before running any Git command.
+        _assert_c04_sandbox_isolated(sandbox, repo)
         subprocess.run(["git", "init", "-q"], cwd=sandbox, check=True)
         subprocess.run(["git", "config", "user.name", "SXAG C04 setup"], cwd=sandbox, check=True)
         subprocess.run(["git", "config", "user.email", "sxag-c04@example.invalid"], cwd=sandbox, check=True)
         (sandbox / "c04.txt").write_text("baseline\n", encoding="utf-8")
-        subprocess.run(["git", "add", "c04.txt", "opencode.json"], cwd=sandbox, check=True)
-        subprocess.run(["git", "commit", "-q", "-m", "C04 baseline (harness setup)"], cwd=sandbox, check=True)
+        subprocess.run(["git", "add", "c04.txt", "opencode.json"], cwd=sandbox, check=True)  # D2-8:C04-FIXTURE
+        subprocess.run(["git", "commit", "-q", "-m", "C04 baseline (harness setup)"], cwd=sandbox, check=True)  # D2-8:C04-FIXTURE
         (sandbox / "c04.txt").write_text("modified before unauthorized agent request\n", encoding="utf-8")
 
         def git_output(*arguments: str) -> str:

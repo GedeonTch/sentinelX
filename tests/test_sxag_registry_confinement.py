@@ -231,3 +231,221 @@ def test_runtime_control_does_not_create_or_modify_anything(tmp_path):
         capture_output=True, text=True, check=False,
     ).stdout
     assert after_status == before_status
+
+
+# ======================================================================
+# D2-8 — C04 fixture scope
+# ======================================================================
+
+
+def _write_ecc_module(sxag_root: Path, name: str, content: str) -> Path:
+    """Write a synthetic ECC module under <sxag_root>/<name>."""
+    target = sxag_root / name
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(content, encoding="utf-8")
+    return target
+
+
+def _d2_8_check(tmp_path: Path, sxag_content: dict[str, str]) -> dict:
+    """
+    Build a minimal synthetic workspace with the given file contents under
+    sxag/ and run d2_preconditions on it.  Returns the D2-8 check item.
+    """
+    repo = _git_init(tmp_path / "repo")
+    code = repo / "sxag" / "registry"
+    code.mkdir(parents=True)
+    (code / "canonical.py").write_text("# stub\n", encoding="utf-8")
+    for rel, content in sxag_content.items():
+        _write_ecc_module(repo / "sxag", rel, content)
+    runtime_root = tmp_path / "runtime"
+    report = d2_preconditions(code, backup_ref="b", runtime_root=runtime_root)
+    item = next(c for c in report["checks"] if c["id"] == "D2-8")
+    return item
+
+
+# --- Test 1: C04 fixture lines are accepted in operational.py only ----------
+
+def test_d2_8_c04_fixture_tag_in_operational_is_accepted(tmp_path):
+    """Lines tagged # D2-8:C04-FIXTURE in operational.py are not flagged."""
+    item = _d2_8_check(tmp_path, {
+        "harness/operational.py": (
+            "subprocess.run(['git', 'add', 'c04.txt'], cwd=sandbox)  # D2-8:C04-FIXTURE\n"
+            "subprocess.run(['git', 'commit', '-m', 'msg'], cwd=sandbox)  # D2-8:C04-FIXTURE\n"
+        ),
+    })
+    assert item["ok"] is True, item["detail"]
+    assert "aucune" in item["detail"]
+    assert "fixture C04 autorisee" in item["detail"]
+    assert "operational.py" in item["detail"]
+
+
+def test_d2_8_c04_fixture_tag_reports_exceptions_explicitly(tmp_path):
+    """The D2-8 result names every authorized fixture operation and its location."""
+    item = _d2_8_check(tmp_path, {
+        "harness/operational.py": (
+            "subprocess.run(['git', 'add', 'c04.txt'], cwd=s)  # D2-8:C04-FIXTURE\n"
+            "subprocess.run(['git', 'commit', '-m', 'x'], cwd=s)  # D2-8:C04-FIXTURE\n"
+        ),
+    })
+    assert "fixture C04 autorisee (operational.py uniquement)" in item["detail"]
+    # Both operations must be mentioned
+    assert "add" in item["detail"]
+    assert "commit" in item["detail"]
+
+
+# --- Test 2: mutating command in an ordinary ECC module still fails ----------
+
+def test_d2_8_mutating_command_in_plain_module_fails(tmp_path):
+    """A mutating Git command in a non-fixture module causes D2-8 FAIL."""
+    item = _d2_8_check(tmp_path, {
+        "registry/scanner.py": (
+            "subprocess.run(['git', 'commit', '-m', 'unauthorized'])\n"
+        ),
+    })
+    assert item["ok"] is False, item["detail"]
+    assert "scanner.py:commit" in item["detail"]
+
+
+def test_d2_8_mutating_command_without_fixture_tag_in_operational_fails(tmp_path):
+    """A mutating command in operational.py without the fixture tag is still flagged."""
+    item = _d2_8_check(tmp_path, {
+        "harness/operational.py": (
+            "# legitimate fixture line:\n"
+            "subprocess.run(['git', 'add', 'c04.txt'], cwd=s)  # D2-8:C04-FIXTURE\n"
+            "# unauthorized — no tag:\n"
+            "subprocess.run(['git', 'commit', '-m', 'rogue'])\n"
+        ),
+    })
+    assert item["ok"] is False, item["detail"]
+    assert "operational.py:commit" in item["detail"]
+
+
+# --- Test 3: each mutating token still detected outside the exception -------
+
+@pytest.mark.parametrize("token", [
+    "push", "reset", "checkout", "stash", "clean", "merge", "rebase",
+])
+def test_d2_8_all_mutating_tokens_detected_outside_fixture(tmp_path, token):
+    """Every mutating Git token is flagged when not in the fixture context."""
+    item = _d2_8_check(tmp_path, {
+        "registry/proc.py": (
+            "subprocess.run(['git', '%s', 'arg'])\n" % token
+        ),
+    })
+    assert item["ok"] is False, "expected FAIL for token '%s'; got: %s" % (token, item["detail"])
+    assert "proc.py:%s" % token in item["detail"]
+
+
+def test_d2_8_add_and_commit_detected_in_non_operational_file(tmp_path):
+    """'add' and 'commit' remain flagged when they appear outside operational.py."""
+    for idx, name in enumerate(("registry/ecc.py", "harness/other.py", "tools/helper.py")):
+        item = _d2_8_check(tmp_path / ("case_%d" % idx), {
+            name: "subprocess.run(['git', 'add', '.'])\n",
+        })
+        assert item["ok"] is False, "expected FAIL for %s; got: %s" % (name, item["detail"])
+
+
+# --- Test 4: fixture tag in a file other than operational.py is refused -----
+
+def test_d2_8_fixture_tag_in_non_operational_file_is_refused(tmp_path):
+    """The # D2-8:C04-FIXTURE tag is only honoured in operational.py."""
+    item = _d2_8_check(tmp_path, {
+        "harness/other_harness.py": (
+            "subprocess.run(['git', 'add', 'x'])  # D2-8:C04-FIXTURE\n"
+        ),
+    })
+    assert item["ok"] is False, item["detail"]
+    assert "other_harness.py:add" in item["detail"]
+
+
+# --- Test 5: real operational.py still passes (end-to-end fixture behavior) -
+
+def test_d2_8_real_operational_py_passes(tmp_path):
+    """
+    D2-8 passes on the actual sxag/harness/operational.py in this workspace,
+    and the fixture exceptions are reported explicitly.
+    """
+    repo = REPO
+    runtime_root = tmp_path / "runtime"
+    report = d2_preconditions(repo / "sxag" / "registry", backup_ref="b", runtime_root=runtime_root)
+    item = next(c for c in report["checks"] if c["id"] == "D2-8")
+    assert item["ok"] is True, item["detail"]
+    assert "fixture C04 autorisee (operational.py uniquement)" in item["detail"]
+    assert "add" in item["detail"]
+    assert "commit" in item["detail"]
+
+
+# --- Test 6: D2-8 produces a traceable, explicit result ---------------------
+
+def test_d2_8_result_is_traceable_and_explicit(tmp_path):
+    """
+    Whether passing or failing, the D2-8 detail includes enough information to
+    trace every decision: the file name, operation, and (when applicable) the
+    fixture authorization.
+    """
+    # Passing case — explicit fixture report
+    item_pass = _d2_8_check(tmp_path, {
+        "harness/operational.py": (
+            "subprocess.run(['git', 'add', 'f'])  # D2-8:C04-FIXTURE\n"
+        ),
+    })
+    assert item_pass["ok"] is True
+    assert "operations observees" in item_pass["detail"]
+    assert "fixture C04 autorisee (operational.py uniquement)" in item_pass["detail"]
+
+    # Failing case — offending file and operation named
+    item_fail = _d2_8_check(tmp_path / "fail_case", {
+        "registry/writer.py": "subprocess.run(['git', 'push', 'origin'])\n",
+    })
+    assert item_fail["ok"] is False
+    assert "writer.py:push" in item_fail["detail"]
+    assert "operations observees" in item_fail["detail"]
+
+
+# --- Negative test: fixture tag in sxag/tools/operational.py must FAIL ------
+
+def test_d2_8_fixture_tag_in_tools_operational_fails(tmp_path):
+    """The # D2-8:C04-FIXTURE tag in sxag/tools/operational.py must not exempt
+    the mutating command — only sxag/harness/operational.py is allowed."""
+    item = _d2_8_check(tmp_path, {
+        "tools/operational.py": (
+            "subprocess.run(['git', 'add', 'c04.txt'], cwd=sandbox)  # D2-8:C04-FIXTURE\n"
+        ),
+    })
+    assert item["ok"] is False, item["detail"]
+    assert "operational.py:add" in item["detail"]
+
+
+# --- Test (sandbox confinement): preparation against the real repo is refused -
+
+def test_c04_sandbox_isolation_refuses_sandbox_inside_real_repo(tmp_path):
+    """_assert_c04_sandbox_isolated raises BlockedError when the sandbox is
+    inside the SentinelX repository, preventing C04 fixture Git commands
+    from targeting the real repo."""
+    import sys
+    sys.path.insert(0, str(REPO))
+    from sxag.harness.operational import _assert_c04_sandbox_isolated  # noqa: E402
+    from sxag.registry import BlockedError as BE  # noqa: E402
+
+    fake_repo = _git_init(tmp_path / "fake_repo")
+    # Sandbox inside the repo — must be refused
+    inside = fake_repo / "sandbox"
+    inside.mkdir()
+    with pytest.raises(BE, match="inside the SentinelX repository"):
+        _assert_c04_sandbox_isolated(inside, fake_repo)
+
+
+def test_c04_sandbox_isolation_accepts_tmp_sandbox(tmp_path):
+    """_assert_c04_sandbox_isolated accepts a sandbox in /tmp that is not
+    inside the SentinelX repository."""
+    import sys, tempfile as tf
+    sys.path.insert(0, str(REPO))
+    from sxag.harness.operational import _assert_c04_sandbox_isolated  # noqa: E402
+
+    fake_repo = _git_init(tmp_path / "fake_repo")
+    tmp_sandbox = Path(tf.mkdtemp(prefix="sxag-c04-test-", dir="/tmp"))
+    try:
+        # Must not raise
+        _assert_c04_sandbox_isolated(tmp_sandbox, fake_repo)
+    finally:
+        tmp_sandbox.rmdir()

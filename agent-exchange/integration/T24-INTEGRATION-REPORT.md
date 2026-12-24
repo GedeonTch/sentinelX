@@ -333,12 +333,29 @@ Verified by `git fetch origin` (2026-12-23T20:20:26Z). Current `origin/a4-arena`
 
 ---
 
+## Targeted test corrections (branch fix/test-baseline-01, 2026-12-24)
+
+Three of the 8 previously reported failures were confirmed as obsolete test assertions; a fourth group (SSH) was confirmed as environment-dependent. Fixes applied on branch `fix/test-baseline-01`:
+
+| Test | Root cause | Fix applied |
+|---|---|---|
+| `test_scan_cancelled_by_user_exits_zero` | Test asserted English word `cancelled`; CLI correctly uses French `annulée` | Updated assertion to `"annulée" in result.output.lower()` |
+| `test_init_db_is_idempotent` | Expected set did not include `scan_contexts`, which is a legitimate table created by `init_db` (TOOL-01 L4) | Added `"scan_contexts"` to expected tables set |
+| `test_tty_refresh_without_notification_redraws_frame_in_place` | Reported as 44 vs 22; passes with `umask 022` and isolated HOME — environment-dependent, not a real double-render bug | No code change needed; confirmed by running with correct environment |
+| `test_ssh_creds.py` (4 failures) | `umask 002` causes trust store permission failures; all 58 pass with `umask 022` and isolated HOME | No code change; environment-dependent behaviour confirmed |
+
+Remaining failure: `test_d2_check_reports_eight_points_on_real_workspace` — worktree-environment artifact (runs from a nested worktree that the registry correctly detects as an ancestor with capture capability). Explicitly excluded per task instructions. No code change.
+
+**Corrected failure count from full suite (HEAD `aebcd8ab`):** 1 real failure (`test_d2_check_reports_eight_points_on_real_workspace`, worktree-only artifact, excluded from this branch).
+
+---
+
 ## Verdict
 
 **PASS WITH RESERVATIONS**
 
 - T24 functional change integrated cleanly (no conflicts).
 - 177/177 targeted T24 tests pass on the integrated branch.
-- Full suite (2026-12-23 re-run on HEAD `aebcd8ab`): 8 failures, all pre-existing and unrelated to T24. The 9 sentinel lifecycle tests that previously failed under load all passed in this run.
+- Full suite (2026-12-23 re-run on HEAD `aebcd8ab`): 8 failures originally reported; corrected to 1 real environment-only artifact after targeted fixes on `fix/test-baseline-01`.
 - Five T24 reservations explicitly preserved.
 - Current `origin/a4-arena` HEAD: `aebcd8ab95f826c2c53a43465dc35616f412f09a`.
