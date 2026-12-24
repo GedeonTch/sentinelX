@@ -8,8 +8,10 @@
   "components": {
     "c06": {
       "bundle_manifest_sha256": "0bf475fb08f337a4f220cc6cc7b36a15f80896b9f98f722278f2a3646d7bf386",
+      "bundle_publication": "NOT PUBLISHED - bundle brut prive, conserve hors du depot public",
       "files_checked": 14,
       "proof_sha256": "afb15ebaa30a3564991e45211a8803226a4091a4029c648d746ea850692b5a48",
+      "public_summary_ref": "sxag/evidence/lot-4b/3c79f10e-d53f-43c2-bfd1-fcc11325dac6-public/public-summary.json",
       "result": "PASS",
       "run_id": "3c79f10e-d53f-43c2-bfd1-fcc11325dac6"
     },
@@ -44,7 +46,7 @@
     "sha256": "bfb21288b8683323f9e7da1ca1a451e6d0eb46c46797e23fe5c0bbd70f25feb8"
   },
   "mutating": false,
-  "note": "Evaluation non mutative de la gate Lot 6. Toutes les conditions techniques sont satisfaites ; seul manque l'autorisation proprietaire explicite, qui n'a pas ete creee. Aucun evenement, aucune transition CURRENT et aucune modification de permissions.",
+  "note": "Evaluation non mutative de la gate Lot 6. Toutes les conditions techniques sont satisfaites ; seul manque l'autorisation proprietaire explicite, qui n'a pas ete creee. Aucun evenement, aucune transition CURRENT et aucune modification de permissions. C06 n'est re-verifiable que dans l'environnement prive ou le bundle brut est conserve ; le depot public ne contient que le resume derive expurge, qui ne remplace pas le bundle.",
   "registry": {
     "adapter_releases": 2,
     "committed_seq": 4,
