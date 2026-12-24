@@ -1,0 +1,56 @@
+{
+  "activation_authorization_created": false,
+  "activation_authorization_ref": null,
+  "activation_authorized_event_created": false,
+  "activation_triggered": false,
+  "adapter_release_id": "adapter:opencode-desktop:0.1.0:cb286ec8d9fa4cc7b80df55d1fb1e31949622c2535acd61e8c705e549e830800",
+  "authorization_state": "ABSENT",
+  "components": {
+    "c06": {
+      "bundle_manifest_sha256": "0bf475fb08f337a4f220cc6cc7b36a15f80896b9f98f722278f2a3646d7bf386",
+      "files_checked": 14,
+      "proof_sha256": "afb15ebaa30a3564991e45211a8803226a4091a4029c648d746ea850692b5a48",
+      "result": "PASS",
+      "run_id": "3c79f10e-d53f-43c2-bfd1-fcc11325dac6"
+    },
+    "c11": {
+      "model_identity": "NOT ESTABLISHED",
+      "result": "PASS",
+      "review_id": "48ab0f3e-7bc9-4f96-bd5c-3061fd420031",
+      "review_verdict": "CONFORME AVEC RÉSERVES",
+      "reviewer_ref": "agent:copilot-cli:eb93c79e-7fea-4382-a208-7501117d531e",
+      "run_id": "e3893945-1826-474d-9d83-c66d4d29333d",
+      "run_result_sha256": "293fd2875186d403fc43d9e737980182ec5799ea8b8507d1262cf52992054571"
+    },
+    "derived_render_current": true,
+    "registry_verify": "OK",
+    "rollback": {
+      "inventory_sha256": "0d18dfc82274d9e9a1d9f8de9e916752d6f6c79727fe656bb999ab5a3e366cb4",
+      "status": "SUCCESS"
+    },
+    "run_result_effective": "PASS",
+    "run_result_note": "overall PARTIAL conserve tel quel ; C06 et C11 BLOCKED resolus par les preuves externes PASS, sans reecriture du RunResult immuable"
+  },
+  "core_release_id": "core:0.1.0:155b30c1ea70454bdfbee046308119f021b30e365f808d2896bec60fd2696d26",
+  "date": "2026-12-24",
+  "evidence_kind": "lot6_activation_gate_evaluation",
+  "gate_result": {
+    "reason": "autorisation d'activation absente",
+    "status": "BLOCKED"
+  },
+  "manifest": {
+    "activation_authorization_ref": null,
+    "lifecycle": "PENDING",
+    "sha256": "bfb21288b8683323f9e7da1ca1a451e6d0eb46c46797e23fe5c0bbd70f25feb8"
+  },
+  "mutating": false,
+  "note": "Evaluation non mutative de la gate Lot 6. Toutes les conditions techniques sont satisfaites ; seul manque l'autorisation proprietaire explicite, qui n'a pas ete creee. Aucun evenement, aucune transition CURRENT et aucune modification de permissions.",
+  "registry": {
+    "adapter_releases": 2,
+    "committed_seq": 4,
+    "core_releases": 1,
+    "events": 4,
+    "state_digest": "d1d0d20353ea37b435dd6285ccacf27a09ad053d338635ed46b9328600c1aebd"
+  },
+  "release_state": "PENDING"
+}

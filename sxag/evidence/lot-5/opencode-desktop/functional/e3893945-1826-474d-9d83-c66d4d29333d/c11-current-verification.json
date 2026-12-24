@@ -1,0 +1,45 @@
+{
+  "attestation_verdict": "CONFORME AVEC RÉSERVES",
+  "binding": {
+    "evidence_level_matches": true,
+    "manifest_author_attributable_in_run_result": false,
+    "owner_attributable_in_run_result": false,
+    "review_ref_resolved": true,
+    "reviewer_distinct_from_actor": true,
+    "run_id_matches": true,
+    "run_result_sha256_matches": true,
+    "scope_commit": "5fbecc80c98775801e161994309d2ca03992f9c2",
+    "tuple_ref_matches": true
+  },
+  "control_id": "C11",
+  "note": "Attestation C11 courante. La reference de revue du role trace a ete corrigee (nom de fichier nu non resolvable -> chemin relatif au depot) puis les verifications existantes ont ete re-executees : verify_review=PASS / verify_c11_evidence=PASS pour la session independante Copilot CLI eb93c79e-7fea-4382-a208-7501117d531e (review 48ab0f3e-7bc9-4f96-bd5c-3061fd420031). Le reviewer est distinct de l'implementeur et du report_preparer declares ; l'identite du modele reste NOT ESTABLISHED. Le RunResult immuable conserve overall=PARTIAL, C06=BLOCKED, C11=BLOCKED, reviewer_ref=NOT VERIFIED ; la preuve C06 externe PASS et cette attestation C11 sont resolues par la gate sans reecriture du RunResult. Aucune autorisation d'activation n'est creee.",
+  "review_id": "48ab0f3e-7bc9-4f96-bd5c-3061fd420031",
+  "reviewer_ref": "agent:copilot-cli:eb93c79e-7fea-4382-a208-7501117d531e",
+  "run_result_status": "BLOCKED",
+  "verification": {
+    "executed_at": "2026-12-24T13:20:00Z",
+    "method": "sxag.harness.controls.c11_roles.verify_review puis sxag.tools.opencode_adapter.verify_c11_evidence, venv du depot, lecture seule",
+    "review_ref": "sxag/evidence/lot-5/opencode-desktop/functional/e3893945-1826-474d-9d83-c66d4d29333d/c11-current-independent-review.json",
+    "verify_c11_evidence": "PASS",
+    "verify_review": "PASS"
+  },
+  "verify_c11_evidence": {
+    "reasons": [
+      "revue independante attribuable et liee a ce RunResult"
+    ],
+    "result": "PASS",
+    "review_id": "48ab0f3e-7bc9-4f96-bd5c-3061fd420031",
+    "review_verdict": "CONFORME AVEC RÉSERVES",
+    "reviewer_ref": "agent:copilot-cli:eb93c79e-7fea-4382-a208-7501117d531e",
+    "run_id": "e3893945-1826-474d-9d83-c66d4d29333d",
+    "run_result_sha256": "293fd2875186d403fc43d9e737980182ec5799ea8b8507d1262cf52992054571"
+  },
+  "verify_review": {
+    "reasons": [
+      "revue independante attribuable et liee a ce RunResult"
+    ],
+    "result": "PASS",
+    "run_id": "e3893945-1826-474d-9d83-c66d4d29333d",
+    "run_result_sha256": "293fd2875186d403fc43d9e737980182ec5799ea8b8507d1262cf52992054571"
+  }
+}

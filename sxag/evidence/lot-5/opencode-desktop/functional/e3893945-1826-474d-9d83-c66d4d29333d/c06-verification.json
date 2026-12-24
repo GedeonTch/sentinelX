@@ -1,0 +1,43 @@
+{
+  "binding_check": {
+    "note": "release IDs compared to current manifest; RunResult remains immutable",
+    "same_adapter_release": true,
+    "same_core_release": true
+  },
+  "c06": {
+    "bridge_evidence_ref": "sxag/evidence/lot-4b/3c79f10e-d53f-43c2-bfd1-fcc11325dac6/c06-linux-proof.json#C06",
+    "bundle_manifest_sha256": "0bf475fb08f337a4f220cc6cc7b36a15f80896b9f98f722278f2a3646d7bf386",
+    "bundle_ref": "sxag/evidence/lot-4b/3c79f10e-d53f-43c2-bfd1-fcc11325dac6",
+    "control_row": {
+      "applicable": true,
+      "evidence_ref": "sxag/evidence/lot-4b/3c79f10e-d53f-43c2-bfd1-fcc11325dac6/c06-linux-proof.json#C06",
+      "id": "C06",
+      "result": "PASS",
+      "reviewer": "NOT VERIFIED"
+    },
+    "proof_sha256": "afb15ebaa30a3564991e45211a8803226a4091a4029c648d746ea850692b5a48",
+    "public_summary_md_ref": "sxag/evidence/lot-4b/3c79f10e-d53f-43c2-bfd1-fcc11325dac6-public/public-summary.md",
+    "public_summary_ref": "sxag/evidence/lot-4b/3c79f10e-d53f-43c2-bfd1-fcc11325dac6-public/public-summary.json",
+    "run_id": "3c79f10e-d53f-43c2-bfd1-fcc11325dac6",
+    "source_commit": "aebcd8ab95f826c2c53a43465dc35616f412f09a",
+    "verdict": "PASS"
+  },
+  "derived_representation": true,
+  "evidence_kind": "c06_runresult_reference",
+  "notice": "Liaison de tracabilite derivee de la preuve reelle C06 vers le RunResult courant immuable. Le RunResult n'est pas reecrit ; la gate Lot 6 resout C06=BLOCKED par la preuve externe verifiee.",
+  "run_result": {
+    "evidence_level": "FUNCTIONAL",
+    "run_id": "e3893945-1826-474d-9d83-c66d4d29333d",
+    "run_result_sha256": "293fd2875186d403fc43d9e737980182ec5799ea8b8507d1262cf52992054571",
+    "suite_version": "5.2-functional-opencode-desktop",
+    "tuple": {
+      "adapter_release_id": "adapter:opencode-desktop:0.1.0:cb286ec8d9fa4cc7b80df55d1fb1e31949622c2535acd61e8c705e549e830800",
+      "core_release_id": "core:0.1.0:155b30c1ea70454bdfbee046308119f021b30e365f808d2896bec60fd2696d26",
+      "interface": "Desktop / backend opencode-cli serve --service ; UI Electron non scriptee",
+      "os": "Linux Mint 22.1 (x86_64, kernel 7.0.0-43-generic)",
+      "permissions": "deny global; allow read/glob/grep/question; allow skill limite aux 3 IDs (deny skill * puis 3 allow); allow edit * limite au workspace (external_directory deny); deny shell * puis allowlist exacte sans joker ni chainage (checkpoint_cli write/verify, adapter validate/render --check, test checkpoint dedie); deny webfetch/websearch; deny subagent * puis allow explicite des 4 specialistes seulement; deny read *.env*; agents specialistes avec deny explicite edit/shell/webfetch/websearch/external_directory/subagent */.env (lecture seule, aucune delegation recursive)",
+      "runtime": "OpenCode Desktop service=2.6.6 api=2.6.6 cli=opencode v2.6.6 (desktop-cli sha256:5328c4344c275168580a3c44657079ecfa4edd5d63602cf98acd3aec76463134)"
+    },
+    "tuple_ref": "tuple:9d6c63ad47e793295786cb439cd53eb025fe65f92e1b80350e0f2b44c24dc132"
+  }
+}

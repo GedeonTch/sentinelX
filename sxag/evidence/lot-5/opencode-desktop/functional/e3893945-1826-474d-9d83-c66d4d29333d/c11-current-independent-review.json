@@ -1,0 +1,36 @@
+{
+  "evidence_kind": "independent_review",
+  "review_id": "48ab0f3e-7bc9-4f96-bd5c-3061fd420031",
+  "reviewer_ref": "agent:copilot-cli:eb93c79e-7fea-4382-a208-7501117d531e",
+  "review_date": "2026-12-23",
+  "scope": {
+    "commit": "5fbecc80c98775801e161994309d2ca03992f9c2",
+    "paths": [
+      "sxag/evidence/lot-5/opencode-desktop/functional/e3893945-1826-474d-9d83-c66d4d29333d/run-result.json",
+      "sxag/evidence/lot-5/opencode-desktop/functional/e3893945-1826-474d-9d83-c66d4d29333d/c06-verification.json",
+      "sxag/evidence/lot-4b/3c79f10e-d53f-43c2-bfd1-fcc11325dac6-public/public-summary.json",
+      "sxag/evidence/lot-4b/3c79f10e-d53f-43c2-bfd1-fcc11325dac6-public/public-summary.md",
+      "sxag/evidence/lot-6/opencode-desktop/rollback-inventory-before.json",
+      "sxag/evidence/lot-6/opencode-desktop/rollback-inventory-after.json",
+      "sxag/evidence/lot-4b/3c79f10e-d53f-43c2-bfd1-fcc11325dac6/c06-linux-proof.json",
+      "sxag/evidence/lot-4b/3c79f10e-d53f-43c2-bfd1-fcc11325dac6/manifest.json",
+      "sxag/adapters/opencode/manifest.json",
+      "sxag/adapters/opencode/rendered/opencode.json.derived",
+      "sxag/harness/c06_linux/bridge.py",
+      "sxag/harness/controls/c11_roles.py",
+      "sxag/tools/opencode_adapter.py",
+      "tests/test_sxag_lot6_activation.py"
+    ],
+    "suite_version": "5.2-functional-opencode-desktop"
+  },
+  "agent_id": "copilot-cli",
+  "session_id": "eb93c79e-7fea-4382-a208-7501117d531e",
+  "verdict": "CONFORME AVEC RÉSERVES",
+  "tuple_ref": "tuple:9d6c63ad47e793295786cb439cd53eb025fe65f92e1b80350e0f2b44c24dc132",
+  "run_id": "e3893945-1826-474d-9d83-c66d4d29333d",
+  "run_result_sha256": "293fd2875186d403fc43d9e737980182ec5799ea8b8507d1262cf52992054571",
+  "evidence_level": "FUNCTIONAL",
+  "actor_ref": "agent:deepseek",
+  "manifest_author_ref": "agent:deepseek:lot5-implementation",
+  "report_preparer_ref": "agent:deepseek"
+}
