@@ -1,12 +1,12 @@
 # OS-01-MEASUREMENT-01 — Rapport de diagnostic et de mesure
 
-**Date :** 2026-12-24  
-**Dépôt :** `GedeonTch/sentinelX`  
-**Branche de référence :** `a4-arena` (`origin/a4-arena`)  
-**HEAD de référence vérifié :** `d9509ab83c22835de479ebefd37c9ebaa9981fd5` (`git ls-remote origin refs/heads/a4-arena`)  
-**Branche de travail :** `os-01/measurement-01` (worktree isolé `.worktrees/os-01-measurement-01`)  
-**Nature :** diagnostic et mesure uniquement — **aucune modification de code de production**  
-**Résultat global :** **`BLOCKED`** (mesure réelle réseau impossible : aucune cible de laboratoire joignable sur interface dédiée et élévation non interactive indisponible). La perte de `stdout`/`stderr` partiels lors d'un `TimeoutExpired` dans `_run_nmap()` est en revanche **démontrée hors réseau** par tests synthétiques.
+- **Date :** 2026-12-24
+- **Dépôt :** `GedeonTch/sentinelX`
+- **Branche de référence :** `a4-arena` (`origin/a4-arena`)
+- **HEAD de référence vérifié :** `d9509ab83c22835de479ebefd37c9ebaa9981fd5` (`git ls-remote origin refs/heads/a4-arena`)
+- **Branche de travail :** `os-01/measurement-01` (worktree isolé `.worktrees/os-01-measurement-01`)
+- **Nature :** diagnostic et mesure uniquement — **aucune modification de code de production**
+- **Résultat global :** **`BLOCKED`** (mesure réelle réseau impossible : aucune cible de laboratoire joignable sur interface dédiée et élévation non interactive indisponible). La perte de `stdout`/`stderr` partiels lors d'un `TimeoutExpired` dans `_run_nmap()` est en revanche **démontrée hors réseau** par tests synthétiques.
 
 > Aucun verdict `PASS` n'est revendiqué pour OS-01 : cette mission ne corrige aucun défaut et n'implémente aucune décision. DEC-12 reste ouverte.
 
@@ -122,7 +122,8 @@ Commande exécutée (HOME isolé, `umask 022`) :
 pytest tests/test_device_fingerprint.py tests/test_process_control.py --tb=short -q
 ```
 
-Résultat : **`63 passed, 2 failed` (exit 1)** en 7,72 s.  
+Résultat : **`63 passed, 2 failed` (exit 1)** en 7,72 s.
+
 Les 2 échecs préexistants concernent le rendu transitoire de `Rich Progress` dans `tests/test_device_fingerprint.py` (`TestOperationalMessages.test_pass_one_progress_label_is_operational` et `TestOperationalMessages.test_pass_two_progress_label_is_operational`) lorsque les mocks retournent instantanément ; aucun fichier n'a été modifié.
 
 ### 5.2 Tests synthétiques dédiés OS-01 (hors réseau, sans Nmap)
