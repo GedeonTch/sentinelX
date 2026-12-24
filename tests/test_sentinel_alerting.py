@@ -449,7 +449,7 @@ class TestHostPortsInitializedIsSilent:
         (event,) = db.sentinel_get_events(NETWORK)
         assert event["type"] == "host_ports_initialized"
         assert event["details"]["whitelisted"] is False
-        assert event["details"]["notification"]["state"] == "whitelisted"
+        assert event["details"]["notification"]["state"] == "silent"
         assert db.get_findings(SESSION) == []
 
     def test_budget_of_other_hosts_is_untouched_by_initialization(self):
@@ -459,3 +459,130 @@ class TestHostPortsInitializedIsSilent:
         for _ in range(3):
             process_changes([CHANGE_NEW_HOST], SESSION, WL_EMPTY, counter, network_id=NETWORK, stamp=stamp)
         assert counter.summary()["192.168.1.99"]["displayed"] == 3
+
+    # T23-B-SILENT-EVENT-STATE-01 ------------------------------------------------
+
+    def test_resolved_true(self):
+        """host_ports_initialized is always persisted as resolved=True."""
+        process_changes([CHANGE_PORTS_INITIALIZED], SESSION, WL_EMPTY,
+                        AlertCounter(clock=lambda: FIXED),
+                        network_id=NETWORK, stamp=EventStamp(NETWORK, clock=lambda: FIXED))
+        (event,) = db.sentinel_get_events(NETWORK)
+        assert event["resolved"] == 1
+
+    def test_no_finding_created(self):
+        """host_ports_initialized never creates a Finding."""
+        process_changes([CHANGE_PORTS_INITIALIZED], SESSION, WL_EMPTY,
+                        AlertCounter(clock=lambda: FIXED),
+                        network_id=NETWORK, stamp=EventStamp(NETWORK, clock=lambda: FIXED))
+        assert db.get_findings(SESSION) == []
+
+    def test_no_display(self):
+        """host_ports_initialized triggers no view emission."""
+        view = RecordingView()
+        counter = AlertCounter(clock=lambda: FIXED, view=view)
+        process_changes([CHANGE_PORTS_INITIALIZED], SESSION, WL_EMPTY, counter,
+                        network_id=NETWORK, stamp=EventStamp(NETWORK, clock=lambda: FIXED))
+        assert view.calls == []
+
+    def test_consumes_no_quota_slot(self):
+        """host_ports_initialized must not increment displayed, masked, reserved, or unknown."""
+        counter = AlertCounter(clock=lambda: FIXED)
+        process_changes([CHANGE_PORTS_INITIALIZED], SESSION, WL_EMPTY, counter,
+                        network_id=NETWORK, stamp=EventStamp(NETWORK, clock=lambda: FIXED))
+        row = counter.summary().get("192.168.1.99", {})
+        assert row.get("displayed", 0) == 0
+        assert row.get("masked", 0) == 0
+        assert row.get("reserved", 0) == 0
+        assert row.get("unknown", 0) == 0
+
+    def test_no_quota_slot_after_restart(self):
+        """After a NotificationWindow rebuild, host_ports_initialized still consumes no slot."""
+        process_changes([CHANGE_PORTS_INITIALIZED], SESSION, WL_EMPTY,
+                        AlertCounter(clock=lambda: FIXED),
+                        network_id=NETWORK, stamp=EventStamp(NETWORK, clock=lambda: FIXED))
+        # Rebuild the window (simulates restart)
+        counter2 = AlertCounter(clock=lambda: FIXED)
+        counter2.bind(NETWORK)
+        row = counter2.summary().get("192.168.1.99", {})
+        assert row.get("displayed", 0) == 0
+        assert row.get("masked", 0) == 0
+        assert row.get("reserved", 0) == 0
+        assert row.get("unknown", 0) == 0
+
+    def test_whitelisted_event_keeps_state_whitelisted(self):
+        """A genuine whitelist-authorized event retains state='whitelisted', not 'silent'."""
+        with patch("sentinel.alerting.is_whitelisted", return_value=True):
+            process_changes([CHANGE_NEW_HOST], SESSION, WL_EMPTY,
+                            AlertCounter(clock=lambda: FIXED),
+                            network_id=NETWORK, stamp=EventStamp(NETWORK, clock=lambda: FIXED))
+        (event,) = db.sentinel_get_events(NETWORK)
+        assert event["details"]["notification"]["state"] == "whitelisted"
+        assert event["details"]["whitelisted"] is True
+
+
+class TestSilentStateNotificationsCompatibility:
+    """T23-B-SILENT-EVENT-STATE-01: backward compatibility and normal-event preservation."""
+
+    def test_legacy_whitelisted_event_still_skips_quota(self):
+        """A historical event with state='whitelisted' (pre-migration) still consumes no slot."""
+        import datetime as dt
+        db.sentinel_save_event(NETWORK, "legacy-wl-1", "new_port", FIXED.isoformat(), None,
+                               {"ip": CHANGE_NEW_HOST.asset_ip,
+                                "whitelisted": False,
+                                "notification": {"version": 1, "state": "whitelisted",
+                                                 "decided_at": FIXED.isoformat()}},
+                               True)
+        counter = AlertCounter(clock=lambda: FIXED)
+        counter.bind(NETWORK)
+        row = counter.summary().get(CHANGE_NEW_HOST.asset_ip, {})
+        assert row.get("displayed", 0) == 0
+        assert row.get("reserved", 0) == 0
+
+    def test_normal_confirmed_event_still_occupies_slot(self):
+        """state='confirmed' still increments the displayed counter."""
+        process_changes([CHANGE_NEW_HOST], SESSION, WL_EMPTY,
+                        AlertCounter(clock=lambda: FIXED),
+                        network_id=NETWORK, stamp=EventStamp(NETWORK, clock=lambda: FIXED))
+        (event,) = db.sentinel_get_events(NETWORK)
+        assert event["details"]["notification"]["state"] == "confirmed"
+        counter = AlertCounter(clock=lambda: FIXED)
+        counter.bind(NETWORK)
+        row = counter.summary()[CHANGE_NEW_HOST.asset_ip]
+        assert row["displayed"] == 1
+
+    def test_normal_masked_event_still_occupies_slot(self):
+        """state='masked' still increments the masked counter."""
+        for _ in range(4):
+            process_changes([CHANGE_NEW_HOST], SESSION, WL_EMPTY,
+                            AlertCounter(clock=lambda: FIXED),
+                            network_id=NETWORK, stamp=EventStamp(NETWORK, clock=lambda: FIXED))
+        events = db.sentinel_get_events(NETWORK)
+        states = [e["details"]["notification"]["state"] for e in events]
+        assert "confirmed" in states
+        assert "masked" in states
+
+    def test_normal_preparing_event_still_reserves_slot(self):
+        """state='preparing' still increments the reserved counter."""
+        db.sentinel_save_event(NETWORK, "prep-1", "new_port", FIXED.isoformat(), None,
+                               {"ip": CHANGE_NEW_HOST.asset_ip,
+                                "notification": {"version": 1, "state": "preparing"}},
+                               False)
+        counter = AlertCounter(clock=lambda: FIXED)
+        counter.bind(NETWORK)
+        row = counter.summary()[CHANGE_NEW_HOST.asset_ip]
+        assert row["reserved"] == 1
+
+    def test_normal_uncertain_event_still_reserves_slot(self):
+        """state='uncertain' still increments the reserved counter."""
+        import datetime as dt
+        future = (FIXED + dt.timedelta(hours=1)).isoformat()
+        db.sentinel_save_event(NETWORK, "unc-1", "new_port", FIXED.isoformat(), None,
+                               {"ip": CHANGE_NEW_HOST.asset_ip,
+                                "notification": {"version": 1, "state": "uncertain",
+                                                 "reserved_until": future}},
+                               False)
+        counter = AlertCounter(clock=lambda: FIXED)
+        counter.bind(NETWORK)
+        row = counter.summary()[CHANGE_NEW_HOST.asset_ip]
+        assert row["reserved"] == 1

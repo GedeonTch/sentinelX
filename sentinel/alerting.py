@@ -171,7 +171,7 @@ def _make_initialization_event_record(
     details.update(_detail_extras(change))
     details["notification"] = {
         "version": VERSION,
-        "state": "whitelisted",
+        "state": "silent",
         "decided_at": now,
     }
     return {
@@ -223,8 +223,10 @@ def process_changes(changes: List[NetworkChange], session_id: str, whitelist: Wh
                 "scan": "complete",
                 "run": session_id,
             }
-        if authorized or silent:
+        if authorized:
             details['notification'] = {'version': VERSION, 'state': 'whitelisted', 'decided_at': now}
+        elif silent:
+            details['notification'] = {'version': VERSION, 'state': 'silent', 'decided_at': now}
         # host_ports_initialized is initialization bookkeeping, not an alert: resolved.
         if not change.event_pre_persisted:
             sentinel_save_event(network_id, event_id, change.change_type, now, None,

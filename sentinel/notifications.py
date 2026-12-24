@@ -68,6 +68,8 @@ def host_summary(events, now, exclude=None):
                                          reserved=0, unknown=0))
         meta = metadata(event)
         state = meta.get('state', 'unknown')
+        if state == 'silent':
+            continue
         if state == 'whitelisted' or details.get('whitelisted') is True:
             continue
         if state == 'confirmed':
