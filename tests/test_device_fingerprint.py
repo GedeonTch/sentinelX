@@ -11,6 +11,7 @@ No lab test here — lab validation (real scan on authorized VM) is
 a separate manual step required before marking the ticket DONE.
 """
 
+import hashlib
 import io
 import subprocess
 import pytest
@@ -592,3 +593,265 @@ class TestOperationalMessages:
         assert "Pass 2/2 — Identification du système (1 hôtes)" in rendered
         assert "Pass 2/2 — Identification du système → 192.168.1.10" in rendered
         assert "Identification OS" not in rendered
+
+
+# ---------------------------------------------------------------------------
+# OS-01: timeout partial output, safe diagnostics and failure distinctions
+# ---------------------------------------------------------------------------
+
+def _displayed_text(display_mock):
+    return "\n".join(_displayed_messages(display_mock))
+
+
+class TestOsTimeoutDiagnostics:
+    def test_timeout_partial_stdout_reports_bounded_metadata_not_raw_xml(self):
+        partial = b'<nmaprun><host><os><osmatch name="Linux'
+        timeout = subprocess.TimeoutExpired(
+            ["nmap", "-O"], 1, output=partial, stderr=b""
+        )
+        with patch("recon.device_fingerprint.run_process", side_effect=timeout), \
+             patch("recon.device_fingerprint.display") as display_mock:
+            with pytest.raises(DiscoveryFailed) as exc_info:
+                device_fingerprint._run_nmap(["nmap", "-O"], timeout=1)
+
+        messages = _displayed_text(display_mock)
+        expected_hash = hashlib.sha256(partial).hexdigest()
+        assert "timed out after 1s" in messages
+        assert "partial stdout" in messages
+        assert f"{len(partial)} bytes" in messages
+        assert expected_hash in messages
+        assert "partial stdout" in str(exc_info.value)
+        assert expected_hash in str(exc_info.value)
+        # The partial XML is never published as raw log content.
+        assert "<nmaprun>" not in messages
+        assert "osmatch" not in messages
+        assert "<nmaprun>" not in str(exc_info.value)
+        assert isinstance(exc_info.value.__cause__, subprocess.TimeoutExpired)
+
+    def test_timeout_partial_stderr_is_decoded_redacted_and_bounded(self):
+        partial_stderr = (
+            b"warning: password=canary-secret token=tok123 "
+            + b"x" * 500
+        )
+        timeout = subprocess.TimeoutExpired(
+            ["nmap", "-O"], 1, output=b"<nmaprun/>", stderr=partial_stderr
+        )
+        with patch("recon.device_fingerprint.run_process", side_effect=timeout), \
+             patch("recon.device_fingerprint.display") as display_mock:
+            with pytest.raises(DiscoveryFailed):
+                device_fingerprint._run_nmap(["nmap", "-O"], timeout=1)
+
+        messages = _displayed_text(display_mock)
+        assert "timed out after 1s" in messages
+        assert "partial stderr" in messages
+        assert "warning" in messages
+        assert "password=" in messages and "redacted" in messages
+        assert "token=" in messages
+        assert "canary-secret" not in messages
+        assert "tok123" not in messages
+        assert "x" * 201 not in messages
+        # Bounded diagnostics: the 500-byte stderr is not echoed in full.
+        assert len(messages) < 800
+
+    @pytest.mark.parametrize(
+        "output, stderr",
+        [
+            (b"partial-bytes", b"err-bytes"),
+            ("partial-str", "err-str"),
+            (None, None),
+            (b"\xff\xfe<partial", b"\xffbad password=canary-secret"),
+        ],
+    )
+    def test_timeout_handles_bytes_str_none_and_invalid_utf8_without_masking(
+        self, output, stderr
+    ):
+        timeout = subprocess.TimeoutExpired(
+            ["nmap", "-O"], 1, output=output, stderr=stderr
+        )
+        with patch("recon.device_fingerprint.run_process", side_effect=timeout), \
+             patch("recon.device_fingerprint.display") as display_mock:
+            with pytest.raises(DiscoveryFailed):
+                device_fingerprint._run_nmap(["nmap", "-O"], timeout=1)
+
+        messages = _displayed_text(display_mock)
+        assert "timed out after 1s" in messages
+        assert "partial stdout" in messages
+        assert "partial stderr" in messages
+        assert "canary-secret" not in messages
+
+    def test_timeout_survives_secondary_decoding_exception(self):
+        class Undecodable:
+            def __str__(self):
+                raise RuntimeError("decoder exploded")
+
+        timeout = subprocess.TimeoutExpired(
+            ["nmap", "-O"], 1, output=Undecodable(), stderr=Undecodable()
+        )
+        with patch("recon.device_fingerprint.run_process", side_effect=timeout), \
+             patch("recon.device_fingerprint.display") as display_mock:
+            with pytest.raises(DiscoveryFailed) as exc_info:
+                device_fingerprint._run_nmap(["nmap", "-O"], timeout=1)
+
+        messages = _displayed_text(display_mock)
+        assert "timed out after 1s" in messages
+        assert "decoder exploded" not in messages
+        assert isinstance(exc_info.value.__cause__, subprocess.TimeoutExpired)
+
+
+class TestOsFailureDistinctions:
+    def test_timeout_through_fingerprint_keeps_host_without_partial_xml_evidence(self):
+        partial = b'<nmaprun><host><os><osmatch name="Linux 4.15"'
+        timeout = subprocess.TimeoutExpired(
+            ["nmap", "-O"], 60, output=partial,
+            stderr=b"warning password=canary-secret",
+        )
+        with patch("recon.device_fingerprint.typer.confirm", return_value=True), \
+             patch("recon.device_fingerprint._run_nmap_ping", return_value=PING_XML_ONE_HOST), \
+             patch("recon.device_fingerprint.run_process", side_effect=timeout) as run, \
+             patch("recon.device_fingerprint.display") as display_mock:
+            result = fingerprint("192.168.1.10", "session-test")
+
+        messages = _displayed_text(display_mock)
+        assert len(result) == 1
+        assert result[0].target_ip == "192.168.1.10"
+        assert result[0].service_version == ""
+        assert result[0].risk_score is None
+        assert result.os_detection_failures == 1
+        assert "[os]" not in result[0].evidence.raw
+        assert "osmatch" not in result[0].evidence.raw
+        assert "canary-secret" not in result[0].evidence.raw
+        assert "canary-secret" not in messages
+        assert "timed out after 60s" in messages
+        assert "sha256=" in messages
+        assert "Identification du système indisponible" in messages
+        # Production timeout stays 60 seconds.
+        assert run.call_args.args[1] == 60
+
+    def test_timeout_exception_is_distinct_from_file_not_found(self):
+        with patch(
+            "recon.device_fingerprint.run_process",
+            side_effect=FileNotFoundError("nmap"),
+        ), patch("recon.device_fingerprint.display") as display_mock:
+            with pytest.raises(DiscoveryFailed, match="unavailable"):
+                device_fingerprint._run_nmap(["nmap"], timeout=1)
+        assert "nmap not found" in _displayed_text(display_mock)
+
+    def test_nonzero_exit_error_message_is_redacted(self):
+        completed = subprocess.CompletedProcess(
+            args=["nmap"], returncode=1, stdout="",
+            stderr="failure password=canary-secret",
+        )
+        with patch("recon.device_fingerprint.run_process", return_value=completed), \
+             patch("recon.device_fingerprint.display") as display_mock:
+            assert device_fingerprint._run_nmap(["nmap"], timeout=1) is None
+        messages = _displayed_text(display_mock)
+        assert "exit 1" in messages
+        assert "failure" in messages
+        assert "password=" in messages and "redacted" in messages
+        assert "canary-secret" not in messages
+
+    def test_empty_output_is_reported_distinctly(self):
+        completed = subprocess.CompletedProcess(
+            args=["nmap"], returncode=0, stdout="   ", stderr=""
+        )
+        with patch("recon.device_fingerprint.run_process", return_value=completed), \
+             patch("recon.device_fingerprint.display") as display_mock:
+            assert device_fingerprint._run_nmap(["nmap"], timeout=1) is None
+        messages = _displayed_text(display_mock)
+        assert "empty output" in messages
+        assert "timed out" not in messages
+
+    @pytest.mark.parametrize(
+        "scenario, expected",
+        [
+            ("timeout", "timed out"),
+            ("exit_error", "exit 1"),
+            ("privilege", "sudo"),
+            ("empty", "empty output"),
+            ("invalid_xml", "XML invalide"),
+        ],
+    )
+    def test_operational_os_failures_keep_host_and_are_distinguishable(
+        self, scenario, expected
+    ):
+        if scenario == "timeout":
+            side_effect = subprocess.TimeoutExpired(
+                ["nmap"], 60, output=b"<nmaprun><host>", stderr=b"timeout detail"
+            )
+            run_kwargs = {"side_effect": side_effect}
+        elif scenario == "exit_error":
+            run_kwargs = {"return_value": subprocess.CompletedProcess(
+                ["nmap"], 1, "<nmaprun/>", "network failure"
+            )}
+        elif scenario == "empty":
+            run_kwargs = {"return_value": subprocess.CompletedProcess(
+                ["nmap"], 0, "  ", ""
+            )}
+        elif scenario == "invalid_xml":
+            run_kwargs = {"return_value": subprocess.CompletedProcess(
+                ["nmap"], 0, "<nmaprun><host><os>", ""
+            )}
+        else:
+            run_kwargs = {}
+
+        with patch("recon.device_fingerprint.typer.confirm", return_value=True), \
+             patch("recon.device_fingerprint._run_nmap_ping", return_value=PING_XML_ONE_HOST), \
+             patch("recon.device_fingerprint.run_process", **run_kwargs), \
+             patch("recon.device_fingerprint.display") as display_mock:
+            if scenario == "privilege":
+                with patch(
+                    "recon.device_fingerprint.build_nmap_command",
+                    side_effect=device_fingerprint.SudoUnavailable("sudo introuvable"),
+                ):
+                    result = fingerprint("192.168.1.10", "session-test")
+            else:
+                result = fingerprint("192.168.1.10", "session-test")
+
+        messages = _displayed_text(display_mock)
+        assert len(result) == 1
+        assert result[0].service_version == ""
+        assert result.os_detection_failures == 1
+        assert "[os]" not in result[0].evidence.raw
+        assert expected in messages
+        if scenario == "invalid_xml":
+            assert "Réponse XML invalide" in messages
+            assert "Aucune empreinte du système exploitable" not in messages
+        else:
+            assert "Identification du système indisponible" in messages
+
+    def test_valid_xml_without_osmatch_is_distinct_from_timeout_and_invalid_xml(self):
+        completed = subprocess.CompletedProcess(
+            args=["nmap"], returncode=0, stdout=OS_XML_NO_MATCH, stderr=""
+        )
+        with patch("recon.device_fingerprint.typer.confirm", return_value=True), \
+             patch("recon.device_fingerprint._run_nmap_ping", return_value=PING_XML_ONE_HOST), \
+             patch("recon.device_fingerprint.run_process", return_value=completed), \
+             patch("recon.device_fingerprint.display") as display_mock:
+            result = fingerprint("192.168.1.10", "session-test")
+
+        messages = _displayed_text(display_mock)
+        assert len(result) == 1
+        assert result[0].service_version == ""
+        assert result.os_detection_failures == 0
+        assert "[os]" in result[0].evidence.raw
+        assert "Aucune empreinte du système exploitable" in messages
+        assert "timed out" not in messages
+        assert "invalid XML" not in messages
+
+    def test_valid_complete_os_xml_still_detects_os(self):
+        completed = subprocess.CompletedProcess(
+            args=["nmap"], returncode=0, stdout=OS_XML_HIGH_ACCURACY, stderr=""
+        )
+        with patch("recon.device_fingerprint.typer.confirm", return_value=True), \
+             patch("recon.device_fingerprint._run_nmap_ping", return_value=PING_XML_ONE_HOST), \
+             patch("recon.device_fingerprint.run_process", return_value=completed), \
+             patch("recon.device_fingerprint.display") as display_mock:
+            result = fingerprint("192.168.1.10", "session-test")
+
+        assert len(result) == 1
+        assert result[0].service_version == "Linux 4.15"
+        assert result.os_detection_failures == 0
+        assert "[os]" in result[0].evidence.raw
+        assert "[os-confidence]" in result[0].evidence.raw
+        assert "Linux 4.15" in result[0].evidence.raw
+        assert "timed out" not in _displayed_text(display_mock)

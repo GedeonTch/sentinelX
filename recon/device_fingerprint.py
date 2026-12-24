@@ -29,6 +29,7 @@ Confidence rules:
     POSSIBLE  — OS guessed by nmap with low accuracy, or inferred from TTL
 """
 
+import hashlib
 import subprocess
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
@@ -46,8 +47,10 @@ from core.finding import (
 )
 from core.logger import display
 from core.nmap_privileges import SudoUnavailable, build_nmap_command
-from core.process_control import run_process
+from core.platform_runtime import redact_diagnostic
+from core.process_control import _decode_output, run_process
 from core.target_validation import validate_target
+from rich.markup import escape
 from rich.progress import Progress, SpinnerColumn, TextColumn, BarColumn, TaskProgressColumn
 
 
@@ -174,6 +177,13 @@ def fingerprint(
                 os_detection_failures += 1
                 display(
                     f"[yellow]Identification du système indisponible pour {ip} ; "
+                    "hôte conservé sans empreinte du système (aucun système déduit).[/yellow]"
+                )
+            elif not _is_valid_os_xml(os_xml):
+                os_detection_failures += 1
+                os_xml = None
+                display(
+                    f"[yellow]Réponse XML invalide pour l'identification du système de {ip} ; "
                     "hôte conservé sans empreinte du système (aucun système déduit).[/yellow]"
                 )
             elif not _has_os_match(os_xml):
@@ -490,6 +500,49 @@ def _run_nmap_os(ip: str) -> Optional[str]:
     return _run_nmap(cmd, timeout=60)
 
 
+_MAX_DIAGNOSTIC_STDERR = 200
+
+
+def _safe_decode_output(value: object) -> str:
+    """Decode timeout output without ever masking the timeout itself."""
+    try:
+        return _decode_output(value)
+    except Exception:
+        return ""
+
+
+def _timeout_output_metadata(value: object) -> str:
+    """Return bounded metadata, never raw XML, for partial timeout stdout."""
+    try:
+        if value is None:
+            return "none"
+        if isinstance(value, bytes):
+            raw = value
+        elif isinstance(value, str):
+            raw = value.encode("utf-8", errors="replace")
+        else:
+            raw = str(value).encode("utf-8", errors="replace")
+    except Exception:
+        return "unavailable"
+    digest = hashlib.sha256(raw).hexdigest()
+    return f"{len(raw)} bytes, sha256={digest}"
+
+
+def _timeout_diagnostics(exc: subprocess.TimeoutExpired) -> str:
+    """Build bounded, redacted partial-output diagnostics for a timeout."""
+    stdout_raw = getattr(exc, "stdout", None)
+    stderr_raw = getattr(exc, "stderr", None)
+    stderr_text = redact_diagnostic(_safe_decode_output(stderr_raw))
+    stderr_text = stderr_text.strip().replace("\n", " ").replace("\r", " ")[
+        :_MAX_DIAGNOSTIC_STDERR
+    ]
+    parts = [f"partial stdout: {_timeout_output_metadata(stdout_raw)}"]
+    parts.append(
+        "partial stderr: " + (stderr_text if stderr_text else "empty")
+    )
+    return "; ".join(parts)
+
+
 def _run_nmap(cmd: List[str], timeout: int = 300, should_stop=None) -> Optional[str]:
     """Execute an nmap command and return its stdout as a string.
 
@@ -505,19 +558,29 @@ def _run_nmap(cmd: List[str], timeout: int = 300, should_stop=None) -> Optional[
     try:
         result = run_process(cmd, timeout, should_stop)
         if result.returncode != 0:
+            stderr = redact_diagnostic(result.stderr.strip())[:_MAX_DIAGNOSTIC_STDERR]
             display(
                 f"[yellow]nmap command failed (exit {result.returncode}): "
-                f"{result.stderr.strip()[:200]}[/yellow]"
+                f"{escape(stderr)}[/yellow]"
             )
             # A non-zero exit is an unavailable scan result, not an empty one.
             return None
-        return result.stdout if result.stdout.strip() else None
+        if not result.stdout.strip():
+            display("[yellow]nmap command produced empty output — skipping.[/yellow]")
+            return None
+        return result.stdout
     except FileNotFoundError as exc:
         display("[red]nmap not found. Run 'netlab doctor' to check dependencies.[/red]")
         raise DiscoveryFailed("nmap executable unavailable") from exc
     except subprocess.TimeoutExpired as exc:
-        display(f"[yellow]nmap timed out after {timeout}s — skipping.[/yellow]")
-        raise DiscoveryFailed(f"nmap timed out after {timeout}s") from exc
+        diagnostics = _timeout_diagnostics(exc)
+        display(
+            f"[yellow]nmap timed out after {timeout}s — skipping. "
+            f"{escape(diagnostics)}[/yellow]"
+        )
+        raise DiscoveryFailed(
+            f"nmap timed out after {timeout}s ({diagnostics})"
+        ) from exc
     except (OSError, UnicodeDecodeError) as exc:
         display(f"[red]nmap error: {exc}[/red]")
         raise DiscoveryFailed(f"nmap error: {exc}") from exc
@@ -575,6 +638,10 @@ def _parse_host(
     Returns:
         List[Finding]: One Finding for the host, or empty list on parse error.
     """
+    # Never retain or parse truncated/invalid OS XML as a fingerprint.
+    if os_xml and not _is_valid_os_xml(os_xml):
+        os_xml = None
+
     # Extract MAC and hostname from ping XML
     mac, hostname = _extract_mac_hostname(ip, ping_xml)
 
@@ -662,6 +729,15 @@ def _extract_mac_hostname(ip: str, xml_output: str) -> Tuple[str, str]:
         return mac, hostname
 
     return "", ""
+
+
+def _is_valid_os_xml(os_xml: str) -> bool:
+    """Return whether OS XML is a complete, well-formed XML document."""
+    try:
+        ET.fromstring(os_xml)
+    except ET.ParseError:
+        return False
+    return True
 
 
 def _has_os_match(os_xml: str) -> bool:
