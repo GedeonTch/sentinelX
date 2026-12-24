@@ -7,6 +7,6 @@
   "owner_ref": "owner:gedeon-tch",
   "report_preparer_ref": "agent:deepseek",
   "review_date": "2026-12-23",
-  "review_ref": "c11-current-independent-review.json",
+  "review_ref": "sxag/evidence/lot-5/opencode-desktop/functional/e3893945-1826-474d-9d83-c66d4d29333d/c11-current-independent-review.json",
   "reviewer_ref": "agent:copilot-cli:eb93c79e-7fea-4382-a208-7501117d531e"
 }

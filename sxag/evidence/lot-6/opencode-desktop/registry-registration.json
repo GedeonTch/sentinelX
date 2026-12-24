@@ -1,0 +1,65 @@
+{
+  "activation_authorization_ref": "",
+  "activation_authorized_event_created": false,
+  "actor_ref": "agent:deepseek",
+  "adapter_release_id": "adapter:opencode-desktop:0.1.0:cb286ec8d9fa4cc7b80df55d1fb1e31949622c2535acd61e8c705e549e830800",
+  "core_release_id": "core:0.1.0:155b30c1ea70454bdfbee046308119f021b30e365f808d2896bec60fd2696d26",
+  "declared_role": "implementer",
+  "evidence_kind": "registry_release_registration",
+  "occurred_at": "2026-12-23T20:32:33Z",
+  "old_entries_unchanged": true,
+  "registry_after": {
+    "adapters": {
+      "adapter:opencode-desktop-2.5.1:0.1.0:8fa021d845165a75fc897630a70da9e78342983f1cbf383fa0ca6bb2906b3c20": {
+        "activation_authorization_ref": "",
+        "state": "PENDING",
+        "verification_state": "PENDING"
+      },
+      "adapter:opencode-desktop:0.1.0:cb286ec8d9fa4cc7b80df55d1fb1e31949622c2535acd61e8c705e549e830800": {
+        "activation_authorization_ref": "",
+        "state": "PENDING",
+        "verification_state": "PENDING"
+      }
+    },
+    "committed_seq": 4,
+    "events": 4,
+    "journal_sha256": "6492cddc16fc8463544bf37874a1ab025b9ce8cb9336ac0bbf9325bd8aba8af1",
+    "registry_toml_sha256": "7b7fb6aacb1e400bb978b797f974aa6ceaf05607888eb783d979b398afc5c051",
+    "state_digest": "d1d0d20353ea37b435dd6285ccacf27a09ad053d338635ed46b9328600c1aebd",
+    "verify_status": "OK"
+  },
+  "registry_before": {
+    "adapters": {
+      "adapter:opencode-desktop-2.5.1:0.1.0:8fa021d845165a75fc897630a70da9e78342983f1cbf383fa0ca6bb2906b3c20": {
+        "activation_authorization_ref": "",
+        "state": "PENDING",
+        "verification_state": "PENDING"
+      }
+    },
+    "committed_seq": 2,
+    "events": 2,
+    "journal_sha256": "acf569dd0e57727a8b8e3e1b57d01f6ecb08f30d37c8ad28f557699e07a31aad",
+    "registry_toml_sha256": "6f4e2fd6688889c975d57ec9d81d376b50ca43100ebb08044ab81b6125ae0ac6",
+    "state_digest": "f2b3303d6621f3709a00816ad869c46beac8dc5f829a2734632c6209b76e0d84",
+    "verify_status": "OK"
+  },
+  "role_assignment": {
+    "declared_overlaps": [
+      "implementer=report_preparer"
+    ],
+    "implementer": "agent:deepseek",
+    "manifest_author": "agent:deepseek:lot5-implementation",
+    "owner": "owner:gedeon-tch",
+    "report_preparer": "agent:deepseek",
+    "reviewer": "agent:copilot-cli:eb93c79e-7fea-4382-a208-7501117d531e"
+  },
+  "state": "PENDING",
+  "transaction": {
+    "adapter_release_id": "adapter:opencode-desktop:0.1.0:cb286ec8d9fa4cc7b80df55d1fb1e31949622c2535acd61e8c705e549e830800",
+    "committed_seq": 4,
+    "core_release_id": "core:0.1.0:155b30c1ea70454bdfbee046308119f021b30e365f808d2896bec60fd2696d26",
+    "state_digest": "d1d0d20353ea37b435dd6285ccacf27a09ad053d338635ed46b9328600c1aebd",
+    "status": "OK"
+  },
+  "verification_state": "PENDING"
+}
