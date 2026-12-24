@@ -33,7 +33,7 @@ Le workflow `Utilisateur → Sx-automation → Build / spécialistes` est rendu 
 |---|---|
 | Branche de travail | `sxag/opencode-orchestrator-delegation` |
 | HEAD de départ | `ee82a6e94790d6b68fa8155b3b424e82c5fa05e4` (HEAD de `sxag/opencode-all-permissions-restore`, déjà porteur du correctif Shell RESTORE-01) |
-| HEAD final | à committer sur `sxag/opencode-orchestrator-delegation` (modification de `opencode.json` + rapport + checkpoints) |
+| HEAD final | `afd1cece7ec8bf7e19bee71c56c9133156e1d705` (`sxag/opencode-orchestrator-delegation`, commité et poussé) |
 | Push | uniquement la branche dédiée `sxag/opencode-orchestrator-delegation` (pas de merge dans `main`) |
 
 La branche de restauration `sxag/opencode-all-permissions-restore` est en retard sur `origin/a4-arena` (`b7add93`). Conformément à la mission ("réconcilier les changements nécessaires sans écraser les commits existants"), la branche de délégation a été créée à partir du HEAD de la restauration (`ee82a6e`) afin de préserver les commits RESTORE-01 (notamment le correctif Shell déjà livré) et de n'y ajouter que le correctif de délégation. Aucun écrasement de commit existant.
@@ -161,7 +161,7 @@ Avant modification : sauvegarde exacte de `opencode.json` à `/tmp/opencode/open
 
 ## 8. Réserves
 
-1. **Délégation runtime non prouvée** : l'appel effectif de `sx-automation` vers `build` (sous-agent) n'a pu être exécuté (CLI uniquement). La configuration est correcte (`subagent: allow build`), mais la preuve d'exécution dépend d'OpenCode Desktop ou d'une interface `subagent` utilisable.
+1. **Délégation runtime non prouvée** : l'appel effectif de `sx-automation` vers `build` (sous-agent) n'a pu être exécuté. Vérification de l'environnement : seul le binaire OpenCode CLI (v2.4.5, `/home/anonymous/.opencode/bin/opencode`) et un service backend OpenCode (`opencode-cli serve --service`, versions observées 2.6.6, sans interface graphique) sont présents ; **OpenCode Desktop 2.5.1 n'est pas accessible** dans cet environnement et il n'existe pas d'interface `subagent` automatisable en ligne de commande. Le test de délégation runtime (sélection `sx-automation`, outil `subagent` vers `build`, sous-tâche `git status`) ne peut donc pas être exécuté. `opencode debug agents` n'est pas une preuve de délégation effective. Cette validation runtime est donc `NOT TESTED` (voir §10).
 2. **Mode `all` de build** : l'erratum §17.15 note une divergence documentaire (certains documents disent que seuls les agents `subagent` sont invoquables par l'outil `subagent`). Si le runtime refuse `build` en mode `all` comme enfant, la solution de repli documentée par l'erratum est de créer un agent `build-worker` en mode `subagent`. Non implémenté ici (pas de test runtime pour trancher).
 3. **`opencode.json` non suivi** : artefact d'installation local, non committé (cohérent avec l'état antérieur, pour ne pas casser le mécanisme de fusion de l'adaptateur).
 
