@@ -993,3 +993,35 @@ L'architecture reste recommandée dans son principe :
 - la gouvernance SXAG, les Gates et les décisions réservées au propriétaire restent inchangées.
 
 Cette recommandation décrit une architecture cible corrigée. Elle ne prouve pas encore que la délégation et les permissions fonctionnent en exécution ; cette preuve appartient à une mission d'implémentation et de validation distincte.
+
+
+### 17.11 Précision sur les permissions natives OpenCode V2
+
+La politique de base documentée pour les agents commence par une règle générale `*` / `*` / `allow`, puis applique des exceptions, notamment les demandes concernant les fichiers `.env`. Les agents natifs ajoutent ensuite leurs propres règles. Les règles globales du projet et les règles individuelles sont ajoutées dans leur ordre de priorité ; les dernières correspondances l'emportent.
+
+En conséquence, ne pas affirmer qu'une action sans règle explicite aboutit systématiquement à `ask` sans avoir vérifié la version et les couches effectivement chargées. Dans la configuration documentée actuelle, l'absence de règle restrictive supplémentaire peut laisser s'appliquer la politique de base `allow`.
+
+Le retour au comportement normal doit donc commencer par supprimer ou corriger les restrictions SXAG qui écrasent cette politique de base, et non par reconstruire artificiellement une permission `allow` pour chaque commande ordinaire.
+
+Référence : https://opencode.ai/docs/permissions/
+
+### 17.12 Délégation non récursive des agents spécialisés
+
+Le principe de délégation à un seul niveau doit être rendu effectif par les permissions, pas seulement écrit dans les prompts.
+
+Sx-automation est le seul orchestrateur de l'architecture cible et reçoit les autorisations nominatives décrites en 17.4.
+
+Les agents suivants ne doivent pas déléguer à leur tour dans le workflow initial :
+
+- Build (`build`, utilisé comme sous-agent ou sélectionné directement) ;
+- Plan (`plan`) ;
+- `code-reviewer` ;
+- `python-reviewer` ;
+- `security-reviewer` ;
+- `security-tester`, s'il est créé.
+
+Pour chacun de ces agents, prévoir une règle propre explicite `subagent: deny` sur `*`, sauf décision d'architecture ultérieure documentée et approuvée.
+
+Cette restriction empêche les boucles et la prolifération de sous-agents. Elle ne doit pas être confondue avec le mode de l'agent : Build peut rester `all` (sélection directe et délégation par Sx-automation) tout en n'ayant pas lui-même le droit de lancer des enfants.
+
+Avant de retenir ces règles, vérifier qu'aucune capacité nécessaire à un workflow existant ne dépend d'une délégation récursive. Si une dépendance est découverte, la documenter et demander une décision plutôt que d'ouvrir récursivement tous les agents.
