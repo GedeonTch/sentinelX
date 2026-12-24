@@ -510,7 +510,7 @@ La question est de savoir si créer un agent `Main` apporterait une valeur réel
 
 L'alternative envisageable est simplement de renommer ou de rebrander l'interface si le nom "Sx-automation" pose problème, mais pas de créer un agent technique distinct.
 
-## 14. Exemple de configuration cible JSONC (proposition uniquement)
+## 14. Exemple de configuration cible JSONC (proposition initiale — SUPERSEDÉE PAR L'ERRATUM §17)
 
 Voici un exemple de configuration JSONC cible, à titre de proposition uniquement pour illustration. **Cette configuration ne doit pas être appliquée pendant cette mission Read Only**.
 
@@ -778,3 +778,218 @@ Cette architecture répond au but de la mission : permettre à l'utilisateur de 
 **Hypothèses validées** : SXAG opérationnel à 100 % (Shared Memory, Registry, Harness, Gates, Task Router, adapters, checkpoints, spécialistes, mécanismes de traçabilité).
 
 **Non vérifié en exécution** : Le comportement réel des permissions en contexte de délégation multi-agent, qui aurait nécessité des tests d'exécution qui dépassent la portée Read Only de cette mission.
+
+---
+
+## 17. ERRATUM CIBLÉ — CORRECTIONS NORMATIVES DE L'ÉTUDE
+
+**Date :** 2026-12-24  
+**Portée :** correction de l'interprétation des modes OpenCode, de la délégation, des identifiants d'agents et des permissions.  
+**Statut :** cet erratum fait autorité sur toute formulation contradictoire des sections 2, 4, 5, 6, 7, 14, 15 et 16.  
+**Important :** l'exemple JSONC de la section 14 est une proposition initiale non exécutable et est **supersédé** par les corrections ci-dessous. Il ne doit pas être appliqué tel quel.
+
+### 17.1 Agents natifs : correction de l'inventaire
+
+OpenCode V2 fournit déjà les agents natifs suivants, même lorsqu'ils ne sont pas déclarés explicitement dans `opencode.json` :
+
+| ID natif | Mode natif | Fonction |
+|---|---|---|
+| `build` | `primary` | Développement, édition et exécution des commandes |
+| `plan` | `primary` | Analyse et planification, avec restrictions d'édition |
+| `general` | `subagent` | Travail général délégué |
+| `explore` | `subagent` | Exploration en lecture seule |
+
+Une entrée `agents.build` ou `agents.plan` dans la configuration constitue une surcharge de l'agent natif correspondant ; son absence dans le fichier ne signifie pas que l'agent natif n'existe pas.
+
+Les modes `general` et `explore` ne sont pas des modes `primary` par défaut et ne doivent pas être présentés comme des choix natifs ordinaires du menu principal.
+
+Le mode d'un agent détermine où il peut être exécuté. Il ne lui accorde pas, à lui seul, des permissions techniques plus élevées. Les permissions restent déterminées séparément par les règles globales, les règles propres à l'agent et les politiques applicables.
+
+Référence : https://opencode.ai/docs/agents/
+
+### 17.2 Architecture corrigée des agents
+
+L'architecture retenue pour la suite de l'étude est :
+
+| Agent / ID canonique | Mode | Sélection directe | Délégation par Sx-automation | Responsabilité |
+|---|---|---:|---:|---|
+| `sx-automation` | `primary` | Oui | — | Orchestration des missions SXAG |
+| `build` (natif) | `all` | Oui | Oui | Implémentation, commandes et tests |
+| `plan` (natif) | `primary` | Oui | Non | Analyse et planification directe |
+| `code-reviewer` (existant) | `subagent` | Non | Oui | Contre-revue générale |
+| `python-reviewer` (existant) | `subagent` | Non | Oui | Contre-revue Python |
+| `security-reviewer` (existant) | `subagent` | Non | Oui | Revue de sécurité statique |
+| `security-tester` (à créer seulement si approuvé) | `subagent` | Non | Oui | Tests de sécurité exécutables en environnement isolé |
+
+Les identifiants `review` et `security-tester` utilisés dans la proposition initiale ne doivent pas être considérés comme des agents déjà présents. Le dépôt contient déjà `code-reviewer`, `python-reviewer` et `security-reviewer`.
+
+Pour éviter les doublons :
+- utiliser `code-reviewer` et `python-reviewer` pour la revue indépendante ;
+- conserver `security-reviewer` pour l'analyse de sécurité en lecture seule ;
+- ne créer un agent distinct `security-tester` que si l'exécution de tests actifs est réellement nécessaire et si son environnement isolé est défini.
+
+Le rôle du Security Tester ne doit pas être attribué implicitement à `security-reviewer` : une checklist de revue statique et l'exécution de tests de sécurité sont deux responsabilités différentes.
+
+### 17.3 Correction du mode Plan
+
+Le mode `primary` permet à Plan d'être sélectionné directement, mais ne permet pas de le lancer avec l'outil de délégation `subagent`.
+
+En conséquence :
+- Plan reste `primary` ;
+- Sx-automation ne tente pas de déléguer à l'agent natif `plan` ;
+- pour une mission de planification reçue via Sx-automation, celui-ci réalise la préparation avec ses capacités propres et les composants SXAG disponibles ;
+- lorsque l'utilisateur souhaite le comportement spécifique de l'agent natif Plan, il peut le sélectionner directement ;
+- si une délégation automatique de planification devient ultérieurement indispensable, elle nécessitera un agent distinct en mode `subagent`, avec un identifiant et une responsabilité non redondants. Cette création n'est pas décidée par le présent erratum.
+
+La ligne de la section 5 indiquant que Plan peut être délégué par Sx-automation est donc annulée.
+
+### 17.4 Correction du droit de délégation de Sx-automation
+
+Sx-automation doit pouvoir lancer les sous-agents autorisés. Sa règle initiale `subagent: deny *` bloquait précisément cette capacité.
+
+La résolution correcte consiste à placer le refus général avant les exceptions nominatives :
+
+```jsonc
+"agents": {
+  "sx-automation": {
+    "mode": "primary",
+    "permissions": [
+      { "action": "subagent", "resource": "*", "effect": "deny" },
+      { "action": "subagent", "resource": "build", "effect": "allow" },
+      { "action": "subagent", "resource": "code-reviewer", "effect": "allow" },
+      { "action": "subagent", "resource": "python-reviewer", "effect": "allow" },
+      { "action": "subagent", "resource": "security-reviewer", "effect": "allow" }
+    ]
+  }
+}
+```
+
+N'ajouter `security-tester` à cette liste que si cet agent distinct est effectivement créé, déclaré dans le Registry et autorisé dans le périmètre de la mission.
+
+La règle `subagent` contrôle les agents enfants que le parent est autorisé à lancer. Elle ne doit pas être confondue avec le mode de l'agent enfant.
+
+Les agents enfants doivent avoir leur propre configuration de permissions. Ils ne reçoivent pas automatiquement une copie restreinte des permissions du parent. Les règles globales s'appliquent d'abord, puis les règles propres à l'agent peuvent les affiner ; la dernière règle correspondante l'emporte.
+
+### 17.5 Permissions corrigées par responsabilité
+
+**Build (`build`, mode `all`)**
+- conserver les capacités natives de développement ;
+- autoriser explicitement les outils d'édition et Shell nécessaires à l'implémentation et aux tests ;
+- autoriser les Skills nécessaires, notamment `tdd-workflow` et, lorsque pertinent, `verification-loop` ;
+- ne pas lui accorder automatiquement la délégation récursive : Build n'a pas besoin de lancer d'autres sous-agents dans le workflow cible ;
+- préserver les contrôles du dépôt et les décisions réservées au propriétaire.
+
+Le mode `all` permet à Build d'être sélectionné directement ou lancé par Sx-automation. Il ne signifie pas que Build doit recevoir toutes les permissions sans distinction.
+
+**Plan (`plan`, mode `primary`)**
+- conserver les restrictions natives d'édition des fichiers du projet ;
+- autoriser la lecture, la recherche et l'analyse ;
+- ne pas ajouter `shell: allow *`, car une commande Shell pourrait modifier les fichiers indirectement ;
+- définir, si nécessaire, une liste limitée de commandes de diagnostic non modificatrices ; toute commande hors périmètre reste contrôlée ;
+- ne pas lui attribuer de délégation automatique.
+
+Une permission `edit: deny` ne suffit pas à garantir la lecture seule si Shell peut modifier le système de fichiers. Une garantie forte exige un workspace réellement non modifiable ou une isolation au niveau OS.
+
+**Sx-automation (`sx-automation`, mode `primary`)**
+- autoriser explicitement les sous-agents nommés à la section 17.4 ;
+- autoriser les Skills d'orchestration nécessaires, après vérification de leur usage réel ;
+- conserver la lecture et les opérations de coordination ;
+- ne pas lui accorder Shell ou l'édition générale du code simplement pour compenser une intégration manquante ;
+- lui accorder uniquement les opérations de Shared Memory, Registry, Harness et Task Router effectivement nécessaires.
+
+Les checkpoints et handoffs doivent être écrits via les interfaces Shared Memory/SXAG prévues. Si le mécanisme installé écrit directement des fichiers, limiter les droits d'édition aux chemins de mémoire opérationnelle nécessaires, par exemple `sxag/memory/**`, et non à l'ensemble du dépôt. Si le mécanisme repose sur des outils MCP ou des actions dédiées, autoriser ces outils précis plutôt que d'ouvrir l'édition générale.
+
+La permission `execute` montrée dans l'exemple initial n'est pas une action standard à supposer disponible dans OpenCode V2. Ne la conserver que si l'adapter installé démontre explicitement qu'il s'agit d'une action personnalisée valide ; sinon, la retirer.
+
+**Review (`code-reviewer` et `python-reviewer`, mode `subagent`)**
+- lecture, recherche et inspection autorisées ;
+- édition du code interdite ;
+- délégation récursive interdite ;
+- Shell reste désactivé pour le profil strictement lecteur ;
+- ces spécialistes examinent le diff, le code et les preuves de tests fournis ; l'exécution des tests est confiée à Build ou à un environnement de vérification séparé.
+
+Il ne faut pas prétendre qu'un Reviewer a exécuté une suite de tests s'il n'a fait qu'examiner les résultats transmis.
+
+**Security Reviewer (`security-reviewer`, mode `subagent`)**
+- conserver son rôle de revue statique en lecture seule ;
+- ne pas lui attribuer des tests réseau actifs si ses permissions interdisent Shell ;
+- autoriser uniquement les Skills réellement nécessaires, par exemple `security-review`.
+
+**Security Tester (`security-tester`, mode `subagent`, si créé)**
+- il doit pouvoir exécuter les outils de test nécessaires ; un `shell: deny` global rendrait sa mission impossible ;
+- une règle `edit: deny` n'empêche pas les modifications indirectes via Shell ;
+- avant de lui accorder une liberté Shell étendue, l'exécution doit être réellement isolée au niveau OS/VM/conteneur : sources montées en lecture seule, répertoire de résultats séparé et périmètre réseau limité aux cibles explicitement autorisées ;
+- une simple allowlist de commandes OpenCode améliore le contrôle, mais ne constitue pas à elle seule une frontière d'isolation fiable ;
+- tant que l'isolation effective n'est pas démontrée, ne pas revendiquer simultanément une exécution Shell générale et une impossibilité garantie de modifier le code.
+
+### 17.6 Skills et règles globales
+
+Les blocages de Skills de la configuration initiale contredisent l'utilisation prévue des Skills.
+
+Les droits doivent être accordés au niveau du rôle :
+- Build : `tdd-workflow`, et `verification-loop` si son workflow l'utilise ;
+- Review : `verification-loop` seulement si nécessaire ;
+- Security Reviewer / Security Tester : `security-review` selon la mission ;
+- Sx-automation : Skills d'orchestration effectivement nécessaires.
+
+Si une règle générale `skill: deny *` est conservée, les exceptions nominatives doivent être placées après elle dans les règles effectives de chaque agent concerné.
+
+Ne pas imposer une permission globale `*: deny` uniquement pour reconstruire ensuite une longue liste d'exceptions par agent. Préférer le comportement natif OpenCode lorsqu'aucune restriction SXAG justifiée n'est nécessaire, puis appliquer des restrictions explicites et ciblées aux seuls agents qui en ont besoin.
+
+Examiner aussi les `policies` et les restrictions de plugins séparément des permissions ordinaires : une permission `allow` ne suffit pas à neutraliser un refus dur provenant d'une autre couche.
+
+### 17.7 Workflow corrigé
+
+Le workflow de référence devient :
+
+1. L'utilisateur sélectionne Sx-automation pour une mission orchestrée.
+2. Sx-automation consulte les règles, le Registry, le Task Router et le dernier checkpoint pertinent.
+3. Il prépare une mission bornée et écrit le checkpoint/handoff requis.
+4. Il délègue l'implémentation à Build (`all`, utilisé comme sous-agent).
+5. Build écrit le code et exécute les tests dans son périmètre autorisé.
+6. Sx-automation vérifie les preuves et déclenche `code-reviewer` et/ou `python-reviewer` selon la nature du changement.
+7. Il déclenche `security-reviewer` pour une revue statique des surfaces sensibles.
+8. Il déclenche un `security-tester` distinct uniquement lorsqu'un test actif est nécessaire et que son sandbox est opérationnel.
+9. Sx-automation confronte les rapports, preuves et résultats, applique les Gates SXAG et rend compte à l'utilisateur.
+10. Il écrit le checkpoint END avec le résultat réel, les réserves et les références de preuve.
+
+Review et Security Tester peuvent travailler en parallèle uniquement lorsque leurs entrées sont stables et qu'ils ne modifient pas les mêmes artefacts. La revue du correctif final doit intervenir après les changements de Build.
+
+### 17.8 Rectifications de formulations antérieures
+
+Les formulations suivantes sont remplacées :
+
+- « Sx-automation n'est pas sélectionnable directement » → **Faux** : son mode `primary` le rend sélectionnable directement.
+- « General et Explore sont primary par défaut » → **Faux** : ce sont des sous-agents natifs.
+- « Plan peut être délégué par Sx-automation » → **Faux en mode primary** : Plan reste sélectionnable directement, sans délégation automatique.
+- « Les permissions sont élargies par le mode primary » → **Faux** : le mode et les permissions sont deux dimensions distinctes.
+- « Sx-automation peut lever temporairement ses propres deny » → **Non démontré et non retenu** : il doit disposer à l'avance des permissions requises pour ses opérations autorisées ; il ne contourne pas une règle par simple décision du modèle.
+- « Security Tester peut tester avec Shell deny » → **Faux** : l'exécution de tests requiert les outils d'exécution nécessaires.
+- « edit deny garantit l'absence de modification » → **Faux si Shell reste disponible** : une isolation réelle est nécessaire pour garantir cette propriété.
+
+### 17.9 Conditions préalables à une future implémentation
+
+Avant toute implémentation, établir encore :
+
+1. Les IDs exacts des agents présents dans le Registry et dans la configuration réelle.
+2. La correspondance entre `code-reviewer`, `python-reviewer`, `security-reviewer` et les libellés fonctionnels Review / Security Reviewer.
+3. La décision de créer ou non un agent distinct `security-tester`.
+4. La méthode réelle d'accès de Sx-automation aux APIs Shared Memory, Registry, Harness et Task Router.
+5. La possibilité d'isoler Security Tester au niveau OS/VM/conteneur.
+6. La résolution effective des règles globales, des règles par agent, des Skills et des `policies` après reload.
+
+Aucune configuration ne doit être installée sur la seule base de cet erratum. La future mission d'implémentation devra effectuer les tests effectifs de délégation et de permissions.
+
+### 17.10 Conclusion corrigée
+
+L'architecture reste recommandée dans son principe :
+
+- Sx-automation (`primary`) est le point d'entrée conseillé pour les missions orchestrées ;
+- Build (`all`) reste sélectionnable directement et peut être délégué ;
+- Plan (`primary`) reste accessible directement, mais n'est pas délégué par Sx-automation ;
+- les spécialistes de revue existants restent des sous-agents en lecture seule ;
+- un Security Tester distinct peut être ajouté pour les tests actifs, sous condition d'isolation réelle ;
+- les permissions de délégation de Sx-automation doivent autoriser explicitement les IDs nécessaires ;
+- la gouvernance SXAG, les Gates et les décisions réservées au propriétaire restent inchangées.
+
+Cette recommandation décrit une architecture cible corrigée. Elle ne prouve pas encore que la délégation et les permissions fonctionnent en exécution ; cette preuve appartient à une mission d'implémentation et de validation distincte.
