@@ -144,7 +144,6 @@ Ces identifiants sont cités dans le suivi et les plans TOOL-01. Ils sont **inde
 | **DEC-04** | D6 | non instruite | paquet V2.2 `PLAN-tickets-global.md` |
 | **DEC-07** | SCO-02 | non instruite | paquet V2.2 |
 | **DEC-08** | SCO-03 | non instruite | paquet V2.2 |
-| **DEC-09** | SCO-01 | non instruite | paquet V2.2 |
 | **DEC-11** | A2-01 | non instruite | paquet V2.2 |
 | **DEC-12** | OS-01 | non instruite | paquet V2.2 |
 | **DEC-14** | (plan TOOL-01) | non instruite | paquet V2.2 |
@@ -152,6 +151,23 @@ Ces identifiants sont cités dans le suivi et les plans TOOL-01. Ils sont **inde
 | **DEC-17** | (plan TOOL-01) | non instruite | paquet V2.2 |
 
 Une dépendance vers un identifiant « non instruite » constitue un **blocage explicite** : le ticket concerné ne peut avancer sans décision propriétaire sur cet identifiant.
+
+### Décisions approuvées par le propriétaire (hors registre)
+
+**DEC-09 — SCO-01 : distinction stricte CVSS / score de risque interne** (approuvée le 2026-12-25)
+
+- **Identifiant :** `DEC-09`
+- **Statut :** **APPROUVÉE PAR LE PROPRIÉTAIRE**
+- **Date :** `2026-12-25`
+- **Verdict du diagnostic :** `NOT REPRODUCED` — aucune confusion entre `cvss_score` et `risk_score` n'a été reproduite dans l'état actuel de `origin/a4-arena`.
+- **Décision :**
+  1. Le label `CVSS` est exclusivement réservé au véritable `Finding.cvss_score`, issu des données CVE.
+  2. Le `risk_score` interne demeure une métrique distincte, présentée sous le label existant `Current risk`, avec la clé JSON `current_risk_score`.
+  3. Le champ `risk_scope` conserve sa sémantique actuelle (`current` / `historical_only`).
+  4. Aucune confusion entre CVSS et score de risque interne n'est autorisée.
+- **Rendu actuel accepté :** aucun renommage de `Current risk`, aucun changement de JSON et aucune modification du scoring ne sont nécessaires.
+- **Correctif de code :** aucun requis.
+- **Référence :** rapport `agent-exchange/sco-01/SCO-01-CVSS-LABEL-VALIDATION-01-REPORT.md` (branche `sco-01/dec-09-final-closure-01`, commit du rapport de diagnostic) ; clôture SCO-01 dans `docs/IMPLEMENTATION-TRACKING.md`.
 
 ## 6. Feuille de route — statuts
 

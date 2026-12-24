@@ -265,6 +265,30 @@ Prochain arrêt (historique L3) : décision propriétaire explicite sur le manda
 
 ## Tâches terminées
 
+### SCO-01 — Libellé « CVSS » vs `risk_score`
+
+**Objectif :** Vérifier si l'anomalie SCO-01 existe encore dans SentinelX V1 (confusion entre `cvss_score` et `risk_score` dans les rapports) et inscrire la décision propriétaire DEC-09.
+**Branche de clôture :** `sco-01/dec-09-final-closure-01` | **Base :** `origin/a4-arena` (`b7add93`)
+**Rapport de diagnostic :** `agent-exchange/sco-01/SCO-01-CVSS-LABEL-VALIDATION-01-REPORT.md`
+**Rapport de clôture :** `agent-exchange/sco-01/SCO-01-DEC-09-FINAL-CLOSURE-01-REPORT.md`
+**Décision propriétaire :** DEC-09 — approuvée le 2026-12-25 (distinction stricte CVSS / score de risque interne)
+**Statut :** `[x]` CLOSED — NOT REPRODUCED — DEC-09 APPROVED
+
+- [x] Diagnostic complété : aucune confusion entre `cvss_score` et `risk_score` n'a été reproduite (verdict NOT REPRODUCED)
+  - Proof: ✓ `reports/templates/report.html` l.948-949 : `CVSS score` affiche `f.cvss_score` ; l.941-943 : `Current risk` affiche `f.risk_score / 100` ; test de rendu cible (`cvss_score=5.0`, `risk_score=37.5`) confirme que chaque valeur porte son propre libellé
+- [x] Le label `CVSS` est réservé exclusivement au véritable `cvss_score` (données CVE)
+  - Proof: ✓ `core/finding.py` l.200 : `cvss_score` distinct de `risk_score` (l.203) ; `core/risk_scorer.py` est le calculateur exclusif de `risk_score` (l.6)
+- [x] Le `risk_score` interne est présenté sous le label `Current risk` avec la clé JSON `current_risk_score`
+  - Proof: ✓ `reports/generator.py` l.379-380 : `current_risk_score` et `risk_scope` distingués de `cvss_score` (l.377, `to_dict()`)
+- [x] Décision DEC-09 inscrite dans `docs/MASTER-REFERENCE.md` §5bis (passée de "non instruite" à "APPROUVÉE PAR LE PROPRIÉTAIRE")
+  - Proof: ✓ nouvelle sous-section "Décisions approuvées par le propriétaire (hors registre)" avec Identifiant, Statut, Date, Verdict, Décision, Rendu actuel accepté, Correctif de code, Référence
+- [x] SCO-01 marqué CLOSED dans `docs/IMPLEMENTATION-TRACKING.md` (tableau des tickets, ligne SCO-01)
+  - Proof: ✓ statut passé de "Partiel ; à confirmer" à "CLOSED — NOT REPRODUCED — DEC-09 APPROVED (aucun correctif de code requis...)"
+- [x] Aucun code, test, template HTML, JSON ou schéma modifié
+  - Proof: ✓ seuls `docs/MASTER-REFERENCE.md` et `docs/IMPLEMENTATION-TRACKING.md` sont modifiés ; aucun fichier Python, test ou template touché ; suite générale non relancée
+- [x] Pas de fusion vers `a4-arena` ni `main`
+  - Proof: ✓ travail sur branche dédiée `sco-01/dec-09-final-closure-01` basée sur `origin/a4-arena` (`b7add93`)
+
 ---
 
 ### D3 — Gel du tuple OpenCode Desktop 2.5.1
@@ -842,7 +866,7 @@ Aucune tâche non commencée dans ce périmètre.
 | TOOL-01 | `netlab doctor` ne vérifie que `--help` | P2 | **Livré sur branche — revue requise, TOOL-01 global non accepté** : L0 `43fea29`, L1 `095f023`, L2 `f0baff3`, L3 lots 1 `db3c25a`, 2 `98f6992`, 3 `22f6b7a` acceptés individuellement (2026-12-04/05/06). Branche `tool-01/completion` : `79ef193` portabilité enum4linux-ng, `528c95f` L3 lots 4-5 (adaptateurs, coordinateur, garde D-07 additive), `449a635` L4 persistance append-only, `a3bf636` + `162173c` L5 (évidence baseline, fusion `--relearn` D-11/T16), `23a772f` L6 projection technique HTML, `9670041` L7 documentation D1. Tests : 522 scan/contexte/verify, 134 baseline/manager/store, 77 reliability, 19 baseline evidence, 113 rapports, 11 projection, 77 doctor/dépendances, 284+10 SMB/CLI. Écarts à ratifier : fichiers lots 4-5 hors whitelist L3 §6.6, colonne additive `observation_json`, deux tests legacy L5 réécrits selon D-11/T16. Réserve DTD lot 2 maintenue ; D1/Windows `[LAB]`/`[DEFERRED]` ; C26/C28 `OWNER_DECISION_REQUIRED`. Branche poussée (`ee59325`, docs de complétion), PR #6 vers `a4-arena` ; revue Copilot non demandable via l'API (à déclencher depuis l'UI) ; aucune fusion vers `a4-arena`/`main`. | SMB-02 |
 | REP-01 | « 0 » du rapport = quota de notification 60 min | P2 | Proposition | DEC-16 |
 | OS-01 | Timeouts OS Nmap et messages (causes non mesurées) | P2 | Hypothèse ; mesure requise | DEC-12 |
-| SCO-01 | Libellé « CVSS » | P2 | Partiel ; à confirmer | DEC-09 |
+| SCO-01 | Libellé « CVSS » | P2 | **CLOSED — NOT REPRODUCED — DEC-09 APPROVED** (aucun correctif de code requis ; distinction CVSS / score de risque interne déjà correcte) | DEC-09 |
 | SCO-02 | Port `info` CONFIRMED dans le score global | P2 | Décision produit | DEC-07 |
 | A2-01 | Résolution d'identifiants incohérente | P2 | Proposition ; décision requise | DEC-11 |
 | DOC-01 | HEAD déclaré obsolète, commits non consignés, CONFIDENCE-CLI | P2 | Étape 0 (hors séquence technique) ; **volet suivi réconcilié le 2026-11-21** ; volet `docs/MASTER-REFERENCE.md` non modifié par cette mission | DEC-02 (approuvée) |
