@@ -129,4 +129,12 @@
 
 ---
 
-*Index mis à jour le 2026-12-17 par DeepSeek V4.1 Flash (clôture, intégration et nettoyage CVE-SAFETY-01). Toute pièce ajoutée doit recevoir une ligne dans cet index à sa création.*
+## OS-01
+
+| Pièce | Type | Statut | Date | Autorité |
+|---|---|---|---|---|
+| `os-01/OS-01-DEC-12-CLOSURE-REPORT.md` | REPORT | COMPLETED | 2026-12-24 | aucune — rapport de clôture documentaire ; décision propriétaire DEC-12 enregistrée dans `docs/MASTER-REFERENCE.md` §5 |
+
+---
+
+*Index mis à jour le 2026-12-24 par DeepSeek V4.1 Flash (clôture documentaire DEC-12 / OS-01). Toute pièce ajoutée doit recevoir une ligne dans cet index à sa création.*

@@ -87,6 +87,7 @@ Ces décisions sont closes et ne peuvent être remises en question sans autorisa
 | T23-B : `new_port` HIGH provisoire | Verrouillée |
 | T22 scope V1 : FTP, SNMP, SSH-password, SMB | Verrouillée |
 | T21 critère 7 : colonne `Target` → `Port`, IP portée par l'en-tête de groupe | Déviation acceptée (2026-11-08) |
+| DEC-12 : timeout OS Nmap fixe à `60 s` pour SentinelX V1 (pas de passage à 120 s ; non configurable pour le moment) | **Clôturée** — décision propriétaire du 2026-12-24 ; réouverture conditionnelle (voir bloc DEC-12 ci-dessous) |
 
 **Décisions A1 approuvées par le propriétaire** (inscription à l'Étape 0 ; plan V2.2 approuvé, DEC-02, 2026-11-13) :
 
@@ -122,6 +123,19 @@ Ces décisions sont closes et ne peuvent être remises en question sans autorisa
 
 **DEC-05 — état et questions encore ouvertes.** DEC-05 n'est **pas entièrement clôturée**. **CRED-01 est implémenté et accepté par le propriétaire avec réserves explicites** ; l'audit Arena a exécuté **533 tests ciblés réussis** (`umask 022`). **Réserves non corrigées** : tests symlink dédiés à `validate_vault_location()`, interruption/création partielle du vault, garde de `open_vault()` bas niveau, coexistence de deux résolveurs, différence `uid`/`euid` dans `_private`, suite complète du dépôt non exécutée. Aucune migration automatique ; aucun changement de schéma, KDF ou format. Points non tranchés : validation de `SUDO_USER`/`SUDO_UID` ; détection d'un ancien `/root/.netlab` sans création silencieuse d'un second vault ; comportement des autres commandes SentinelX sous `sudo` ; propriété et permissions des fichiers créés dans le home utilisateur par des commandes privilégiées ; périmètre exact du résolveur `core/user_paths.py` ; procédure manuelle de récupération d'un ancien coffre ; compatibilité Windows et éventuelle politique Administrator.
 
+**Décision DEC-12 — Délai OS Nmap** (décision propriétaire du 2026-12-24) :
+
+| Élément | Décision |
+|---|---|
+| Délai OS Nmap V1 | Conserver le timeout de l'identification OS Nmap **fixe à `60 secondes`**. Ne pas augmenter le délai à 120 secondes. Ne pas rendre le délai configurable pour le moment. |
+| Statut | **`CLOSED` — décision propriétaire enregistrée**. |
+| Justification | Mesure réelle sur la VM de laboratoire `VM-LAB-A` : l'identification OS Nmap a terminé en **`9,10 s`**, le timeout de 60 secondes n'a pas été atteint, le XML était valide et l'identification OS a réussi (`Microsoft Windows Server 2022`, précision 96, `os_detection_failures=0`). La mesure porte sur **une seule VM** et ne permet pas de généraliser à tous les réseaux. |
+| Sorties partielles | La sécurité des sorties partielles en cas de timeout est traitée séparément par les tests synthétiques et le correctif ciblé OS-01 (`os-01/timeout-handling-01`, commits `c700fba`, `30439f6`) ; ce correctif ne modifie pas le timeout de 60 secondes. |
+| Condition de réouverture | Disponibilité d'un autre réseau de test autorisé et mesure réelle démontrant qu'un timeout de 60 secondes est insuffisant ou régulièrement atteint. |
+| Références | `agent-exchange/os-01/OS-01-MEASUREMENT-01-REPORT.md` (branche `os-01/measurement-01` @ `860494e`) ; `agent-exchange/os-01/OS-01-REAL-VM-MEASUREMENT-02-REPORT.md` (branche `os-01/real-vm-measurement-02` @ `f805554`) ; `agent-exchange/os-01/OS-01-TIMEOUT-HANDLING-01-REPORT.md` (branche `os-01/timeout-handling-01` @ `30439f6`). |
+
+Cette décision ne vaut pas acceptation globale d'OS-01 : le correctif ciblé reste livré sur une branche non fusionnée et la validation propriétaire d'OS-01 reste requise.
+
 ---
 
 
@@ -146,12 +160,17 @@ Ces identifiants sont cités dans le suivi et les plans TOOL-01. Ils sont **inde
 | **DEC-08** | SCO-03 | non instruite | paquet V2.2 |
 | **DEC-09** | SCO-01 | non instruite | paquet V2.2 |
 | **DEC-11** | A2-01 | non instruite | paquet V2.2 |
-| **DEC-12** | OS-01 | non instruite | paquet V2.2 |
 | **DEC-14** | (plan TOOL-01) | non instruite | paquet V2.2 |
 | **DEC-16** | REP-01 | non instruite | paquet V2.2 |
 | **DEC-17** | (plan TOOL-01) | non instruite | paquet V2.2 |
 
 Une dépendance vers un identifiant « non instruite » constitue un **blocage explicite** : le ticket concerné ne peut avancer sans décision propriétaire sur cet identifiant.
+
+### Décisions instruites
+
+| Identifiant | Tickets dépendants | Statut | Décision |
+|---|---|---|---|
+| **DEC-12** | OS-01 | **`CLOSED` — décision propriétaire du 2026-12-24** | Timeout OS Nmap fixe à `60 s` pour SentinelX V1 ; ne pas augmenter à 120 s ; ne pas rendre configurable pour le moment ; réouverture conditionnelle et références au bloc DEC-12 (§5). |
 
 ## 6. Feuille de route — statuts
 
