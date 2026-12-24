@@ -265,6 +265,26 @@ Prochain arrêt (historique L3) : décision propriétaire explicite sur le manda
 
 ## Tâches terminées
 
+### SCO-02 — Port `info` CONFIRMED dans le score global
+
+**Objectif :** Déterminer si les Findings `severity = INFO`, `confidence = CONFIRMED`, `status = OPEN` doivent être inclus ou exclus du calcul du global risk score, et inscrire la décision propriétaire DEC-07.
+**Branche de diagnostic :** `sco-02/diagnostic-01` | **Commit de diagnostic :** `da0fd0c`
+**Rapport de diagnostic :** `agent-exchange/sco-02/SCO-02-DIAGNOSTIC-01-REPORT.md`
+**Rapport de clôture :** `agent-exchange/sco-02/SCO-02-DEC-07-CLOSURE-01-REPORT.md`
+**Décision propriétaire :** DEC-07 — Option A (maintien du statu quo), approuvée le 2026-12-25
+**Statut :** `[x]` CLOSED — OWNER DECISION: OPTION A
+
+- [x] Diagnostic complété : les Findings `INFO + CONFIRMED + OPEN` sont inclus dans le global risk score (score individuel `5.0`), conformément au contrat documenté de `core/risk_scorer.py:get_global_score()` (OPEN + confidence >= 0.7 → inclus dans le worst-case)
+  - Proof: ✓ `core/risk_scorer.py` l.207-232 : filtres `status == OPEN`, `risk_score is not None`, `float(confidence) >= 0.7`, `not is_inventory_observation` ; `severity = INFO` n'est pas un filtre d'exclusion ; résultat confirmé par test ciblé (score 5.0)
+- [x] Décision DEC-07 inscrite dans `docs/MASTER-REFERENCE.md` §5bis (passée de "non instruite" à "APPROUVÉE PAR LE PROPRIÉTAIRE", Option A — statu quo)
+  - Proof: ✓ nouvelle sous-section "Décisions approuvées par le propriétaire (hors registre)" avec Identifiant, Statut, Date, Option retenue, Décision, Justification, Référence, Note terminologique
+- [x] SCO-02 marqué CLOSED dans `docs/IMPLEMENTATION-TRACKING.md` (tableau des tickets, ligne SCO-02)
+  - Proof: ✓ statut passé de "Décision produit" à "CLOSED — OWNER DECISION: OPTION A (DEC-07 approuvée le 2026-12-25 ; statu quo maintenu, aucun correctif de code)"
+- [x] Aucun code, test ou configuration modifié
+  - Proof: ✓ seuls `docs/MASTER-REFERENCE.md` et `docs/IMPLEMENTATION-TRACKING.md` sont modifiés ; `core/risk_scorer.py` inchangé ; suite générale non relancée (aucune modification fonctionnelle autorisée)
+- [x] Pas de fusion vers `a4-arena` ni `main`
+  - Proof: ✓ travail sur branche dédiée `sco-02/dec-07-closure-01` basée sur `origin/a4-arena` (`b7add93`)
+
 ---
 
 ### D3 — Gel du tuple OpenCode Desktop 2.5.1
@@ -843,7 +863,7 @@ Aucune tâche non commencée dans ce périmètre.
 | REP-01 | « 0 » du rapport = quota de notification 60 min | P2 | Proposition | DEC-16 |
 | OS-01 | Timeouts OS Nmap et messages (causes non mesurées) | P2 | Hypothèse ; mesure requise | DEC-12 |
 | SCO-01 | Libellé « CVSS » | P2 | Partiel ; à confirmer | DEC-09 |
-| SCO-02 | Port `info` CONFIRMED dans le score global | P2 | Décision produit | DEC-07 |
+| SCO-02 | Port `info` CONFIRMED dans le score global | P2 | **CLOSED — OWNER DECISION: OPTION A** (DEC-07 approuvée le 2026-12-25 ; statu quo maintenu, aucun correctif de code) | DEC-07 |
 | A2-01 | Résolution d'identifiants incohérente | P2 | Proposition ; décision requise | DEC-11 |
 | DOC-01 | HEAD déclaré obsolète, commits non consignés, CONFIDENCE-CLI | P2 | Étape 0 (hors séquence technique) ; **volet suivi réconcilié le 2026-11-21** ; volet `docs/MASTER-REFERENCE.md` non modifié par cette mission | DEC-02 (approuvée) |
 | CRED-03 | Message de coffre incomplet | P3 | Proposition | — |

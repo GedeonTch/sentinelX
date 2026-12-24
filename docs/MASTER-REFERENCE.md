@@ -142,7 +142,6 @@ Ces identifiants sont cités dans le suivi et les plans TOOL-01. Ils sont **inde
 | Identifiant | Tickets dépendants | Statut | Source (sans autorité) |
 |---|---|---|---|
 | **DEC-04** | D6 | non instruite | paquet V2.2 `PLAN-tickets-global.md` |
-| **DEC-07** | SCO-02 | non instruite | paquet V2.2 |
 | **DEC-08** | SCO-03 | non instruite | paquet V2.2 |
 | **DEC-09** | SCO-01 | non instruite | paquet V2.2 |
 | **DEC-11** | A2-01 | non instruite | paquet V2.2 |
@@ -150,6 +149,19 @@ Ces identifiants sont cités dans le suivi et les plans TOOL-01. Ils sont **inde
 | **DEC-14** | (plan TOOL-01) | non instruite | paquet V2.2 |
 | **DEC-16** | REP-01 | non instruite | paquet V2.2 |
 | **DEC-17** | (plan TOOL-01) | non instruite | paquet V2.2 |
+
+### Décisions approuvées par le propriétaire (hors registre)
+
+**DEC-07 — SCO-02 : port `info` CONFIRMED dans le score global** (approuvée le 2026-12-25)
+
+- **Identifiant :** `DEC-07`
+- **Statut :** **APPROUVÉE PAR LE PROPRIÉTAIRE**
+- **Date :** `2026-12-25`
+- **Option retenue :** **Option A — maintien du statu quo**
+- **Décision :** les Findings `severity = INFO`, `confidence = CONFIRMED`, `status = OPEN` restent inclus dans le calcul du global risk score (`core/risk_scorer.py:get_global_score()`). Le score individuel correspondant reste `5.0` selon les règles actuelles de scoring.
+- **Justification :** comportement conforme au contrat documenté actuel (OPEN + confidence >= 0.7 → inclus dans le worst-case) ; cohérent avec les indicateurs de rapport (`reports/generator.py`) ; aucun filtre d'exclusion sur `severity = INFO` n'est défini dans le contrat.
+- **Référence :** rapport `agent-exchange/sco-02/SCO-02-DIAGNOSTIC-01-REPORT.md` (branche `sco-02/diagnostic-01`, commit `da0fd0c`) ; clôture SCO-02 dans `docs/IMPLEMENTATION-TRACKING.md`.
+- **Note terminologique :** `CONFIRMED` est une valeur de l'enum `Confidence`, pas de `FindingStatus` ; le statut concerné est `OPEN`.
 
 Une dépendance vers un identifiant « non instruite » constitue un **blocage explicite** : le ticket concerné ne peut avancer sans décision propriétaire sur cet identifiant.
 
