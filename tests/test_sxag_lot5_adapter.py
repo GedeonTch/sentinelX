@@ -234,7 +234,9 @@ def test_render_exposes_fifteen_components_once(tmp_path):
         "action": "shell", "resource": "*", "effect": "allow"
     }
     assert any(rule["effect"] == "ask" for rule in expected_shell_rules)
-    assert any(rule["effect"] == "deny" for rule in expected_shell_rules)
+    # `sudo` n'est pas refuse par une regle SXAG globale : il n'y a plus de
+    # refus shell `deny` dans la politique de l'agent principal.
+    assert not any(rule["effect"] == "deny" for rule in expected_shell_rules)
     shell_start = 10
     shell_end = shell_start + len(expected_shell_rules)
     assert document["permissions"][shell_start:shell_end] == expected_shell_rules

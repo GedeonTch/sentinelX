@@ -272,7 +272,9 @@ def test_current_render_does_not_expand_permissions():
         "action": "shell", "resource": "*", "effect": "allow"
     }
     assert any(rule["effect"] == "ask" for rule in shell_rules)
-    assert any(rule["effect"] == "deny" for rule in shell_rules)
+    # `sudo` n'est pas refuse par une regle SXAG globale : il n'y a plus de
+    # refus shell `deny` dans la politique de l'agent principal.
+    assert not any(rule["effect"] == "deny" for rule in shell_rules)
     assert operational.shell_permissions_ordered(permissions)
     assert not any(
         rule["action"] == "external_directory" and rule["effect"] == "allow"

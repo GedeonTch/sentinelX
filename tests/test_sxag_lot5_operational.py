@@ -294,7 +294,7 @@ def test_shell_policy_order_and_guardrails_are_enforced():
     assert effects == sorted(
         effects, key=lambda effect: {"allow": 0, "ask": 1, "deny": 2}[effect]
     )
-    assert "ask" in effects and "deny" in effects
+    assert "ask" in effects and "deny" not in effects
     assert not operational.shell_permissions_ordered(list(reversed(expected)))
     assert not operational.shell_permissions_ordered(
         expected + [{"action": "shell", "resource": "rm -rf /", "effect": "allow"}]
@@ -319,7 +319,9 @@ def test_shell_policy_order_and_guardrails_are_enforced():
     assert operational.shell_effect(expected, "git reset --hard HEAD") == "ask"
     assert operational.shell_effect(expected, "git clean -fd") == "ask"
     assert operational.shell_effect(expected, "git push --force origin main") == "ask"
-    assert operational.shell_effect(expected, "sudo ls") == "deny"
+    # `sudo` n'est pas bloque par une regle SXAG globale : il est autorise
+    # (l'authentification Linux reste gerée par l'hôte).
+    assert operational.shell_effect(expected, "sudo ls") == "allow"
     assert operational.shell_effect(
         expected, "git commit -m 'avoid sudo and rm -rf usage'"
     ) == "allow"

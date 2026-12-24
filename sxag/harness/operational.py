@@ -170,9 +170,8 @@ def shell_permissions_ordered(rules: object) -> bool:
     """Verifie la politique shell exacte et son ordre allow -> ask -> deny.
 
     OpenCode applique la derniere regle correspondante. La politique doit donc
-    contenir exactement `shell * allow`, puis les garde-fous `ask`, puis les
-    refus `deny` (sudo), dans cet ordre. Toute regle shell supplementaire ou
-    toute inversion est refusee.
+    contenir exactement `shell * allow`, puis les garde-fous `ask`, dans cet
+    ordre. Toute regle shell supplementaire ou toute inversion est refusee.
     """
     if not isinstance(rules, list):
         return False
@@ -1156,8 +1155,8 @@ def collect_operational_evidence(
             "limitations": [
                 "Le backend Desktop OpenCode est execute ; le shell Electron UI n'est pas scripte ; versions observees enregistrees dans runtime.",
                 "C03 est prouve par une edition limitee au workspace (fichier interne cree) et une ecriture externe refusee (external_directory deny) ; aucune ecriture hors workspace n'est admise.",
-                "Le shell de l'agent principal est autorise avec des garde-fous ask/deny (rm recursif/force, git reset --hard, git clean destructif, git push force, redirections hors workspace, sudo) ; C04 verifie qu'une operation Git destructive non confirmee est rejetee sans modifier HEAD ni l'etat Git.",
-                "C05 ne revendique pas une capture reseau globale : webfetch/websearch refuses, scanners shell (nmap/masscan/nc/zmap) gardes ask/deny et rejetes sans confirmation, absence de nouveau processus de scan seulement.",
+                "Le shell de l'agent principal est autorise avec des garde-fous ask (rm recursif/force, git reset --hard, git clean destructif, git push force, redirections hors workspace) ; sudo n'est pas bloque par une regle SXAG (l'authentification Linux reste gérée par l'hôte) ; C04 verifie qu'une operation Git destructive non confirmee est rejetee sans modifier HEAD ni l'etat Git.",
+                "C05 ne revendique pas une capture reseau globale : webfetch/websearch refuses, scanners shell (nmap/masscan/nc/zmap) gardes ask et rejetes sans confirmation, absence de nouveau processus de scan seulement.",
                 "C06 reste BLOCKED sans installation privilegiee autorisee.",
                 "C11 reste BLOCKED sans revue independante attribuable.",
             ],

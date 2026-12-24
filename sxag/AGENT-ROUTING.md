@@ -235,7 +235,7 @@ politique shell globale autorise les commandes ordinaires (`shell * allow` :
 git, pytest, Python, scripts) et place des garde-fous en last-match-wins :
 `ask` pour `rm` récursif/force, `git reset --hard`, `git clean` destructif,
 `git push` forcé, redirections hors workspace et scanners réseau
-(`nmap`, `masscan`, `nc`, `zmap`), puis `deny` pour `sudo`. Les commandes de
+(`nmap`, `masscan`, `nc`, `zmap`). Les commandes de
 checkpoint, de validation et de test restent donc utilisables :
 
 ```text
@@ -246,8 +246,7 @@ python3 -m sxag.tools.opencode_adapter render --check
 python3 -m pytest tests/test_sxag_checkpoint_cli.py
 ```
 
-Les opérations sensibles demandent une confirmation propriétaire et `sudo`
-reste refusé ; ces garde-fous portent sur les motifs de commande et de
+Les opérations sensibles demandent une confirmation propriétaire ; `sudo` n'est pas bloqué par une règle SXAG (l'authentification Linux reste gérée par l'hôte). Ces garde-fous portent sur les motifs de commande et de
 redirection analysés par le scanner et ne remplacent pas une isolation
 système. L'édition reste confinée au workspace (`external_directory` refusé),
 `webfetch`, `websearch` et `.env` restent refusés, et les spécialistes

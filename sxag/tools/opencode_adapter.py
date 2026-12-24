@@ -27,7 +27,9 @@ Principes :
   (`external_directory` refuse) et le shell pour l'agent principal
   (`shell * allow`) avec des garde-fous `ask` (rm recursif/force, git reset
   --hard, git clean destructif, git push force, redirections hors workspace,
-  scanners reseau) puis `deny` (sudo), evalues en last-match-wins ; `webfetch`, `websearch`,
+  scanners reseau), evalues en last-match-wins ; `sudo` n'est pas bloque par
+  une regle SXAG (l'authentification et les privilèges Linux restent gérés
+  normalement par le système hôte) ; `webfetch`, `websearch`,
   `external_directory` et `.env` restent refuses ; les quatre agents
   conservent leur refus `subagent *`, refusent explicitement edition, shell,
   reseau et repertoire externe, et donc restent en lecture seule ;
@@ -93,8 +95,10 @@ SUBAGENT_IDS = (
 # Politique shell de l'agent principal. OpenCode evalue les permissions en
 # last-match-wins avec des motifs glob ancres (`*` toute sequence, `?` un
 # caractere, casse sensible pour shell). `shell * allow` est donc place avant
-# les garde-fous `ask`, eux-memes places avant les refus `deny` : un refus
-# l'emporte sur une demande, une demande sur une autorisation.
+# les garde-fous `ask` (dernier motif gagnant sur une autorisation). Il n'y a
+# pas de refus `deny` global sur `sudo` : la permission d'invoquer `sudo`
+# depuis Shell est restauree ; l'authentification et les privileges Linux
+# restent geres par le systeme hôte (distinct de la permission OpenCode).
 SHELL_ASK_PREFIXES = (
     "",
     "*/",
@@ -179,32 +183,6 @@ SHELL_ASK_REDIRECT_ROOTS = (
     "${HOME}/",
     "$TMPDIR/",
     "${TMPDIR}/",
-)
-SHELL_DENY_PREFIXES = (
-    "",
-    "*/",
-    "*=*",
-    "env *",
-    "*/env *",
-    "command *",
-    "*/command *",
-    "exec *",
-    "*/exec *",
-    "nice *",
-    "*/nice *",
-    "nohup *",
-    "*/nohup *",
-    "timeout *",
-    "*/timeout *",
-    "time *",
-    "*/time *",
-    "setsid *",
-    "*/setsid *",
-    "xargs *",
-    "*/xargs *",
-    "eval *",
-    "*/eval *",
-    "*sh -*c *",
 )
 
 
@@ -513,26 +491,19 @@ def shell_ask_permissions() -> list[dict]:
     ]
 
 
-def shell_deny_permissions() -> list[dict]:
-    """Refus shell `deny` (sudo), places apres les demandes `ask`."""
-    return [
-        {"action": "shell", "resource": prefix + "sudo*", "effect": "deny"}
-        for prefix in SHELL_DENY_PREFIXES
-    ]
-
-
 def shell_permissions() -> list[dict]:
-    """Politique shell complete de l'agent principal (ordre significatif).
+    """Politique shell de l'agent principal (ordre last-match-wins).
 
     `shell * allow` ouvre le shell ; les garde-fous `ask` couvrent les
-    operations sensibles ; les refus `deny` sudo sont en dernier pour gagner
-    sur les demandes. Les specialistes ajoutent ensuite leur propre
-    `shell * deny`, qui gagne sur toute cette politique globale.
+    operations sensibles (rm recursif/force, git reset --hard, git clean
+    destructif, git push force, redirections hors workspace, scanners reseau).
+    Il n'y a pas de refus `deny` global sur `sudo` : la permission d'invoquer
+    `sudo` depuis Shell est restauree ; l'authentification et les privileges
+    Linux restent geres par le système hôte.
     """
     return [
         {"action": "shell", "resource": "*", "effect": "allow"},
         *shell_ask_permissions(),
-        *shell_deny_permissions(),
     ]
 
 
