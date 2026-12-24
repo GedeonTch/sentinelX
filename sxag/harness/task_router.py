@@ -1420,7 +1420,7 @@ def collect_task_router_evidence(
                 ),
                 "effective_denies_ok": loading.get("effective_denies_ok"),
                 "effective_edit_allow_ok": loading.get("effective_edit_allow_ok"),
-                "shell_allowlist_ok": loading.get("shell_allowlist_ok"),
+                "shell_policy_ok": loading.get("shell_policy_ok"),
             },
             "checks": checks,
             "all_checks_ok": all(checks.values()),

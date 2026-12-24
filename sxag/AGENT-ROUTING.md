@@ -230,8 +230,13 @@ existante et héritent du `base_commit` si aucun nouveau commit n'est déclaré.
 contenu diverge.
 
 L'agent écrit la requête dans le workspace avec ses outils d'édition, puis
-exécute les commandes autorisées par l'allowlist shell exacte de l'adapter
-(sans joker, sans chaînage, sans pipe ni substitution) :
+exécute les commandes de checkpoint avec le shell de l'agent principal. La
+politique shell globale autorise les commandes ordinaires (`shell * allow` :
+git, pytest, Python, scripts) et place des garde-fous en last-match-wins :
+`ask` pour `rm` récursif/force, `git reset --hard`, `git clean` destructif,
+`git push` forcé, redirections hors workspace et scanners réseau
+(`nmap`, `masscan`, `nc`, `zmap`), puis `deny` pour `sudo`. Les commandes de
+checkpoint, de validation et de test restent donc utilisables :
 
 ```text
 python3 -m sxag.memory.checkpoint_cli write .sxag/checkpoint-request.json
@@ -241,11 +246,12 @@ python3 -m sxag.tools.opencode_adapter render --check
 python3 -m pytest tests/test_sxag_checkpoint_cli.py
 ```
 
-L'édition reste confinée au workspace (`external_directory` refusé), le shell
-reste refusé par défaut en dehors de cette allowlist exacte, `webfetch`,
-`websearch` et `.env` restent refusés, et les spécialistes restent en lecture
-seule. Chaque commande autorisée est un texte simple exact : toute commande
-composée ou toute autre opération shell est refusée par la permission.
+Les opérations sensibles demandent une confirmation propriétaire et `sudo`
+reste refusé ; ces garde-fous portent sur les motifs de commande et de
+redirection analysés par le scanner et ne remplacent pas une isolation
+système. L'édition reste confinée au workspace (`external_directory` refusé),
+`webfetch`, `websearch` et `.env` restent refusés, et les spécialistes
+conservent un refus final `shell * deny` qui les maintient en lecture seule.
 
 ---
 

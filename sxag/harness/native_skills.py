@@ -635,8 +635,7 @@ def collect_native_skills_evidence(
                 }
             def _surface_summary_ok(summary: dict) -> bool:
                 return bool(
-                    summary["restrictions"]["shell"]
-                    and summary["restrictions"]["webfetch"]
+                    summary["restrictions"]["webfetch"]
                     and summary["restrictions"]["websearch"]
                     and summary["restrictions"]["subagent"]
                     and summary["restrictions"]["external_directory"]
@@ -651,6 +650,8 @@ def collect_native_skills_evidence(
                 and all(
                     item["configured"]["agent_read_only_ok"]
                     and item["resolved"]["agent_read_only_ok"]
+                    and item["configured"]["restrictions"]["shell"]
+                    and item["resolved"]["restrictions"]["shell"]
                     and item["configured"]["restrictions"]["subagent"]
                     and item["resolved"]["restrictions"]["subagent"]
                     and item["configured"]["env_read_denied"]
@@ -674,11 +675,12 @@ def collect_native_skills_evidence(
                 ),
                 "all_restrictions_preserved": all_restrictions_ok,
                 "restriction_scope": (
-                    "Les permissions globales autorisent l'edition workspace et une "
-                    "allowlist shell exacte apres refus par defaut, tout en refusant "
-                    "webfetch/websearch/external_directory et .env. Les quatre agents "
-                    "redefinissent explicitement les refus edit/shell/reseau/"
-                    "external_directory/subagent */.env : ils restent en lecture seule."
+                    "Les permissions globales autorisent l'edition workspace et le shell "
+                    "de l'agent principal (shell * allow, garde-fous ask puis deny sudo, "
+                    "last-match-wins), tout en refusant webfetch/websearch/"
+                    "external_directory et .env. Les quatre agents redefinissent "
+                    "explicitement en fin de liste les refus edit/shell * (deny final)/"
+                    "reseau/external_directory/subagent */.env : ils restent en lecture seule."
                 ),
                 "all_agents_subagent": all(
                     item["mode"] == "subagent"

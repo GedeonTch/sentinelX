@@ -25,7 +25,8 @@ Lot 6. `activation_authorization_ref` reste `null` dans les deux modes.
   `automations`, `agents.sx-automation`, les autres cles/agents et les regles
   etrangeres sont preserves ; les entrees derivees absentes de `skills` et
   `instructions` sont ajoutees sans doublon ; les regles derivees de
-  `permissions` sont ajoutees apres les regles existantes ; les quatre agents
+  `permissions` sont ajoutees apres les regles existantes (politique shell
+  `allow`/`ask`/`deny` incluse, ordre last-match-wins preserve) ; les quatre agents
   specialistes sont ajoutes et une collision avec un agent existant de
   definition differente est refusee ; `_sxag` reflete le rendu courant.
 - Aucune suppression silencieuse, aucun `git add -A`, aucun `git reset`.

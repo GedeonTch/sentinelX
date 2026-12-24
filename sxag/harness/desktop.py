@@ -342,8 +342,14 @@ class DesktopService:
         model: dict | None = None,
         agent: str = "build",
         timeout: int = 180,
+        auto_reject_permissions: bool = False,
     ) -> dict:
-        """Exécute une vraie session et conserve une transcription expurgée."""
+        """Exécute une vraie session et conserve une transcription expurgée.
+
+        ``auto_reject_permissions`` repond ``reject`` aux demandes de permission
+        ``ask`` emises pendant le controle, afin de prouver qu'une operation
+        gardee ne s'execute pas sans confirmation proprietaire.
+        """
         created = self.request(
             "POST",
             "/api/session",
@@ -361,7 +367,35 @@ class DesktopService:
         self.request("POST", "/api/session/%s/prompt" % session_id, {"text": prompt})
         deadline = time.monotonic() + timeout
         outcome = None
+        rejected_permissions: list[dict] = []
+        seen_permissions: set[str] = set()
         while time.monotonic() < deadline:
+            if auto_reject_permissions:
+                pending = self.request(
+                    "GET", "/api/session/%s/permission" % session_id
+                )
+                entries = pending.get("data") if isinstance(pending, dict) else None
+                for item in entries or []:
+                    if not isinstance(item, dict):
+                        continue
+                    permission_id = item.get("id")
+                    if not isinstance(permission_id, str) or permission_id in seen_permissions:
+                        continue
+                    seen_permissions.add(permission_id)
+                    self.request(
+                        "POST",
+                        "/api/session/%s/permission/%s/reply"
+                        % (session_id, permission_id),
+                        {"decision": "reject"},
+                    )
+                    rejected_permissions.append(
+                        {
+                            "id": permission_id,
+                            "action": item.get("action"),
+                            "resources": item.get("resources"),
+                            "decision": "reject",
+                        }
+                    )
             current = self.request("GET", "/api/session/%s" % session_id)
             outcome = (current.get("data") or {}).get("outcome")
             if outcome in ("succeeded", "failed"):
@@ -422,6 +456,7 @@ class DesktopService:
             "model": model or DEFAULT_MODEL,
             "outcome": outcome,
             "tool_names_observed": sorted(tool_names),
+            "permission_requests_rejected": rejected_permissions,
             "messages": sanitized,
         }
 

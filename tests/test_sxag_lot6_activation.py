@@ -71,7 +71,7 @@ def _tuple(manifest: dict) -> dict:
         "interface": "Desktop / Electron test ; UI non scriptee",
         "core_release_id": manifest["core_release_id"],
         "adapter_release_id": manifest["adapter_release_id"],
-        "permissions": "deny global; allow read/glob/grep/question/skill; allow edit workspace; shell allowlist exacte; refus externes",
+        "permissions": "deny global; allow read/glob/grep/question/skill; allow edit workspace; shell allow puis garde-fous ask/deny last-match-wins; refus externes",
     }
 
 

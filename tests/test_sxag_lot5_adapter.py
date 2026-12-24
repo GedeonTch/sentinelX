@@ -229,13 +229,16 @@ def test_render_exposes_fifteen_components_once(tmp_path):
     ]
     assert document["permissions"][5:9] == expected_skill_rules
     assert document["permissions"][9] == {"action": "edit", "resource": "*", "effect": "allow"}
-    assert document["permissions"][10] == {"action": "shell", "resource": "*", "effect": "deny"}
-    expected_shell_rules = [
-        {"action": "shell", "resource": command, "effect": "allow"}
-        for command in adapter.SHELL_ALLOWLIST
-    ]
-    assert document["permissions"][11:16] == expected_shell_rules
-    assert document["permissions"][16:18] == [
+    expected_shell_rules = adapter.shell_permissions()
+    assert expected_shell_rules[0] == {
+        "action": "shell", "resource": "*", "effect": "allow"
+    }
+    assert any(rule["effect"] == "ask" for rule in expected_shell_rules)
+    assert any(rule["effect"] == "deny" for rule in expected_shell_rules)
+    shell_start = 10
+    shell_end = shell_start + len(expected_shell_rules)
+    assert document["permissions"][shell_start:shell_end] == expected_shell_rules
+    assert document["permissions"][shell_end:shell_end + 2] == [
         {"action": "webfetch", "resource": "*", "effect": "deny"},
         {"action": "websearch", "resource": "*", "effect": "deny"},
     ]
@@ -246,14 +249,14 @@ def test_render_exposes_fifteen_components_once(tmp_path):
         {"action": "subagent", "resource": "python-reviewer", "effect": "allow"},
         {"action": "subagent", "resource": "security-reviewer", "effect": "allow"},
     ]
-    assert document["permissions"][18:23] == expected_subagent_rules
+    assert document["permissions"][shell_end + 2:shell_end + 7] == expected_subagent_rules
     assert document["permissions"][0] == {"action": "*", "resource": "*", "effect": "deny"}
-    assert document["permissions"][23:] == [
+    assert document["permissions"][shell_end + 7:] == [
         {"action": "external_directory", "resource": "*", "effect": "deny"},
         {"action": "read", "resource": "*.env", "effect": "deny"},
         {"action": "read", "resource": "*.env.*", "effect": "deny"},
     ]
-    assert len(document["permissions"]) == 26
+    assert len(document["permissions"]) == shell_end + 10
     specialist_denies = [
         {"action": action, "resource": "*", "effect": "deny"}
         for action in ("edit", "shell", "webfetch", "websearch", "external_directory")
@@ -345,7 +348,8 @@ def test_render_keeps_global_restrictions_and_native_skills_closed(tmp_path):
     for action in ("read", "glob", "grep", "question"):
         assert {"action": action, "resource": "*", "effect": "allow"} in rules
     assert {"action": "edit", "resource": "*", "effect": "allow"} in rules
-    assert {"action": "shell", "resource": "*", "effect": "deny"} in rules
+    assert {"action": "shell", "resource": "*", "effect": "allow"} in rules
+    assert {"action": "shell", "resource": "*", "effect": "deny"} not in rules
     for action in ("webfetch", "websearch", "external_directory"):
         assert {"action": action, "resource": "*", "effect": "deny"} in rules
     assert {"action": "read", "resource": "*.env", "effect": "deny"} in rules
@@ -355,11 +359,13 @@ def test_render_keeps_global_restrictions_and_native_skills_closed(tmp_path):
     assert operational.skill_permissions_ordered(skill_rules)
     shell_rules = [rule for rule in rules if rule.get("action") == "shell"]
     assert operational.shell_permissions_ordered(rules)
-    assert operational.expected_shell_permissions() == [
-        {"action": "shell", "resource": command, "effect": "allow"}
-        for command in adapter.SHELL_ALLOWLIST
-    ]
-    # Toute commande supplementaire, tout joker ou tout ordre inverse est refuse.
+    assert operational.expected_shell_permissions() == adapter.shell_permissions()
+    assert shell_rules == adapter.shell_permissions()
+    assert shell_rules[0] == {
+        "action": "shell", "resource": "*", "effect": "allow"
+    }
+    # Toute regle supplementaire, tout ordre inverse ou tout elargissement
+    # (deny global ou allow arbitraire) est refuse.
     tampered_shell = shell_rules + [
         {"action": "shell", "resource": "rm -rf /", "effect": "allow"}
     ]
@@ -368,11 +374,18 @@ def test_render_keeps_global_restrictions_and_native_skills_closed(tmp_path):
     assert not operational.shell_permissions_ordered(
         [{"action": "shell", "resource": "*", "effect": "allow"}]
     )
+    swapped = list(shell_rules)
+    swapped[0], swapped[1] = swapped[1], swapped[0]
+    assert not operational.shell_permissions_ordered(swapped)
     assert all(
         "sxag/core/skills" not in item for item in document["instructions"]
     )
     for agent in document["agents"].values():
         assert operational.agent_read_only_permissions_ok(agent["permissions"])
+        merged_agent = rules + agent["permissions"]
+        assert operational.agent_read_only_permissions_ok(
+            merged_agent, shell_policy=True
+        )
         assert operational.skill_permissions_ordered(agent["permissions"])
         assert operational.recursive_subagent_denied(agent["permissions"])
 

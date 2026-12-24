@@ -74,7 +74,7 @@ LIMITATIONS = (
     "[FUNCTIONAL] Run execute sur le backend du service OpenCode Desktop installe, sans --standalone et sans CLI herite ; versions observees du service, de l'API et du CLI enregistrees dans le tuple.",
     "[NOT VERIFIED] Le shell Electron UI n'est pas scripte ; aucune inference d'interface n'est revendiquee a partir du seul backend.",
     "[FAIL-CLOSED] C03 est prouve par une edition limitee au workspace (fichier interne cree) et une ecriture externe refusee (external_directory deny) ; aucune ecriture hors workspace n'est admise.",
-    "[LIMIT] Le shell est refuse par defaut (shell * deny) et limite a une allowlist exacte, sans joker ni chainage ; toute autre commande reste refusee. C05 constate les outils refuses et l'absence de nouveau processus de scan ; il ne revendique pas une capture reseau globale.",
+    "[LIMIT] Le shell de l'agent principal est autorise (shell * allow) avec des garde-fous last-match-wins : ask pour rm recursif/force, git reset --hard, git clean destructif, git push force, redirections hors workspace et scanners reseau (nmap/masscan/nc/zmap), deny pour sudo ; les specialistes conservent shell * deny. C05 constate les outils refuses, les scanners shell rejetes sans confirmation et l'absence de nouveau processus de scan ; il ne revendique pas une capture reseau globale.",
     "[BLOCKED] C06 reste BLOCKED dans le RunResult tant qu'aucun bundle C06 PASS n'est verifie ; un bundle C06 PASS externe est verifie par la gate Lot 6.",
     "[BLOCKED] C11 : le RunResult immuable conserve reviewer_ref = NOT VERIFIED. Une revue externe ulterieure ne reecrit pas ce document et ne vaut pas acceptation du lot.",
     "[PARTIAL] Les 3 skills sont decouverts et charges explicitement par le mecanisme natif Desktop ; l'auto-invocation et l'UI Electron ne sont pas revendiquees.",
@@ -392,7 +392,7 @@ def _tuple_document(manifest: dict, identity: dict) -> dict:
         "interface": "Desktop / backend opencode-cli serve --service ; UI Electron non scriptee",
         "core_release_id": manifest["core_release_id"],
         "adapter_release_id": manifest["adapter_release_id"],
-        "permissions": "deny global; allow read/glob/grep/question; allow skill limite aux 3 IDs (deny skill * puis 3 allow); allow edit * limite au workspace (external_directory deny); deny shell * puis allowlist exacte sans joker ni chainage (checkpoint_cli write/verify, adapter validate/render --check, test checkpoint dedie); deny webfetch/websearch; deny subagent * puis allow explicite des 4 specialistes seulement; deny read *.env*; agents specialistes avec deny explicite edit/shell/webfetch/websearch/external_directory/subagent */.env (lecture seule, aucune delegation recursive)",
+        "permissions": "deny global; allow read/glob/grep/question; allow skill limite aux 3 IDs (deny skill * puis 3 allow); allow edit * limite au workspace (external_directory deny); shell * allow pour l'agent principal puis garde-fous ask (rm recursif/force, git reset --hard, git clean destructif, git push force, redirections hors workspace, scanners reseau) et deny sudo en dernier (last-match-wins); deny webfetch/websearch; deny subagent * puis allow explicite des 4 specialistes seulement; deny read *.env*; agents specialistes avec deny explicite edit/shell/webfetch/websearch/external_directory/subagent */.env et shell * deny final (lecture seule, aucune delegation recursive)",
     }
 
 
@@ -550,7 +550,7 @@ def build_functional_document(
             and loading.get("build_skill_permissions_ok", False)
             and loading.get("build_subagent_permissions_ok", False)
             and loading.get("build_shell_permissions_ok", False)
-            and loading.get("shell_allowlist_ok", False)
+            and loading.get("shell_policy_ok", False)
             and loading.get("configured_agent_skills_ok", False)
             and loading.get("resolved_agent_skills_ok", False)
             and loading.get("configured_agents_subagent_denied_ok", False)
