@@ -168,6 +168,7 @@ Step 5 — CVE enrichment       (inchangé, maintenant enrichi par service_versi
 
 ```python
 if enable_service_detection and active_ips:
+    active_step = "services_detection"
     from detect.tcp_scan import run_service_detection_pass, TcpScanFailed, TcpScanCancelled
     svc_ok, svc_fail, svc_failed_hosts = 0, 0, []
     
@@ -220,7 +221,16 @@ if enable_service_detection and active_ips:
             # Mettre à jour all_tcp_findings avec les versions détectées
             if svc_findings:
                 _merge_service_versions(all_tcp_findings, svc_findings)
-                persist_findings(svc_findings)
+                # Ne pas appeler persist_findings(svc_findings) ici :
+                # svc_findings contient des findings avec des UUIDs neufs
+                # (créés par _parse_tcp_xml_with_states), distincts des IDs
+                # des findings TCP originaux dans all_tcp_findings. Persister
+                # svc_findings créerait des enregistrements orphelins non-scorés
+                # que le persist final (step 9) ne remplacerait jamais.
+                # _merge_service_versions met à jour all_tcp_findings en mémoire
+                # (via dataclasses.replace) ; le persist final step 9 persiste
+                # les objets all_tcp_findings avec leurs IDs originaux et les
+                # service_version maintenant enrichies.
             
             svc_detail = (
                 f"{svc_ok}/{len(svc_targets)} hosts enriched"
@@ -261,6 +271,7 @@ Cette étape est insérée après `services_detection` et avant l'enrichissement
 
 ```python
 if enable_os_detection and active_ips:
+    active_step = "os_detection"
     from recon.device_fingerprint import run_os_detection
     os_ok, os_fail, os_failed_hosts = 0, 0, []
     
@@ -448,19 +459,23 @@ Le pattern est identique à celui de `scan()`. Les findings persistés avant l'i
 
 Cette structure existante garantit que les findings sont en base avant que `auto_scan` ne propose les étapes supplémentaires. Les nouvelles étapes (`services_detection`, `os_detection`) appellent leur propre `persist_findings()` uniquement sur leurs résultats propres. Elles ne modifient pas les findings TCP déjà en base — elles en ajoutent ou enrichissent.
 
-**Comportement de persistence en deux phases pour `svc_findings` :**
+**Comportement de persistence — étape `services_detection` :**
 
-L'étape `services_detection` (step 4b) persiste ses findings immédiatement via `persist_findings(svc_findings)` avant que CVE enrichment (step 5) et le scoring final (step 9) ne s'appliquent. Ces versions intermédiaires sont non-enrichies et non-scorées (`risk_score = None`). Lorsque le pipeline atteint step 9, `persist_findings(scored)` remplace ces enregistrements intermédiaires avec les versions complètement enrichies et scorées (même IDs de findings). Si le pipeline échoue entre step 4b et step 9, les findings `svc_findings` restent en base avec `risk_score = None` — c'est le comportement partial-state attendu, et non une corruption de données.
+L'étape `services_detection` (step 4b) **ne persiste pas** `svc_findings` directement. `svc_findings` sont les objets produits par `_parse_tcp_xml_with_states()` lors de la passe `-sV` : ils ont des UUIDs neufs, distincts des IDs des findings TCP originaux dans `all_tcp_findings`. Persister `svc_findings` créerait des enregistrements orphelins non-scorés que le persist final (step 9) ne remplacerait jamais, puisque step 9 opère sur les objets de `all_tcp_findings` (IDs originaux).
+
+À la place, `_merge_service_versions()` enrichit les objets `all_tcp_findings` en mémoire (via `dataclasses.replace()`) avec les `service_version` extraites de `svc_findings`. Ces objets conservent leurs IDs originaux. Le persist final (step 9) persiste l'ensemble `all_tcp_findings` enrichis et scorés avec leurs IDs d'origine.
+
+Si le pipeline échoue entre step 4b et step 9, les findings TCP originaux déjà persistés lors des per-host persist steps (antérieurs à step 4b) restent en base avec `service_version = ""` — aucun enregistrement orphelin n'est créé, ce qui est le comportement partial-state correct.
 
 **Cas d'échec d'une étape approfondie :**
 
 | Étape | Échec | Résultats préservés |
 |---|---|---|
-| `services_detection` échoue pour hôte A | `StepResult("services_detection", "partial")` | Findings TCP/UDP de A en base |
+| `services_detection` échoue pour hôte A | `StepResult("services_detection", "partial")` | Findings TCP/UDP de A en base (IDs originaux, `service_version=""`) |
 | `services_detection` échoue pour tous | `StepResult("services_detection", "failed")` | Tous les findings TCP/UDP en base |
 | `os_detection` timeout | `StepResult("os_detection", "failed")` | Tous findings précédents en base |
 | Ctrl-C pendant prompt `-sV` | exit(130), session partial | Findings TCP/UDP en base |
-| Ctrl-C pendant passe `-O` | exit(130), session partial | Findings TCP/UDP + svc en base |
+| Ctrl-C pendant passe `-O` | exit(130), session partial | Findings TCP/UDP en base |
 
 ---
 
@@ -617,3 +632,5 @@ Tous les tests existants dans `test_cli.py`, `test_pipeline_integration.py`, `te
 | F-08 | NIT | **Adressé dans TASKS.md.** T03 supprime le prompt interne de `run_service_detection_pass()` et documente que le caller est responsable du consentement. |
 | F-09 | NIT | **Adressé.** Le block de consentement `services_detection` (§3) note maintenant que `_SCAN_CONFIRM_LABELS` doit inclure `"services_detection": "Identification des services"`. La liste `§10 Fichiers à modifier` mentionne aussi cet ajout pour `cli.py`. |
 | F-10 | NIT | **Adressé dans TASKS.md.** T08 inclut maintenant le test `test_auto_scan_os_proposed_even_if_discover_has_os`. |
+| NF-01 | MEDIUM | **Adressé.** `persist_findings(svc_findings)` supprimé de step 4b. `svc_findings` ont des UUIDs neufs incompatibles avec l'hypothèse "même IDs". `_merge_service_versions()` enrichit `all_tcp_findings` en mémoire ; le persist final step 9 persiste les findings originaux avec leurs IDs et les `service_version` enrichies. §5 mis à jour pour documenter ce comportement correct. |
+| NF-02 | NIT | **Adressé.** `active_step = "services_detection"` ajouté avant le bloc `services_detection` et `active_step = "os_detection"` ajouté avant le bloc `os_detection` dans le pseudocode §3. T05 mis à jour en conséquence. |

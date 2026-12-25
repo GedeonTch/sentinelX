@@ -304,12 +304,13 @@ def _run_pipeline(
 
 Insérer après le bloc UDP (step 4) et avant CVE enrichment (step 5), conditionnellement sur `enable_service_detection`. Voir le design §3 pour le code complet. Points clés :
 
+- **Ajouter `active_step = "services_detection"` avant ce bloc** (NF-02 : pour que le handler Ctrl-C affiche le bon label).
 - Collecter `open_ports_by_ip` depuis `all_tcp_findings`.
 - Si `open_ports_by_ip` est vide pour tous les hôtes : `result.add("services_detection", "empty", ...)`, ne pas lancer nmap.
 - Un seul consentement batch (via `_confirm_batch_scan` ou consentement spécifique), sauf `auto_confirm=True`.
 - Ajouter `"services_detection": "Identification des services"` à `_SCAN_CONFIRM_LABELS` pour que le prompt affiche un libellé lisible (pas le nom interne brut).
 - Après la passe : appeler `_merge_service_versions(all_tcp_findings, svc_findings)` pour mettre à jour les findings en mémoire via `dataclasses.replace()` (pas de mutation directe des champs).
-- `persist_findings(svc_findings)` : persister uniquement les findings enrichis (versions intermédiaires, non-scorées — elles seront remplacées par le persist final step 9).
+- **Ne pas appeler `persist_findings(svc_findings)`** (NF-01 : `svc_findings` ont des UUIDs neufs créés par `_parse_tcp_xml_with_states`, distincts des IDs des findings TCP originaux. Persister ces objets créerait des enregistrements orphelins non-scorés jamais remplacés par le persist final step 9. `_merge_service_versions` enrichit `all_tcp_findings` en mémoire ; step 9 persiste les findings originaux avec leurs IDs et `service_version` à jour).
 - `record_outcome()` pour chaque hôte.
 - `record_run_detail()` si `phase_result` disponible (avec `phase="services_detection"`).
 
@@ -317,6 +318,7 @@ Insérer après le bloc UDP (step 4) et avant CVE enrichment (step 5), condition
 
 Insérer après `services_detection`, conditionnellement sur `enable_os_detection`. Voir design §3. Points clés :
 
+- **Ajouter `active_step = "os_detection"` avant ce bloc** (NF-02 : pour que le handler Ctrl-C affiche le bon label).
 - Itérer sur `active_ips`.
 - Appeler `run_os_detection(ip)` depuis `recon.device_fingerprint` — jamais `_run_nmap_os` directement.
 - Si `os_xml is not None` : appeler `_update_os_findings(host_findings, ip, os_xml, session_id)`.
@@ -652,3 +654,5 @@ Après **T10** : suite complète → zéro échec, zéro violation architectural
 | F-08 | NIT | **Adressé.** T03 : le prompt interne `typer.confirm()` a été supprimé de `run_service_detection_pass()`. Le docstring indique que le caller est responsable du consentement. `auto_confirm` est conservé comme paramètre d'API mais marqué "Unused". |
 | F-09 | NIT | **Adressé dans DESIGN.md §3 et T05 Changement 3.** `_SCAN_CONFIRM_LABELS` doit inclure `"services_detection": "Identification des services"`. |
 | F-10 | NIT | **Adressé.** T08 : ajout du test `test_auto_scan_os_proposed_even_if_discover_has_os`. |
+| NF-01 | MEDIUM | **Adressé dans T05 Changement 3.** `persist_findings(svc_findings)` supprimé de step 4b. `svc_findings` ont des UUIDs neufs créés par `_parse_tcp_xml_with_states` ; step 9 opère sur `all_tcp_findings` (IDs originaux). `_merge_service_versions` enrichit `all_tcp_findings` en mémoire ; step 9 persiste les findings originaux enrichis. Aucun enregistrement orphelin. |
+| NF-02 | NIT | **Adressé dans T05 Changements 3 et 4.** `active_step = "services_detection"` ajouté avant le bloc services_detection. `active_step = "os_detection"` ajouté avant le bloc os_detection. Le handler Ctrl-C existant affiche le bon label pour ces étapes. |
