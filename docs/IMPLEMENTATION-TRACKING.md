@@ -663,9 +663,40 @@ Prochain arrêt (historique L3) : décision propriétaire explicite sur le manda
 
 ---
 
+### A2-01 — DEC-11 Short ID support for Findings
+
+**Objectif :** Clôture documentaire du ticket A2-01 : implémentation du support des identifiants courts `FD-XXXXXXXX` pour `netlab findings show` et `netlab sentinel findings show`, décision propriétaire DEC-11 Option 1 (2026-12-25).
+**Branche d'implémentation :** `a2-01/dec-11-implementation-01`
+**Branche de revue :** `a2-01/dec-11-review-01`
+**Branche de clôture :** `a2-01/dec-11-final-closure-01`
+**Base d'implémentation :** `bebf2db4d50b72d3fd945ffa11dee467d4ce77cc` (`a4-arena`)
+**Commit d'implémentation :** `9c8953beb0e5f3f9df75d85d6ab6811096a33606`
+**Commit de revue :** `7fab22a`
+**Fichiers modifiés (implémentation) :** `core/database.py`, `cli.py`
+**Rapport d'implémentation :** `agent-exchange/a2-01/A2-01-DEC-11-IMPLEMENTATION-01-REPORT.md`
+**Rapport de revue indépendante :** `agent-exchange/a2-01/A2-01-DEC-11-IMPLEMENTATION-REVIEW-01-REPORT.md`
+**Statut :** `[x]` CLOSED — PASS WITH RESERVATIONS (décision propriétaire 2026-12-25)
+
+- [x] Implémentation DEC-11 Option 1 sur `core/database.py` (`sentinel_read_finding()` étendu) et `cli.py` (aide de `sentinel_findings_show`)
+  - Proof: ✓ `git diff bebf2db 9c8953b -- cli.py core/database.py` ; `sentinel_read_finding` accepte `FD-XXXXXXXX` et UUID complet, aucun appel à `resolve_finding_id()` pour Sentinel
+- [x] Contrôles de sécurité préservés : SQLite lecture seule (`mode=ro`, `PRAGMA query_only=ON`), profil `sentinel`, filtre `sentinel.*`, exclusion `scan_outcomes`, session mixte, contrôles UUID intacts, aucune écriture SQLite
+  - Proof: ✓ revue du code `core/database.py` lignes 3112-3220 ; rapport de revue §5
+- [x] Revue indépendante `a2-01/dec-11-review-01` : verdict `PASS WITH RESERVATIONS`
+  - Proof: ✓ `agent-exchange/a2-01/A2-01-DEC-11-IMPLEMENTATION-REVIEW-01-REPORT.md` ; checkpoint END `3614c778`
+- [x] Tests de régression : 121 passed, 0 failed
+  - Proof: ✓ `pytest tests/test_sentinel_consultation.py` (31) + `tests/test_sentinel_findings_list.py` (20) + `tests/test_cli.py -k findings` (70)
+- [x] `git diff --check` propre pour le code Python
+  - Proof: ✓ exit 0
+
+**Réserve documentaire (conservée) :**
+- Le commit d'implémentation `9c8953b` contient un fichier documentaire hors périmètre DEC-11 : `SXAG-OPENCODE-AGENT-ORCHESTRATION-ARCHITECTURE-STUDY-01-REPORT.md` (+341 lignes). Aucune incidence sur le code DEC-11 (`cli.py`, `core/database.py`). Non corrigé dans cette mission (lecture seule, pas de réécriture de l'historique Git).
+
+---
+
+
 ## Tâche en cours
 
-Aucune tâche en cours. La dernière tâche clôturée est `T20` (voir ci-dessous, intégré dans `a4-arena` merge `23a8d04` le 2026-12-20).
+Aucune tâche en cours. La dernière tâche clôturée est `A2-01` (DEC-11, statut CLOSED — PASS WITH RESERVATIONS, 2026-12-25).
 
 ---
 

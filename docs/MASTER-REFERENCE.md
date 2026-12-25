@@ -106,6 +106,18 @@ Ces décisions sont closes et ne peuvent être remises en question sans autorisa
 | D3 : `runtime_id = opencode-desktop-2.5.1`, `adapter_id = opencode-desktop` | Gelée — approbation propriétaire 2026-12-14 (trace historique conservée) |
 | D3 — révision du contrat : `runtime_id = opencode-desktop` stable et contrat fonctionnel version-neutre ; versions observées service/API/CLI enregistrées par tuple ; preuves historiques `desktop-2.5.1` intactes | Approuvée — avenant propriétaire 2026-12-22 (`agent-exchange/ecc-core-editor-adapters/D3-DESKTOP-FREEZE-2.5.1-ADDENDUM-2026-12-22.md`), mission `SXAG-FINAL-UNBLOCK-AND-ACTIVATION-02` |
 
+**Décision DEC-11 — Short ID support for Findings** (décision propriétaire du 2026-12-25, Option 1) :
+
+| Élément | Décision |
+|---|---|
+| Objet | Les commandes `netlab findings show` et `netlab sentinel findings show` acceptent les identifiants courts `FD-XXXXXXXX` (8 caractères hexadécimaux après le préfixe `FD-`, insensible à la casse) en plus des UUID complets. |
+| Implémentation | Branche `a2-01/dec-11-implementation-01`, commit `9c8953beb0e5f3f9df75d85d6ab6811096a33606`, base `a4-arena` `bebf2db4d50b72d3fd945ffa11dee467d4ce77cc`. Fichiers modifiés : `core/database.py` (`sentinel_read_finding()` étendu), `cli.py` (aide de `sentinel_findings_show` mise à jour). |
+| Revue indépendante | Branche `a2-01/dec-11-review-01`, commit `7fab22a`, rapport `agent-exchange/a2-01/A2-01-DEC-11-IMPLEMENTATION-REVIEW-01-REPORT.md`. Verdict : `PASS WITH RESERVATIONS`. |
+| Contrôles de sécurité | SQLite lecture seule (`mode=ro`, `PRAGMA query_only=ON`), profil `sentinel`, filtre `sentinel.*`, exclusion `scan_outcomes`, session mixte, pas d'appel à `resolve_finding_id()` pour Sentinel, contrôles UUID intacts, aucune écriture SQLite. |
+| Tests | 121 tests passés (31 `test_sentinel_consultation.py` + 20 `test_sentinel_findings_list.py` + 70 `test_cli.py -k findings`), 0 échec. |
+| Réserve | Le commit d'implémentation contient un fichier documentaire hors périmètre DEC-11 (`SXAG-OPENCODE-AGENT-ORCHESTRATION-ARCHITECTURE-STUDY-01-REPORT.md`, +341 lignes). Aucune incidence sur le code DEC-11 (`cli.py`, `core/database.py`). |
+| Verdict | `PASS WITH RESERVATIONS` — accepté par le propriétaire, ticket clôturé documentairement. |
+
 **Décision DEC-05 — exécution privilégiée des commandes credentials** (décision propriétaire du 2026-11-21) :
 
 | Élément | Décision |
@@ -145,7 +157,6 @@ Ces identifiants sont cités dans le suivi et les plans TOOL-01. Ils sont **inde
 | **DEC-07** | SCO-02 | non instruite | paquet V2.2 |
 | **DEC-08** | SCO-03 | non instruite | paquet V2.2 |
 | **DEC-09** | SCO-01 | non instruite | paquet V2.2 |
-| **DEC-11** | A2-01 | non instruite | paquet V2.2 |
 | **DEC-12** | OS-01 | non instruite | paquet V2.2 |
 | **DEC-14** | (plan TOOL-01) | non instruite | paquet V2.2 |
 | **DEC-16** | REP-01 | non instruite | paquet V2.2 |
