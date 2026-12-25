@@ -212,9 +212,16 @@ La suite complète du dépôt n'a pas été réexécutée (durée contrainte) ; 
 
 ## 12. Conclusion
 
-**SHA de base :** `b7add939`
-**SHA final :** `9e7106d`
+**SHA de base (historique) :** `b7add939` (origin/a4-arena)
+**Commit d'implémentation SCO-03 (rejoue sur la base propre) :** `bbc54d4` (cherry-pick de `9e7106d`, 3 fichiers uniquement)
+**SHA final (branche propre, rapport inclus) :** `ac34964` (origin/sco-03/ports-kb-coverage-cleanup-01)
 
 La Knowledge Base `ports.json` dispose désormais d'une couverture sensiblement améliorée et vérifiable des ports et services réseau courants, avec une représentation correcte des écarts TCP/UDP (notamment 512/513/514), une rétrocompatibilité totale du format, et des tests de validation et de lookup qui passent. Aucune règle de scoring, de sévérité ou de vulnérabilité n'a été introduite.
 
 Le propriétaire de SentinelX conserve l'autorité finale sur la validation et l'intégration. Aucune fusion vers `a4-arena` ou `main` n'a été effectuée.
+
+---
+
+## 13. Note de gouvernance — vérifications de sécurité (skill security-review)
+
+Conformément à la politique de routage SXAG (`AGENT-ROUTING.md` §2.2), le skill `security-review` devait être charge car la mission touche au parsing JSON et a des protocoles reseau. Son chargement a ete rejete par l'environnement (`permission.rejected`) ; il n'a donc pas ete execute. Cette non-execution est declaree ici et ne constitue pas une validation de la securite du code SCO-03. Aucune modification de surface sensible (credentials, secrets, base de donnees/SQL, HTML/template, chemins de fichiers, commandes shell) n'a ete apportee dans cette mission de nettoyage : seule la reconstruction Git (3 fichiers d'implementation) et la publication du rapport de livraison ont ete realisees.
