@@ -1,0 +1,51 @@
+{
+  "verdict": "APPROVED",
+  "ticket": "NETLAB-SCAN-MODES-IMPL-01",
+  "branch": "feature/scan-modes-01",
+  "iterations": 1,
+  "reviewDoc": "/home/anonymous/sentinelX/agent-exchange/scan-modes/NETLAB-SCAN-MODES-IMPL-01-CODE-REVIEW.md",
+  "findings": [
+    {
+      "id": "CF-01",
+      "severity": "HIGH",
+      "status": "RESOLVED",
+      "description": "run_service_detection_pass() contains no internal confirmation prompt; consent belongs to the caller (pipeline batch consent or auto_scan prompt), per design finding F-08."
+    },
+    {
+      "id": "CF-02",
+      "severity": "HIGH",
+      "status": "RESOLVED",
+      "description": "svc_findings with fresh UUIDs are never persisted; _merge_service_versions() enriches all_tcp_findings via dataclasses.replace() and the final persist keeps original Finding ids, so no orphan rows are created (NF-01)."
+    },
+    {
+      "id": "CF-03",
+      "severity": "HIGH",
+      "status": "RESOLVED",
+      "description": "run_os_detection() returns Optional[str] and never propagates DiscoveryFailed; callers check for None before parsing, the OS timeout stays fixed at 60s with distinct sudo/timeout messages (D-SCAN-MODES-04)."
+    },
+    {
+      "id": "CF-04",
+      "severity": "MEDIUM",
+      "status": "RESOLVED",
+      "description": "active_step is set to services_detection then os_detection for each new pipeline phase and _SCAN_CONFIRM_LABELS carries a readable services_detection label (NF-02); the explicit --os flag is itself the consent, so no extra prompt is shown."
+    },
+    {
+      "id": "CF-05",
+      "severity": "MEDIUM",
+      "status": "RESOLVED",
+      "description": "_run_nmap_svc() accepts a non-zero nmap exit whenever stdout is usable XML and raises TcpScanFailed on empty output, missing nmap or timeout (F-05)."
+    },
+    {
+      "id": "CF-06",
+      "severity": "MEDIUM",
+      "status": "RESOLVED",
+      "description": "auto_scan passes the merged all_findings collection (the _run_pipeline() return value plus deep-pass enrichments) to _update_os_findings(), never result.current_findings (F-07, NF-03)."
+    },
+    {
+      "id": "CF-07",
+      "severity": "NIT",
+      "status": "ACCEPTED",
+      "description": "_run_nmap_svc() keeps English diagnostic messages, matching the neighbouring _run_nmap_tcp_strict runner; user-facing step messages remain French. No corrective impact."
+    }
+  ]
+}
