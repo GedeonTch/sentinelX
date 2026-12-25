@@ -269,6 +269,7 @@ def init_db(session_id: str) -> None:
                 gateway_mac     TEXT NOT NULL DEFAULT '',
                 ports           TEXT NOT NULL DEFAULT '[]',
                 services        TEXT NOT NULL DEFAULT '{}',
+                port_states     TEXT NOT NULL DEFAULT '{}',
                 mac             TEXT,
                 gateway         TEXT,
                 dns             TEXT,
@@ -1666,6 +1667,7 @@ def _open_sentinel_event_connection(network_id: str, subject: str) -> sqlite3.Co
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA journal_mode=WAL")
         conn.execute("PRAGMA foreign_keys=ON")
+        _ensure_baseline_port_states_column(conn)
     except sqlite3.Error as exc:
         if conn is not None:
             conn.close()
@@ -1694,11 +1696,13 @@ def init_sentinel_db(network_id: str) -> None:
                 gateway_mac TEXT NOT NULL DEFAULT '',
                 ports TEXT NOT NULL DEFAULT '[]',
                 services TEXT NOT NULL DEFAULT '{}',
+                port_states TEXT NOT NULL DEFAULT '{}',
                 mac TEXT, gateway TEXT, dns TEXT,
                 last_scan TEXT NOT NULL,
                 FOREIGN KEY (asset_id) REFERENCES assets(id)
             )
         """)
+        _ensure_baseline_port_states_column(conn)
         c.execute("""
             CREATE TABLE IF NOT EXISTS events (
                 id TEXT PRIMARY KEY,
@@ -2144,6 +2148,96 @@ def sentinel_save_asset(
 
 # Sentinel — baseline
 
+# D6 / C3 — persisted per-port TCP states (column baseline.port_states).
+# Canonical JSON object: {"22": {"state": "open", "raw": "open"}, ...}
+# - port keys: canonical decimal 1..65535;
+# - state: open | closed | filtered | uncertain;
+# - raw: optional Nmap raw state (e.g. open|filtered, unfiltered, closed|filtered).
+PORT_STATE_VALUES = frozenset({"open", "closed", "filtered", "uncertain"})
+_MAX_PORT_NUMBER = 65535
+_MAX_RAW_STATE_LENGTH = 64
+
+
+def normalize_port_states(port_states) -> dict:
+    """Validate and canonicalize a port_states mapping (D6/C3).
+
+    Raises ValueError for any invalid port number, state, raw state or
+    unexpected key. Never coerces an unknown state to open or closed.
+    """
+    if port_states is None:
+        return {}
+    if not isinstance(port_states, dict):
+        raise ValueError("port_states must be a mapping")
+    normalized: dict = {}
+    for raw_port, entry in port_states.items():
+        if isinstance(raw_port, bool):
+            raise ValueError("invalid port number")
+        if isinstance(raw_port, int):
+            port = raw_port
+        elif isinstance(raw_port, str):
+            if (
+                not raw_port.isascii()
+                or not raw_port.isdigit()
+                or len(raw_port) > 5
+                or raw_port.startswith("0")
+            ):
+                raise ValueError("invalid port number in port_states")
+            port = int(raw_port)
+        else:
+            raise ValueError("invalid port number in port_states")
+        if not 1 <= port <= _MAX_PORT_NUMBER:
+            raise ValueError("port number out of range in port_states")
+        if not isinstance(entry, dict):
+            raise ValueError("port_states entry must be a mapping")
+        if set(entry) - {"state", "raw"}:
+            raise ValueError("unknown key in port_states entry")
+        state = entry.get("state")
+        if state not in PORT_STATE_VALUES:
+            raise ValueError("invalid state in port_states")
+        item = {"state": state}
+        if "raw" in entry:
+            raw = entry["raw"]
+            if (
+                not isinstance(raw, str)
+                or not raw
+                or len(raw) > _MAX_RAW_STATE_LENGTH
+                or any(ord(ch) < 32 or ord(ch) > 126 for ch in raw)
+            ):
+                raise ValueError("invalid raw state in port_states")
+            item["raw"] = raw
+        normalized[str(port)] = item
+    return normalized
+
+
+def serialize_port_states(port_states) -> str:
+    """Validate and serialize port_states to its canonical JSON string."""
+    return json.dumps(normalize_port_states(port_states), sort_keys=True)
+
+
+def parse_port_states(raw) -> dict:
+    """Parse and strictly validate a stored port_states value."""
+    if raw is None or raw == "":
+        return {}
+    if isinstance(raw, dict):
+        return normalize_port_states(raw)
+    if not isinstance(raw, str):
+        raise ValueError("port_states must be a JSON object string")
+    try:
+        data = json.loads(raw)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("port_states is not valid JSON") from exc
+    return normalize_port_states(data)
+
+
+def _ensure_baseline_port_states_column(conn: sqlite3.Connection) -> None:
+    """Add baseline.port_states to an existing database (additive, repeatable)."""
+    columns = {row[1] for row in conn.execute("PRAGMA table_info(baseline)").fetchall()}
+    if columns and "port_states" not in columns:
+        conn.execute(
+            "ALTER TABLE baseline ADD COLUMN port_states TEXT NOT NULL DEFAULT '{}'"
+        )
+
+
 def sentinel_save_baseline_entry(
     network_id: str, entry_id: str, asset_id: str,
     target_network: str, gateway_ip: str, gateway_mac: str,
@@ -2181,6 +2275,7 @@ def sentinel_get_baseline_entries(
         for row in rows:
             d = dict(row)
             d["ports"] = json.loads(d.get("ports", "[]"))
+            d["port_states"] = parse_port_states(d.get("port_states", "{}"))
             result.append(d)
         return result
     finally:
@@ -2337,10 +2432,12 @@ def sentinel_replace_baseline(
             asset_id = _reuse_or_create_asset(conn, entry["ip"], previous.get(entry["ip"]), mac, scan_time)
             conn.execute(
                 """INSERT INTO baseline
-                   (id,asset_id,target_network,gateway_ip,gateway_mac,ports,services,mac,last_scan)
-                   VALUES (?,?,?,?,?,?,?,?,?)""",
+                   (id,asset_id,target_network,gateway_ip,gateway_mac,ports,services,port_states,mac,last_scan)
+                   VALUES (?,?,?,?,?,?,?,?,?,?)""",
                 (str(uuid.uuid4()), asset_id, target_network, gateway_ip, gateway_mac,
-                 json.dumps(entry["ports"]), "{}", mac, scan_time),
+                 json.dumps(entry["ports"]), "{}",
+                 serialize_port_states(entry.get("port_states") or {}),
+                 mac, scan_time),
             )
         if replace:
             # Historical assets (no baseline row left) are never active. Their
@@ -2419,10 +2516,12 @@ def sentinel_upsert_baseline_entries(
             )
             conn.execute(
                 """INSERT INTO baseline
-                   (id,asset_id,target_network,gateway_ip,gateway_mac,ports,services,mac,last_scan)
-                   VALUES (?,?,?,?,?,?,?,?,?)""",
+                   (id,asset_id,target_network,gateway_ip,gateway_mac,ports,services,port_states,mac,last_scan)
+                   VALUES (?,?,?,?,?,?,?,?,?,?)""",
                 (str(uuid.uuid4()), asset_id, target_network, gateway_ip, gateway_mac,
-                 json.dumps(entry["ports"]), "{}", mac, scan_time),
+                 json.dumps(entry["ports"]), "{}",
+                 serialize_port_states(entry.get("port_states") or {}),
+                 mac, scan_time),
             )
         if context_record is not None:
             _create_sentinel_context_tables(conn.cursor())

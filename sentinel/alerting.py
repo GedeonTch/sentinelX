@@ -143,6 +143,11 @@ def _detail_extras(change: NetworkChange) -> dict:
         extras["initial_ports_known"] = change.initial_ports_known
     if change.port is not None:
         extras["port"] = change.port
+    # D6/C3: contextualized new_port carries its known previous/current state.
+    if change.previous_state is not None:
+        extras["previous_state"] = change.previous_state
+    if change.current_state is not None:
+        extras["current_state"] = change.current_state
     return extras
 
 

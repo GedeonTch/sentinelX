@@ -41,6 +41,8 @@ import typer
 
 from core.database import (
     SentinelStorageError,
+    normalize_port_states,
+    serialize_port_states,
     _open_sentinel_event_connection,  # R3: atomic recovery
     _reuse_or_create_asset,           # R3: atomic recovery
     _sentinel_storage_error,          # R3: atomic recovery
@@ -171,6 +173,70 @@ class BaselineEntry:
     mac: str
     ports: List[int]
     last_scan: str
+    # D6/C3: explicit per-port TCP states persisted in baseline.port_states.
+    port_states: Dict[str, dict] = field(default_factory=dict)
+
+
+_PORT_STATE_NAMES = {
+    "OPEN": "open",
+    "CLOSED": "closed",
+    "FILTERED": "filtered",
+    "UNCERTAIN": "uncertain",
+}
+
+
+def _normalized_state_name(state) -> str:
+    """Map a PortState enum to its persisted C3 normalized name."""
+    return _PORT_STATE_NAMES.get(getattr(state, "name", ""), "uncertain")
+
+
+def port_states_from_observation(observation) -> Dict[str, dict]:
+    """Build the persisted C3 port_states from a complete TCP observation.
+
+    Only ports explicitly attributed by the Nmap XML (explicit <port> or
+    <extrareasons ports="...">) are stored. States derived from an aggregated
+    <extraports> count are never assigned to an individual port number.
+    """
+    states = getattr(observation, "states", None) or {}
+    explicit = getattr(observation, "explicit_ports", None)
+    if explicit is None:
+        explicit = frozenset(states)
+    raw_states = getattr(observation, "raw_states", None) or {}
+    result: Dict[str, dict] = {}
+    for port in sorted(explicit):
+        state = states.get(port)
+        if state is None:
+            continue
+        item = {"state": _normalized_state_name(state)}
+        raw = raw_states.get(port)
+        if isinstance(raw, str) and raw:
+            item["raw"] = raw
+        result[str(int(port))] = item
+    return normalize_port_states(result)
+
+
+def port_states_from_entry(entry: "BaselineEntry") -> Dict[int, str]:
+    """Return known per-port states of a baseline entry, keyed by int port.
+
+    Legacy records without port_states keep their historical meaning: a port
+    listed in ``ports`` is OPEN. No other state is invented.
+    """
+    states: Dict[int, str] = {}
+    for raw_port, item in (getattr(entry, "port_states", None) or {}).items():
+        try:
+            normalized = normalize_port_states({raw_port: item})
+        except ValueError:
+            continue
+        for port_key, canonical in normalized.items():
+            states[int(port_key)] = canonical["state"]
+    for port in getattr(entry, "ports", None) or []:
+        try:
+            port_int = int(port)
+        except (TypeError, ValueError):
+            continue
+        if 1 <= port_int <= 65535:
+            states.setdefault(port_int, "open")
+    return states
 
 
 # ---------------------------------------------------------------------------
@@ -731,6 +797,7 @@ def get_baseline(
             mac=row.get("asset_mac") or "",
             ports=row.get("ports", []),
             last_scan=row["last_scan"],
+            port_states=dict(row.get("port_states") or {}),
         )
     return result
 
@@ -790,6 +857,7 @@ def store_recovered_host_baseline(
     ports: List[int],
     last_scan: Optional[str] = None,
     initialization_event: Optional[dict] = None,
+    port_states: Optional[dict] = None,
 ) -> None:
     """Persist the first complete baseline of a previously deferred host.
 
@@ -802,11 +870,13 @@ def store_recovered_host_baseline(
     """
     if ports is None:
         raise ValueError("a deferred host baseline needs a complete port list")
+    states = normalize_port_states(port_states or {})
     scan_time = last_scan or datetime.datetime.now(timezone.utc).isoformat()
 
     if initialization_event is None:
         entries = [{"ip": ip, "mac": _get_arp_mac(ip),
-                    "ports": list(ports), "last_scan": scan_time}]
+                    "ports": list(ports), "port_states": states,
+                    "last_scan": scan_time}]
         started = datetime.datetime.now(timezone.utc)
         context = build_baseline_context(
             network_id=network_id,
@@ -854,11 +924,12 @@ def store_recovered_host_baseline(
         )
         conn.execute(
             "INSERT INTO baseline "
-            "(id,asset_id,target_network,gateway_ip,gateway_mac,ports,services,mac,last_scan) "
-            "VALUES (?,?,?,?,?,?,?,?,?)",
+            "(id,asset_id,target_network,gateway_ip,gateway_mac,ports,services,port_states,mac,last_scan) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?)",
             (str(uuid.uuid4()), asset_id,
              identity.target_network, identity.gateway_ip, identity.gateway_mac,
-             json.dumps(list(ports)), "{}", mac, scan_time),
+             json.dumps(list(ports)), "{}", serialize_port_states(states),
+             mac, scan_time),
         )
         ev = initialization_event
         conn.execute(
@@ -940,7 +1011,7 @@ def learn_baseline(
         bool: True if at least one host was stored and monitoring may start
               (possibly degraded). False when no usable observation exists.
     """
-    from detect.tcp_scan import parse_sentinel_open_ports
+    from detect.tcp_scan import parse_sentinel_tcp_observation
     from recon.device_fingerprint import DiscoveryFailed
 
     display(f"[cyan]Learning baseline for {identity}...[/cyan]")
@@ -970,14 +1041,16 @@ def learn_baseline(
     retained_entries: List[dict] = []
     deferred_ips: List[str] = []
     for ip in active_ips:
-        ports = parse_sentinel_open_ports(
+        observation = parse_sentinel_tcp_observation(
             _run_nmap_tcp(ip, "normal", SENTINEL_TCP_PORTS), ip, SENTINEL_TCP_PORTS,
         )
-        if ports is not None:
+        if observation is not None:
+            ports = observation.ports
             successful_entries.append({
                 "ip": ip,
                 "mac": _get_arp_mac(ip),
                 "ports": ports,
+                "port_states": port_states_from_observation(observation),
                 "last_scan": now,
             })
             display(f"  [dim]{ip:15} — {len(ports)} port(s)[/dim]")
@@ -989,6 +1062,7 @@ def learn_baseline(
                 "ip": ip,
                 "mac": old.mac,
                 "ports": list(old.ports or []),
+                "port_states": dict(old.port_states or {}),
                 "last_scan": old.last_scan,
             })
             display(
@@ -1026,6 +1100,7 @@ def learn_baseline(
                 "ip": ip,
                 "mac": old.mac,
                 "ports": list(old.ports or []),
+                "port_states": dict(old.port_states or {}),
                 "last_scan": old.last_scan,
             })
         if preserved_entries:
