@@ -847,7 +847,7 @@ Aucune tâche non commencée dans ce périmètre.
 | A2-01 | Résolution d'identifiants incohérente | P2 | Proposition ; décision requise | DEC-11 |
 | DOC-01 | HEAD déclaré obsolète, commits non consignés, CONFIDENCE-CLI | P2 | Étape 0 (hors séquence technique) ; **volet suivi réconcilié le 2026-11-21** ; volet `docs/MASTER-REFERENCE.md` non modifié par cette mission | DEC-02 (approuvée) |
 | CRED-03 | Message de coffre incomplet | P3 | Proposition | — |
-| SCO-03 | Ports 512–514 sans règle | P3 | Décision produit | DEC-08 |
+| SCO-03 | Ports 512–514 sans règle | P3 | **CLOSED — PASS WITH RESERVATIONS (intégré à `a4-arena` le 2026-12-25, commit d'intégration `3621e35c0df1b14eb726b5ee38207a30653508e5`)** : code corrigé `2134ed8c08caae2f28c1b202fd4fa5ff99b06ab1` (`sco-03/review-corrections-01` @ `a8a77da53d70ee7471ef721fd3594bc33b70caf2`) ; contre-vérification indépendante `PASS` (`sco-03/review-corrections-verification-02` @ `4f79adad5263c8d72f7e6cfc1380f8978773b499`) ; tests intégrés 39 + 357 = 396 passed ; réserve R-09 maintenue (`knowledge/ports.json` et `knowledge/ports_lookup.py` non connectés au pipeline de production) ; rapport : `agent-exchange/sco-03/SCO-03-FINAL-CLOSURE-REPORT.md` | DEC-08 |
 | VERIFY-01 | Findings `sentinel.*` en PARTIAL « Unsupported module » | P3 | Décision | — |
 | DOC-02 | Chemins et casse (`.cursor/rules/sentinelX.mdc`) | P3 | Proposition | — |
 | A2-02 | Nom de commande « rescan findings » (documentation) | P3 | Proposition | — |

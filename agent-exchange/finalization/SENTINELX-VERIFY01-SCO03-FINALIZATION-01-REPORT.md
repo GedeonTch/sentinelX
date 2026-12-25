@@ -15,31 +15,42 @@ Finalisation combinée de VERIFY-01 et SCO-03 sur `a4-arena`, sans toucher à `m
 - Statut final : **VERIFY-01 — CLOSED — PASS WITH RESERVATIONS**.
 - Réserve conservée : absence de validation Nmap réelle en laboratoire (acceptée par le propriétaire).
 
-## 3. SCO-03 — Correction disponible, intégration différée
+## 3. SCO-03 — Intégré et clôturé
 
-- Branche de correction : `sco-03/review-corrections-01` @ `2134ed8c08caae2f28c1b202fd4fa5ff99b06ab1` (HEAD confirmé).
-- Branche et rapport de contre-vérification annoncés (`sco-03/review-corrections-verification-01` /
-  `SCO-03-REVIEW-CORRECTIONS-VERIFICATION-01-REPORT.md`) : **introuvables** sur `origin` et localement.
-- Aucune intégration de SCO-03 dans `a4-arena`.
-- Aucune déclaration de clôture technique définitive.
-- Aucun audit ni correction relancé ; corrections et rapports existants conservés.
-- Blocage précis : la contre-vérification indépendante doit être republiée ou réexécutée
-  par un agent différent de l'implémenteur avant intégration.
-- Statut : **SCO-03 — EN ATTENTE DE PREUVE INDÉPENDANTE** (correction disponible).
+- Branche de correction : `sco-03/review-corrections-01` @ `a8a77da53d70ee7471ef721fd3594bc33b70caf2` ;
+  code corrigé examiné : `2134ed8c08caae2f28c1b202fd4fa5ff99b06ab1`.
+- Contre-vérification indépendante publiée et vérifiée :
+  `sco-03/review-corrections-verification-02` @ `4f79adad5263c8d72f7e6cfc1380f8978773b499`
+  (parent `2134ed8c08caae2f28c1b202fd4fa5ff99b06ab1`), rapport
+  `agent-exchange/sco-03/SCO-03-REVIEW-CORRECTIONS-VERIFICATION-02-REPORT.md`
+  (blob `af0d9baae8e4b100baa24d5f9c95186623ccb1d7`). Verdict indépendant : `PASS`.
+- Intégration dans `a4-arena` par merge non destructif depuis la worktree
+  `sco-03/integration-closure-01` : commit d'intégration
+  `3621e35c0df1b14eb726b5ee38207a30653508e5` (parents
+  `366ed1808bdc235a56979228340d8ebfc9157416` et
+  `4f79adad5263c8d72f7e6cfc1380f8978773b499`).
+- Tests réels exécutés sur l'arbre intégré : **39 passed** (tests dédiés ports) +
+  **357 passed** (non-régression) = **396 passed**, aucun échec ; `git diff --check` propre.
+- Réserve R-09 maintenue : `knowledge/ports.json` et `knowledge/ports_lookup.py`
+  ne sont pas intégrés à un consommateur du pipeline de production.
+- Rapport de clôture : `agent-exchange/sco-03/SCO-03-FINAL-CLOSURE-REPORT.md`.
+- Statut final : **SCO-03 — CLOSED — PASS WITH RESERVATIONS** — `INTEGRATED ON a4-arena`.
 
 ## 4. Protections respectées
 
 - Aucun changement sur `main`.
-- Aucun merge de SCO-03.
-- Aucun force-push.
+- Intégration SCO-03 limitée à `a4-arena`, par merge non destructif dans une worktree isolée.
+- Aucun force-push, aucun reset destructif.
 - Aucune modification de `feature/scan-modes-01`.
 - `stash@{0}` non touché.
+- Branches sources SCO-03 et configuration OpenCode inchangées.
 - Toutes les opérations dans des worktrees isolées.
 
 ## 5. Verdict de la mission
 
-La mission combinée n'est **pas** entièrement terminée : VERIFY-01 est clôturé et intégré ;
-SCO-03 reste prêt pour sa finalisation ultérieure, en attente de son rapport indépendant vérifiable.
+La mission combinée est **entièrement terminée** : VERIFY-01 et SCO-03 sont
+intégrés et clôturés dans `a4-arena`, avec leurs réserves explicites maintenues.
+Aucune modification de `main`.
 
 ---
 
