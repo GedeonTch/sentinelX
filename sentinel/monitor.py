@@ -63,6 +63,8 @@ class HostTcpObservation:
     ip: str
     ports: Optional[List[int]]
     states: Optional[Dict[int, TcpPortState]] = None  # A1 TCP-02
+    raw_states: Optional[Dict[int, str]] = None        # D6/C3
+    explicit_ports: Optional[frozenset] = None          # D6/C3
 
 
 @dataclass
@@ -90,6 +92,11 @@ class NetworkChange:
     # D5-B: transient proof marker. True only when the state-aware path
     # explicitly observed TcpPortState.CLOSED twice; never persisted itself.
     closure_confirmed: bool = False
+    # D6/C3: previous/current known TCP state for a contextualized new_port.
+    previous_state: Optional[str] = None
+    current_state: Optional[str] = None
+    # D6/C3: per-port states of a deferred host's first complete observation.
+    initial_port_states: Optional[dict] = None
 
 
 @dataclass
@@ -328,7 +335,10 @@ def _get_host_tcp_observation(
         if obs.status != "COMPLETE" or obs.ports != ports:
             # The detailed parse must also prove a complete observation.
             return HostTcpObservation(ip=ip, ports=None)
-        return HostTcpObservation(ip=ip, ports=obs.ports, states=obs.states)
+        return HostTcpObservation(
+            ip=ip, ports=obs.ports, states=obs.states,
+            raw_states=obs.raw_states, explicit_ports=obs.explicit_ports,
+        )
     except Exception:
         # Any error → INCOMPLETE; never fall back to a previous scan result
         return HostTcpObservation(ip=ip, ports=None)

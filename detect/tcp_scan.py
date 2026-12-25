@@ -45,7 +45,7 @@ import shlex
 import subprocess
 import uuid
 import xml.etree.ElementTree as ET
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Tuple
 
 import typer
@@ -133,6 +133,11 @@ class HostTcpObservation:
     """
     status: str                       # "COMPLETE" or "INCOMPLETE"
     states: Dict[int, PortState]      # port → PortState (populated when COMPLETE)
+    # D6/C3: raw Nmap state and ports explicitly attributed by the XML (explicit
+    # <port> or <extrareasons ports="...">). Count-only <extraports> groups are
+    # never included in explicit_ports.
+    raw_states: Dict[int, str] = field(default_factory=dict)
+    explicit_ports: frozenset = field(default_factory=frozenset)
 
     @property
     def open_ports(self) -> List[int]:
@@ -151,8 +156,18 @@ class HostTcpObservation:
         return cls(status="INCOMPLETE", states={})
 
     @classmethod
-    def complete(cls, states: Dict[int, PortState]) -> "HostTcpObservation":
-        return cls(status="COMPLETE", states=states)
+    def complete(
+        cls,
+        states: Dict[int, PortState],
+        raw_states: Optional[Dict[int, str]] = None,
+        explicit_ports=None,
+    ) -> "HostTcpObservation":
+        return cls(
+            status="COMPLETE",
+            states=states,
+            raw_states=dict(raw_states or {}),
+            explicit_ports=frozenset(explicit_ports or ()),
+        )
 
 
 def _parse_extrareasons_ports(extrareasons_elem: ET.Element) -> Optional[frozenset]:
@@ -184,6 +199,8 @@ def _parse_host_tcp_states(
         return HostTcpObservation.incomplete()
 
     states: Dict[int, PortState] = {}
+    raw_states: Dict[int, str] = {}
+    explicitly_attributed: set = set()
 
     # P1 / P2 — explicit <port> elements
     for port_elem in ports_elem.findall("port"):
@@ -209,6 +226,9 @@ def _parse_host_tcp_states(
         else:
             # P2 / P4-style: open|filtered, unfiltered, unknown, etc. → UNCERTAIN
             states[portid] = PortState.UNCERTAIN
+        explicitly_attributed.add(portid)
+        if raw_state:
+            raw_states[portid] = raw_state
 
     # Ports not yet assigned come from <extraports> groups
     unassigned = expected - frozenset(states.keys())
@@ -256,6 +276,9 @@ def _parse_host_tcp_states(
                 if p in states:
                     return HostTcpObservation.incomplete()  # P7
                 states[p] = group_port_state
+                explicitly_attributed.add(p)
+                if group_state_raw:
+                    raw_states[p] = group_state_raw
             unassigned -= explicit_ports
         else:
             # P5 / P6: no explicit port list in this group
@@ -297,7 +320,9 @@ def _parse_host_tcp_states(
     if unassigned:
         return HostTcpObservation.incomplete()
 
-    return HostTcpObservation.complete(states)
+    return HostTcpObservation.complete(
+        states, raw_states=raw_states, explicit_ports=explicitly_attributed,
+    )
 
 
 class TcpScanFailed(Exception):
@@ -1105,26 +1130,18 @@ def _expand_port_spec(spec: Optional[str]) -> Optional[frozenset]:
     return frozenset(ports)
 
 
-def parse_sentinel_open_ports(
+def parse_sentinel_tcp_observation(
     xml_output: Optional[str],
     target: str,
     expected_ports: str,
-) -> Optional[List[int]]:
-    """Return the open TCP ports of a proven complete scan of ``target``, else None.
+) -> Optional[HostTcpObservation]:
+    """Return the complete TCP observation of ``target``, else None.
 
-    Sentinel contract. ``[]`` means the scan is proven complete and no port is
-    open. ``None`` means the port state is unknown: no output, invalid or
-    incomplete XML, several hosts, another address, a scan of a port set other
-    than ``expected_ports``, or any failed validation of _check_tcp_xml. ``None``
-    is never read as zero open ports. The shared parser _parse_tcp_xml is not
-    changed for other callers.
-
-    Args:
-        xml_output:     Raw nmap XML, or None.
-        target:         IP that was scanned.
-        expected_ports: The nmap port list that was requested, e.g.
-                        ``"1-1024,3389,5432"``. The XML must have scanned exactly
-                        this set: scaninfo services and numservices must agree.
+    Same acceptance gate as ``parse_sentinel_open_ports`` (complete run, one
+    host, requested address and port set, every planned port attributed once).
+    The returned observation carries the per-port states, the raw Nmap states
+    and the set of ports explicitly attributed by the XML (D6/C3). ``None``
+    means the port state is unknown, never an empty observation.
     """
     expected = _expand_port_spec(expected_ports)
     if expected is None:
@@ -1152,7 +1169,34 @@ def parse_sentinel_open_ports(
         obs = _parse_host_tcp_states(hosts[0], expected)
     except (TcpScanFailed, ET.ParseError, ValueError):
         return None
-    return obs.ports
+    if obs.status != "COMPLETE":
+        return None
+    return obs
+
+
+def parse_sentinel_open_ports(
+    xml_output: Optional[str],
+    target: str,
+    expected_ports: str,
+) -> Optional[List[int]]:
+    """Return the open TCP ports of a proven complete scan of ``target``, else None.
+
+    Sentinel contract. ``[]`` means the scan is proven complete and no port is
+    open. ``None`` means the port state is unknown: no output, invalid or
+    incomplete XML, several hosts, another address, a scan of a port set other
+    than ``expected_ports``, or any failed validation of _check_tcp_xml. ``None``
+    is never read as zero open ports. The shared parser _parse_tcp_xml is not
+    changed for other callers.
+
+    Args:
+        xml_output:     Raw nmap XML, or None.
+        target:         IP that was scanned.
+        expected_ports: The nmap port list that was requested, e.g.
+                        ``"1-1024,3389,5432"``. The XML must have scanned exactly
+                        this set: scaninfo services and numservices must agree.
+    """
+    observation = parse_sentinel_tcp_observation(xml_output, target, expected_ports)
+    return observation.ports if observation is not None else None
 
 
 def _extract_service(

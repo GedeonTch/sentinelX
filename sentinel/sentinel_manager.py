@@ -73,6 +73,8 @@ from sentinel.baseline import (
     detect_network_identity,
     get_baseline,
     learn_baseline,
+    port_states_from_entry,
+    port_states_from_observation,
     resolve_network_identity,
     store_recovered_host_baseline,
 )
@@ -352,6 +354,8 @@ class NetworkState:
     scan_degraded_active: bool = False    # never restored (§9.8)
     # Monitored CIDR, needed by the L2 classification. Set by _start_owned.
     target_network: str = ""
+    # D6/C3: last known TCP state per host/port (baseline, then observations).
+    port_states: Dict[str, Dict[int, str]] = field(default_factory=dict)
 
 
 def _rebuild_transition_state(network_id: str, baseline: Dict[str, BaselineEntry]) -> Optional[NetworkState]:
@@ -383,6 +387,7 @@ def _rebuild_transition_state(network_id: str, baseline: Dict[str, BaselineEntry
         state.ports_initialized[ip] = True
         state.initial_ports[ip] = ports
         state.open_ports[ip] = set(ports)
+        state.port_states[ip] = port_states_from_entry(entry)
 
     for event in events:
         kind = event.get("type")
@@ -396,6 +401,7 @@ def _rebuild_transition_state(network_id: str, baseline: Dict[str, BaselineEntry
                 state.ports_initialized[ip] = True
                 state.initial_ports[ip] = ports
                 state.open_ports[ip] = set(ports)
+                state.port_states[ip] = {p: "open" for p in ports}
                 state.deferred_initialization.discard(ip)
             else:
                 state.ports_initialized[ip] = False
@@ -423,13 +429,20 @@ def _rebuild_transition_state(network_id: str, baseline: Dict[str, BaselineEntry
             state.ports_initialized[ip] = True
             state.initial_ports[ip] = ports
             state.open_ports[ip] = set(ports)
+            state.port_states[ip] = {p: "open" for p in ports}
             state.deferred_initialization.discard(ip)
         elif kind == "new_port" and ip and port is not None:
             state.open_ports.setdefault(ip, set()).add(port)
             state.notified_port_not_open.get(ip, set()).discard(port)
+            current = details.get("current_state") or "open"
+            if current in ("open", "closed", "filtered", "uncertain"):
+                state.port_states.setdefault(ip, {})[port] = current
         elif kind == "port_not_open" and ip and port is not None:
             state.open_ports.setdefault(ip, set()).discard(port)
             state.notified_port_not_open.setdefault(ip, set()).add(port)
+            proof = details.get("proof")
+            if isinstance(proof, dict) and proof.get("observed") == "closed":
+                state.port_states.setdefault(ip, {})[port] = "closed"
         elif kind == "host_not_observed" and ip:
             state.host_not_observed.add(ip)
         elif kind == "host_recovered" and ip:
@@ -477,6 +490,49 @@ def _is_l2_direct(ip: str, target_network: str) -> bool:
     return _classify_host(ip, target_network) == "l2_direct"
 
 
+_TCP_STATE_NAMES = {
+    TcpPortState.OPEN: "open",
+    TcpPortState.CLOSED: "closed",
+    TcpPortState.FILTERED: "filtered",
+    TcpPortState.UNCERTAIN: "uncertain",
+}
+
+_CONTEXTUAL_PREVIOUS_STATES = frozenset({"filtered", "uncertain", "closed"})
+
+
+def _tcp_state_name(port_state) -> str:
+    """Normalized persisted name of a per-port PortState."""
+    return _TCP_STATE_NAMES.get(port_state, "uncertain")
+
+
+def _initial_port_states(observed) -> Optional[dict]:
+    """Persisted C3 states for a host whose first complete scan is available."""
+    if observed is None or getattr(observed, "states", None) is None:
+        return None
+    try:
+        return port_states_from_observation(observed)
+    except ValueError:
+        return None
+
+
+def _opening_evidence(ip: str, port: int, previous_state: Optional[str]) -> str:
+    """Evidence of a new_port, enriched when the previous state is known (C3)."""
+    base = f"Port {port}/tcp open on {ip} in a complete TCP scan."
+    if previous_state == "filtered":
+        return base + (
+            f" Port previously observed filtered on {ip}; "
+            "this opening is not a certain prior opening."
+        )
+    if previous_state == "uncertain":
+        return base + (
+            f" Port previously observed in an uncertain state on {ip}; "
+            "this opening is not a certain prior opening."
+        )
+    if previous_state == "closed":
+        return base + f" Port previously observed closed on {ip}; real state transition."
+    return base
+
+
 def _normalize_and_filter(observations: CycleObservations, state: NetworkState) -> List[NetworkChange]:
     """Four ordered steps (§9.5). Updates the memory state before anything is persisted."""
     changes: List[NetworkChange] = []
@@ -493,10 +549,16 @@ def _normalize_and_filter(observations: CycleObservations, state: NetworkState) 
         changes.append(change)
         if change.initial_ports_known:
             ports = list(change.initial_ports or [])
+            observed = observations.tcp_observations.get(ip)
             state.ports_initialized[ip] = True
             state.initial_ports[ip] = ports
             state.open_ports[ip] = set(ports)
             state.deferred_initialization.discard(ip)
+            state.port_states[ip] = (
+                {int(p): _tcp_state_name(s) for p, s in observed.states.items()}
+                if observed is not None and observed.states is not None
+                else {p: "open" for p in ports}
+            )
             changes.append(NetworkChange(
                 change_type="host_ports_initialized",
                 asset_ip=ip,
@@ -504,6 +566,7 @@ def _normalize_and_filter(observations: CycleObservations, state: NetworkState) 
                 evidence=f"First complete TCP scan of {ip}: {len(ports)} open port(s).",
                 initial_ports=ports,
                 initial_ports_known=True,
+                initial_port_states=_initial_port_states(observed),
             ))
         else:
             state.ports_initialized[ip] = False
@@ -522,6 +585,11 @@ def _normalize_and_filter(observations: CycleObservations, state: NetworkState) 
         state.initial_ports[ip] = ports
         state.open_ports[ip] = set(ports)
         state.deferred_initialization.discard(ip)
+        state.port_states[ip] = (
+            {int(p): _tcp_state_name(s) for p, s in observed.states.items()}
+            if observed.states is not None
+            else {p: "open" for p in ports}
+        )
         changes.append(NetworkChange(
             change_type="host_ports_initialized",
             asset_ip=ip,
@@ -529,6 +597,7 @@ def _normalize_and_filter(observations: CycleObservations, state: NetworkState) 
             evidence=f"First complete TCP scan of {ip}: {len(ports)} open port(s).",
             initial_ports=ports,
             initial_ports_known=True,
+            initial_port_states=_initial_port_states(observed),
         ))
 
     changes.extend(_compute_port_transitions(observations, state))
@@ -578,6 +647,8 @@ def _compute_port_transitions(observations: CycleObservations, state: NetworkSta
         known_open = state.open_ports.setdefault(ip, set())
         per_port_states = getattr(observed, "states", None)
 
+        previous_states = state.port_states.setdefault(ip, {})
+
         if per_port_states is not None:
             # ── State-aware path (TCP-02) ─────────────────────────────────────
             all_relevant = known_open | {
@@ -585,18 +656,24 @@ def _compute_port_transitions(observations: CycleObservations, state: NetworkSta
             }
             for port in sorted(all_relevant):
                 port_state = per_port_states.get(port, TcpPortState.UNCERTAIN)
+                previous_state = previous_states.get(port)
 
                 if port_state is TcpPortState.OPEN:
                     counts.pop(port, None)
                     if port not in known_open:
                         known_open.add(port)
                         state.notified_port_not_open.get(ip, set()).discard(port)
+                        contextual = previous_state in _CONTEXTUAL_PREVIOUS_STATES
                         changes.append(NetworkChange(
                             change_type="new_port",
                             asset_ip=ip,
                             detail=f"port {port} opened",
-                            evidence=f"Port {port}/tcp open on {ip} in a complete TCP scan.",
+                            evidence=_opening_evidence(
+                                ip, port, previous_state if contextual else None,
+                            ),
                             port=port,
+                            previous_state=previous_state if contextual else None,
+                            current_state="open" if contextual else None,
                         ))
 
                 elif port_state is TcpPortState.CLOSED and port in known_open:
@@ -624,6 +701,13 @@ def _compute_port_transitions(observations: CycleObservations, state: NetworkSta
                     # FILTERED, UNCERTAIN, or absent -> reset counter (R3/R4/R5/D-A1)
                     counts.pop(port, None)
 
+            for port in all_relevant:
+                previous_states[port] = _tcp_state_name(
+                    per_port_states.get(port, TcpPortState.UNCERTAIN)
+                )
+            for port, port_state in per_port_states.items():
+                previous_states[port] = _tcp_state_name(port_state)
+
         else:
             # ── Legacy / backward-compatible path ─────────────────────────────
             present = set(observed.ports)
@@ -632,13 +716,20 @@ def _compute_port_transitions(observations: CycleObservations, state: NetworkSta
                 if port not in known_open:
                     known_open.add(port)
                     state.notified_port_not_open.get(ip, set()).discard(port)
+                    previous_state = previous_states.get(port)
+                    contextual = previous_state in _CONTEXTUAL_PREVIOUS_STATES
                     changes.append(NetworkChange(
                         change_type="new_port",
                         asset_ip=ip,
                         detail=f"port {port} opened",
-                        evidence=f"Port {port}/tcp open on {ip} in a complete TCP scan.",
+                        evidence=_opening_evidence(
+                            ip, port, previous_state if contextual else None,
+                        ),
                         port=port,
+                        previous_state=previous_state if contextual else None,
+                        current_state="open" if contextual else None,
                     ))
+                previous_states[port] = "open"
             for port in sorted(known_open - present):
                 count = counts.get(port, 0) + 1
                 counts[port] = count
@@ -831,6 +922,7 @@ def _do_check(
                     network_id, identity, change.asset_ip,
                     list(change.initial_ports),
                     initialization_event=init_ev,
+                    port_states=change.initial_port_states,
                 )
                 # The event is already durable: process_changes() must use this
                 # identity/timestamp and never persist a second copy.
