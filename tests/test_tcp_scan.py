@@ -1457,3 +1457,185 @@ class TestTcpScanUserMessages:
             assert _run_nmap_tcp("192.168.1.1", "normal", "1-1024") is None
         messages = [str(call.args[0]) for call in display_mock.call_args_list]
         assert any("nmap TCP scan timed out" in m for m in messages)
+
+
+# ---------------------------------------------------------------------------
+# NETLAB-SCAN-MODES-IMPL-01 — optional service detection (T01/T02/T03)
+# ---------------------------------------------------------------------------
+class TestScanModesProfileFlags:
+    """T01/T02: the standard scan no longer carries -sV (D-SCAN-MODES-01)."""
+
+    def test_scan_no_sv_in_profile_flags(self):
+        assert all("-sV" not in flags for flags in PROFILE_FLAGS.values())
+
+    def test_scan_no_version_intensity_in_profile_flags(self):
+        assert all("--version-intensity" not in flags for flags in PROFILE_FLAGS.values())
+
+    def test_timing_and_technique_flags_preserved(self):
+        assert "-T3" in PROFILE_FLAGS["normal"]
+        assert "-sS" in PROFILE_FLAGS["stealth"] and "-T2" in PROFILE_FLAGS["stealth"]
+        assert "-T4" in PROFILE_FLAGS["aggressive"]
+
+    def test_service_detection_flags_define_every_profile(self):
+        from detect.tcp_scan import SERVICE_DETECTION_FLAGS
+        assert set(SERVICE_DETECTION_FLAGS) == set(PROFILE_FLAGS)
+        for flags in SERVICE_DETECTION_FLAGS.values():
+            assert "-sV" in flags
+            assert "--version-intensity" in flags
+
+    def test_service_detection_intensity_follows_profile(self):
+        from detect.tcp_scan import SERVICE_DETECTION_FLAGS
+        assert SERVICE_DETECTION_FLAGS["normal"][2] == "5"
+        assert SERVICE_DETECTION_FLAGS["stealth"][2] == "3"
+        assert SERVICE_DETECTION_FLAGS["aggressive"][2] == "7"
+
+    def test_tcp_command_without_service_detection_has_no_sv(self):
+        from detect.tcp_scan import _tcp_command
+        cmd = _tcp_command("192.168.1.1", "normal", "445")
+        assert "-sV" not in cmd
+        assert "--version-intensity" not in cmd
+        assert "-T3" in cmd
+
+    def test_tcp_command_with_service_detection_appends_sv(self):
+        from detect.tcp_scan import SERVICE_DETECTION_FLAGS, _tcp_command
+        cmd = _tcp_command(
+            "192.168.1.1", "normal", "445",
+            extra_flags=SERVICE_DETECTION_FLAGS["normal"],
+        )
+        assert "-sV" in cmd
+        assert "--version-intensity" in cmd
+        assert "-T3" in cmd
+
+
+class TestRunNmapSvcPolicy:
+    """T03: _run_nmap_svc tolerates a non-zero exit with usable stdout."""
+
+    @staticmethod
+    def _result(returncode, stdout):
+        result = MagicMock()
+        result.returncode = returncode
+        result.stdout = stdout
+        result.stderr = "boom"
+        return result
+
+    def test_exit_one_with_stdout_returns_stdout(self):
+        from detect.tcp_scan import _run_nmap_svc
+        with patch("detect.tcp_scan.run_process",
+                   return_value=self._result(1, TCP_XML_ONE_OPEN)):
+            assert _run_nmap_svc(["nmap"]) == TCP_XML_ONE_OPEN
+
+    def test_nonzero_exit_with_stdout_returns_stdout(self):
+        from detect.tcp_scan import _run_nmap_svc
+        with patch("detect.tcp_scan.run_process",
+                   return_value=self._result(2, TCP_XML_ONE_OPEN)):
+            assert _run_nmap_svc(["nmap"]) == TCP_XML_ONE_OPEN
+
+    def test_exit_zero_with_stdout_returns_stdout(self):
+        from detect.tcp_scan import _run_nmap_svc
+        with patch("detect.tcp_scan.run_process",
+                   return_value=self._result(0, TCP_XML_ONE_OPEN)):
+            assert _run_nmap_svc(["nmap"]) == TCP_XML_ONE_OPEN
+
+    def test_empty_stdout_returns_none_even_with_exit_zero(self):
+        from detect.tcp_scan import _run_nmap_svc
+        with patch("detect.tcp_scan.run_process",
+                   return_value=self._result(0, "   ")):
+            assert _run_nmap_svc(["nmap"]) is None
+
+    def test_nmap_missing_returns_none(self):
+        from detect.tcp_scan import _run_nmap_svc
+        with patch("detect.tcp_scan.run_process", side_effect=FileNotFoundError):
+            assert _run_nmap_svc(["nmap"]) is None
+
+    def test_timeout_returns_none(self):
+        from detect.tcp_scan import _run_nmap_svc
+        with patch("detect.tcp_scan.run_process",
+                   side_effect=subprocess.TimeoutExpired("nmap", 300)):
+            assert _run_nmap_svc(["nmap"]) is None
+
+
+class TestRunServiceDetectionPass:
+    """T03: targeted -sV pass restricted to already-known open ports."""
+
+    @staticmethod
+    def _run_pass(open_ports, profile="normal", run_side_effect=None, run_return=None):
+        from detect.tcp_scan import run_service_detection_pass
+        captured_cmd = []
+
+        def fake_build(cmd, **kwargs):
+            captured_cmd.extend(cmd)
+            return cmd
+
+        if run_return is None and run_side_effect is None:
+            run_return = MagicMock()
+            run_return.returncode = 0
+            run_return.stdout = TCP_XML_ONE_OPEN
+            run_return.stderr = ""
+        run_kwargs = {}
+        if run_side_effect is not None:
+            run_kwargs["side_effect"] = run_side_effect
+        else:
+            run_kwargs["return_value"] = run_return
+        with patch("detect.tcp_scan.build_nmap_command", side_effect=fake_build), \
+             patch("detect.tcp_scan.run_process", **run_kwargs):
+            findings = run_service_detection_pass(
+                "192.168.1.1", "session-svc",
+                open_ports=open_ports, profile=profile, auto_confirm=True,
+            )
+        return findings, captured_cmd
+
+    def test_empty_open_ports_returns_empty_list_without_nmap(self):
+        with patch("detect.tcp_scan.run_process") as mock_run:
+            from detect.tcp_scan import run_service_detection_pass
+            assert run_service_detection_pass(
+                "192.168.1.1", "session-svc", open_ports=[], auto_confirm=True,
+            ) == []
+        mock_run.assert_not_called()
+
+    def test_command_targets_only_sorted_open_ports(self):
+        _, cmd = self._run_pass([443, 80, 22])
+        assert "-sV" in cmd and "--version-intensity" in cmd
+        assert cmd[cmd.index("-p") + 1] == "22,80,443"
+        assert cmd[-1] == "192.168.1.1"
+
+    def test_unknown_profile_falls_back_to_normal_intensity(self):
+        _, cmd = self._run_pass([22], profile="turbo")
+        assert cmd[cmd.index("--version-intensity") + 1] == "5"
+
+    def test_successful_pass_returns_findings(self):
+        result = MagicMock()
+        result.returncode = 0
+        result.stdout = TCP_XML_ONE_OPEN
+        result.stderr = ""
+        findings, _ = self._run_pass([445], run_return=result)
+        assert findings and all(isinstance(f, Finding) for f in findings)
+
+    def test_partial_xml_from_exit_one_is_parsed(self):
+        result = MagicMock()
+        result.returncode = 1
+        result.stdout = TCP_XML_ONE_OPEN
+        result.stderr = "some probes failed"
+        findings, _ = self._run_pass([445], run_return=result)
+        assert findings and all(isinstance(f, Finding) for f in findings)
+
+    def test_no_output_raises_tcp_scan_failed(self):
+        result = MagicMock()
+        result.returncode = 0
+        result.stdout = ""
+        result.stderr = ""
+        from detect.tcp_scan import TcpScanFailed
+        with pytest.raises(TcpScanFailed):
+            self._run_pass([445], run_return=result)
+
+    def test_nmap_missing_raises_tcp_scan_failed(self):
+        from detect.tcp_scan import TcpScanFailed
+        with pytest.raises(TcpScanFailed):
+            self._run_pass([445], run_side_effect=FileNotFoundError)
+
+    def test_timeout_raises_tcp_scan_failed(self):
+        from detect.tcp_scan import TcpScanFailed
+        with pytest.raises(TcpScanFailed):
+            self._run_pass(
+                [445],
+                run_side_effect=subprocess.TimeoutExpired("nmap", 300),
+            )

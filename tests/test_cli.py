@@ -2606,3 +2606,402 @@ class TestFindingDetailStateExplanation:
         assert "VERIFIED=confirmé par rescan" in out
         assert "REMEDIATED=corrigé et vérifié" in out
         assert "ACCEPTED=risque accepté" in out
+
+
+# ---------------------------------------------------------------------------
+# NETLAB-SCAN-MODES-IMPL-01 — scan modes: --services/--os and auto_scan
+# ---------------------------------------------------------------------------
+OS_XML_SCAN_MODES = """<?xml version="1.0"?>
+<nmaprun>
+  <host>
+    <status state="up"/>
+    <address addr="192.168.1.1" addrtype="ipv4"/>
+    <os><osmatch name="Linux 4.15" accuracy="98"/></os>
+  </host>
+</nmaprun>"""
+
+
+class TestScanModes:
+    """T08: scan modes wiring, preservation guarantees and auto_scan flow."""
+
+    TARGET = "192.168.1.1"
+    OS_NAME = "Linux 4.15"
+    SVC_VERSION = "Apache httpd 2.4.49"
+
+    # -- shared stubbing ---------------------------------------------------
+    @staticmethod
+    def _scan_modes_findings():
+        host = make_finding(
+            module="device_fingerprint",
+            target_ip="192.168.1.1",
+            target_service="host",
+            service_version="",
+        )
+        tcp = make_finding(
+            module="tcp_scan",
+            target_ip="192.168.1.1",
+            target_port=445,
+        )
+        svc = make_finding(
+            module="tcp_scan",
+            target_ip="192.168.1.1",
+            target_port=445,
+            target_service="http",
+            service_version="Apache httpd 2.4.49",
+            confidence=Confidence.PROBABLE,
+        )
+        return host, tcp, svc
+
+    def _stub_environment(
+        self,
+        stack,
+        *,
+        host_findings=None,
+        tcp_findings=None,
+        svc_findings=None,
+        svc_error=None,
+        os_xml=OS_XML_SCAN_MODES,
+        order=None,
+    ):
+        import core.database as db
+        host, tcp, svc = self._scan_modes_findings()
+        host_findings = host_findings if host_findings is not None else [host]
+        tcp_findings = tcp_findings if tcp_findings is not None else [tcp]
+        svc_findings = svc_findings if svc_findings is not None else [svc]
+
+        stack.enter_context(patch.object(db, "init_db"))
+        stack.enter_context(patch.object(db, "save_session"))
+        save_findings = stack.enter_context(
+            patch.object(db, "save_findings", side_effect=lambda items: items)
+        )
+        stack.enter_context(patch.object(db, "update_finding_risk_score"))
+        stack.enter_context(patch.object(db, "close_session"))
+        stack.enter_context(patch.object(db, "get_findings", return_value=[]))
+        stack.enter_context(patch.object(db, "save_scan_outcome"))
+
+        fingerprint = stack.enter_context(
+            patch("recon.device_fingerprint.fingerprint", return_value=host_findings)
+        )
+        tcp_scan = stack.enter_context(
+            patch("detect.tcp_scan.tcp_scan", return_value=tcp_findings)
+        )
+        udp_scan = stack.enter_context(
+            patch("detect.udp_scan.udp_scan", return_value=[])
+        )
+
+        def _svc_side_effect(ip, session_id, open_ports=None, profile="normal",
+                             auto_confirm=False):
+            if order is not None:
+                order.append("services")
+            if svc_error is not None:
+                raise svc_error
+            return list(svc_findings)
+
+        svc_pass = stack.enter_context(
+            patch("detect.tcp_scan.run_service_detection_pass",
+                  side_effect=_svc_side_effect)
+        )
+
+        def _os_side_effect(ip):
+            if order is not None:
+                order.append("os")
+            return os_xml
+
+        os_detect = stack.enter_context(
+            patch("recon.device_fingerprint.run_os_detection",
+                  side_effect=_os_side_effect)
+        )
+
+        stack.enter_context(
+            patch("detect.service_detection.enrich_findings", side_effect=lambda items, **kw: items)
+        )
+        stack.enter_context(
+            patch("detect.misconfig_detection.detect_misconfigs", return_value=[])
+        )
+        stack.enter_context(
+            patch("knowledge.knowledge_base.get_explanation_for_finding",
+                  return_value=None)
+        )
+        stack.enter_context(
+            patch("core.risk_scorer.score_findings", side_effect=lambda items: items)
+        )
+        stack.enter_context(patch("core.risk_scorer.get_global_score", return_value=None))
+        stack.enter_context(patch("cli.privilege_notice_required", return_value=False))
+        mocks = {
+            "fingerprint": fingerprint,
+            "tcp_scan": tcp_scan,
+            "udp_scan": udp_scan,
+            "svc_pass": svc_pass,
+            "os_detect": os_detect,
+            "save_findings": save_findings,
+        }
+        return mocks
+
+    @staticmethod
+    def _saved_items(save_findings_mock):
+        items = []
+        for call in save_findings_mock.call_args_list:
+            items.extend(call.args[0])
+        return items
+
+    # -- profile flags and CLI surface -------------------------------------
+    def test_scan_no_sv_in_profile_flags(self):
+        from detect.tcp_scan import PROFILE_FLAGS
+        assert all("-sV" not in flags for flags in PROFILE_FLAGS.values())
+
+    def test_scan_services_flag_present_in_help(self):
+        result = runner.invoke(app, ["scan", "--help"])
+        assert result.exit_code == 0
+        assert "--services" in result.output
+
+    def test_scan_os_flag_present_in_help(self):
+        result = runner.invoke(app, ["scan", "--help"])
+        assert result.exit_code == 0
+        assert "--os" in result.output
+
+    def test_scan_global_os_flag_rejected(self):
+        result = runner.invoke(app, ["--os", "127.0.0.1"])
+        assert result.exit_code != 0
+
+    def test_auto_scan_command_present(self):
+        result = runner.invoke(app, ["--help"])
+        assert result.exit_code == 0
+        assert "auto_scan" in result.output
+
+    def test_auto_scan_help_lists_options(self):
+        result = runner.invoke(app, ["auto_scan", "--help"])
+        assert result.exit_code == 0
+        for option in ("--target", "--profile", "--session", "--yes", "--strict-exit"):
+            assert option in result.output
+
+    # -- pipeline wiring ----------------------------------------------------
+    def test_pipeline_result_active_ips_populated(self):
+        host_a, tcp_a = self._scan_modes_findings()[:2]
+        host_b = make_finding(module="device_fingerprint", target_ip="192.168.1.20")
+        tcp_b = make_finding(module="tcp_scan", target_ip="192.168.1.20", target_port=22)
+        result = PipelineResult()
+        with ExitStack() as stack:
+            self._stub_environment(
+                stack,
+                host_findings=[host_a, host_b],
+                tcp_findings=[tcp_b],
+            )
+            produced = _run_pipeline("192.168.1.0/24", "normal", None, True, result)
+        assert result.active_ips == ["192.168.1.1", "192.168.1.20"]
+        assert produced
+
+    def test_scan_services_calls_run_service_detection_pass(self):
+        with ExitStack() as stack:
+            mocks = self._stub_environment(stack)
+            result = runner.invoke(
+                app,
+                ["scan", "--target", self.TARGET, "--services", "--yes"],
+            )
+        assert result.exit_code == 0, result.output
+        mocks["svc_pass"].assert_called_once()
+        kwargs = mocks["svc_pass"].call_args.kwargs
+        assert kwargs.get("open_ports") == [445]
+        assert kwargs.get("auto_confirm") is True
+        mocks["os_detect"].assert_not_called()
+
+    def test_scan_services_empty_when_no_open_ports(self):
+        host, _, _ = self._scan_modes_findings()
+        with ExitStack() as stack:
+            mocks = self._stub_environment(stack, tcp_findings=[])
+            result = runner.invoke(
+                app,
+                ["scan", "--target", self.TARGET, "--services", "--yes"],
+            )
+        assert result.exit_code == 0, result.output
+        mocks["svc_pass"].assert_not_called()
+        assert "services_detection" in result.output
+
+    def test_scan_os_calls_run_os_detection(self):
+        with ExitStack() as stack:
+            mocks = self._stub_environment(stack)
+            result = runner.invoke(
+                app,
+                ["scan", "--target", self.TARGET, "--os", "--yes"],
+            )
+        assert result.exit_code == 0, result.output
+        mocks["os_detect"].assert_called_once_with(self.TARGET)
+        mocks["svc_pass"].assert_not_called()
+
+    def test_scan_os_timeout_preserves_tcp_findings(self):
+        tcp = make_finding(module="tcp_scan", target_ip=self.TARGET, target_port=445)
+        with ExitStack() as stack:
+            mocks = self._stub_environment(stack, tcp_findings=[tcp], os_xml=None)
+            result = runner.invoke(
+                app,
+                ["scan", "--target", self.TARGET, "--os", "--yes"],
+            )
+        assert result.exit_code == 0, result.output
+        mocks["os_detect"].assert_called_once_with(self.TARGET)
+        saved = self._saved_items(mocks["save_findings"])
+        assert any(f.id == tcp.id for f in saved)
+
+    def test_scan_services_failure_does_not_erase_tcp(self):
+        tcp = make_finding(module="tcp_scan", target_ip=self.TARGET, target_port=445)
+        with ExitStack() as stack:
+            mocks = self._stub_environment(
+                stack,
+                tcp_findings=[tcp],
+                svc_error=TcpScanFailed("nmap failed"),
+            )
+            result = runner.invoke(
+                app,
+                ["scan", "--target", self.TARGET, "--services", "--yes"],
+            )
+        assert result.exit_code == 0, result.output
+        saved = self._saved_items(mocks["save_findings"])
+        assert any(f.id == tcp.id for f in saved)
+
+    def test_scan_services_os_combined_order(self):
+        order = []
+        with ExitStack() as stack:
+            mocks = self._stub_environment(stack, order=order)
+            result = runner.invoke(
+                app,
+                ["scan", "--target", self.TARGET,
+                 "--services", "--os", "--yes"],
+            )
+        assert result.exit_code == 0, result.output
+        assert order == ["services", "os"]
+        mocks["svc_pass"].assert_called_once()
+        mocks["os_detect"].assert_called_once_with(self.TARGET)
+
+    def test_scan_services_persists_enriched_original_tcp_finding(self):
+        _, tcp, svc = self._scan_modes_findings()
+        with ExitStack() as stack:
+            mocks = self._stub_environment(
+                stack, tcp_findings=[tcp], svc_findings=[svc]
+            )
+            result = runner.invoke(
+                app,
+                ["scan", "--target", self.TARGET, "--services", "--yes"],
+            )
+        assert result.exit_code == 0, result.output
+        saved = self._saved_items(mocks["save_findings"])
+        tcp_rows = [f for f in saved if f.module == "tcp_scan"]
+        assert tcp_rows
+        assert any(f.service_version == self.SVC_VERSION for f in tcp_rows)
+        assert all(f.id == tcp.id for f in tcp_rows)
+        assert not any(f.id == svc.id for f in saved)
+
+    def test_scan_os_persists_updated_device_fingerprint(self):
+        with ExitStack() as stack:
+            mocks = self._stub_environment(stack)
+            result = runner.invoke(
+                app,
+                ["scan", "--target", self.TARGET, "--os", "--yes"],
+            )
+        assert result.exit_code == 0, result.output
+        saved = self._saved_items(mocks["save_findings"])
+        host_rows = [f for f in saved if f.module == "device_fingerprint"]
+        assert host_rows
+        assert any(f.service_version == self.OS_NAME for f in host_rows)
+
+    # -- auto_scan ----------------------------------------------------------
+    def test_auto_scan_yes_executes_all_steps(self):
+        order = []
+        with ExitStack() as stack:
+            mocks = self._stub_environment(stack, order=order)
+            result = runner.invoke(
+                app,
+                ["auto_scan", "--target", self.TARGET, "--yes"],
+            )
+        assert result.exit_code == 0, result.output
+        assert order == ["services", "os"]
+        mocks["svc_pass"].assert_called_once()
+        mocks["os_detect"].assert_called_once_with(self.TARGET)
+
+    def test_auto_scan_step3_independent_of_step4(self):
+        with ExitStack() as stack:
+            mocks = self._stub_environment(stack)
+            result = runner.invoke(
+                app,
+                ["auto_scan", "--target", self.TARGET],
+                input="y\ny\ny\nn\ny\n",
+            )
+        assert result.exit_code == 0, result.output
+        mocks["svc_pass"].assert_not_called()
+        mocks["os_detect"].assert_called_once_with(self.TARGET)
+
+    def test_auto_scan_os_proposed_even_if_discover_has_os(self):
+        host = make_finding(
+            module="device_fingerprint",
+            target_ip=self.TARGET,
+            target_service="host",
+            service_version="Linux 5.15",
+        )
+        with ExitStack() as stack:
+            mocks = self._stub_environment(stack, host_findings=[host])
+            result = runner.invoke(
+                app,
+                ["auto_scan", "--target", self.TARGET],
+                input="y\ny\ny\nn\ny\n",
+            )
+        assert result.exit_code == 0, result.output
+        mocks["os_detect"].assert_called_once_with(self.TARGET)
+        assert "os_detection" in result.output
+
+    def test_auto_scan_ctrl_c_at_sv_prompt(self):
+        tcp = make_finding(module="tcp_scan", target_ip=self.TARGET, target_port=445)
+        with ExitStack() as stack:
+            mocks = self._stub_environment(stack, tcp_findings=[tcp])
+            result = runner.invoke(
+                app,
+                ["auto_scan", "--target", self.TARGET],
+                input="y\ny\ny\n",
+            )
+        assert result.exit_code == 130, result.output
+        saved = self._saved_items(mocks["save_findings"])
+        assert any(f.id == tcp.id for f in saved)
+        mocks["svc_pass"].assert_not_called()
+        mocks["os_detect"].assert_not_called()
+
+    def test_auto_scan_ctrl_c_at_os_prompt(self):
+        tcp = make_finding(module="tcp_scan", target_ip=self.TARGET, target_port=445)
+        _, _, svc = self._scan_modes_findings()
+        with ExitStack() as stack:
+            mocks = self._stub_environment(
+                stack, tcp_findings=[tcp], svc_findings=[svc]
+            )
+            result = runner.invoke(
+                app,
+                ["auto_scan", "--target", self.TARGET],
+                input="y\ny\ny\ny\n",
+            )
+        assert result.exit_code == 130, result.output
+        saved = self._saved_items(mocks["save_findings"])
+        assert any(f.id == tcp.id for f in saved)
+        assert any(f.id == tcp.id and f.service_version == self.SVC_VERSION
+                   for f in saved)
+        mocks["svc_pass"].assert_called_once()
+        mocks["os_detect"].assert_not_called()
+
+    def test_auto_scan_empty_discover_no_prompts(self):
+        with ExitStack() as stack:
+            mocks = self._stub_environment(stack, host_findings=[])
+            result = runner.invoke(
+                app,
+                ["auto_scan", "--target", self.TARGET],
+                input="y\ny\ny\n",
+            )
+        assert result.exit_code == 0, result.output
+        mocks["svc_pass"].assert_not_called()
+        mocks["os_detect"].assert_not_called()
+
+    def test_auto_scan_session_id_propagated(self):
+        with ExitStack() as stack:
+            mocks = self._stub_environment(stack)
+            result = runner.invoke(
+                app,
+                ["auto_scan", "--target", self.TARGET,
+                 "--session", "session-auto", "--yes"],
+            )
+        assert result.exit_code == 0, result.output
+        mocks["fingerprint"].assert_called_once_with(
+            self.TARGET, "session-auto", auto_confirm=True
+        )
+        assert mocks["svc_pass"].call_args.args[1] == "session-auto"
