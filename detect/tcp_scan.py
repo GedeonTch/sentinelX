@@ -5,17 +5,22 @@ Pipeline step: DETECT
 Role: Identify open TCP ports on a target host.
       One Finding per open port — never for closed or filtered ports.
 
-nmap command used:
-    nmap -sV --version-intensity 5 -oX - -p <ports> <target>
+nmap command used (standard scan, D-SCAN-MODES-01):
+    nmap -T3 -oX - -p <ports> <target>
 
-    -sV               : service/version detection
-    --version-intensity 5 : balanced intensity (0=light, 9=aggressive)
     -oX -             : XML output to stdout
+
+Service/version detection (-sV) is OPTIONAL: it is never part of the standard
+profiles. Callers enable it per scan (tcp_scan(enable_service_detection=True))
+or as a targeted enrichment pass (run_service_detection_pass()).
 
 Profile mapping:
     normal    → -T3 (default timing)
     stealth   → -sS -T2 (SYN scan, slower — requires root)
-    aggressive → -T4 --version-intensity 7 (faster, more intrusive)
+    aggressive → -T4 (faster, more intrusive)
+
+Service-detection intensities (SERVICE_DETECTION_FLAGS):
+    normal → --version-intensity 5 ; stealth → 3 ; aggressive → 7
 
     On Linux, when SentinelX is not root, only the Nmap process whose profile
     contains a privileged flag (-sS) is launched through sudo
@@ -75,11 +80,23 @@ from rich.progress import Progress, SpinnerColumn, TextColumn
 # Default port range — covers the most common services
 DEFAULT_PORTS = "1-1024,8080,8443,8888,3389,5432,3306,1433,27017,6379,9200"
 
-# Profile → nmap timing/technique flags
+# Profile → nmap timing/technique flags.
+# -sV and --version-intensity are intentionally absent: service version
+# detection is optional (D-SCAN-MODES-01). Use enable_service_detection=True
+# in tcp_scan() or run_service_detection_pass() to enable it.
 PROFILE_FLAGS = {
-    "normal":     ["-sV", "--version-intensity", "5", "-T3"],
-    "stealth":    ["-sS", "-sV", "--version-intensity", "3", "-T2"],
-    "aggressive": ["-sV", "--version-intensity", "7", "-T4"],
+    "normal":     ["-T3"],
+    "stealth":    ["-sS", "-T2"],
+    "aggressive": ["-T4"],
+}
+
+# Flags for the separate service-detection pass (run_service_detection_pass)
+# and for tcp_scan(enable_service_detection=True). Never merged into
+# PROFILE_FLAGS: the standard scan stays without -sV.
+SERVICE_DETECTION_FLAGS: Dict[str, List[str]] = {
+    "normal":     ["-sV", "--version-intensity", "5"],
+    "stealth":    ["-sV", "--version-intensity", "3"],
+    "aggressive": ["-sV", "--version-intensity", "7"],
 }
 
 
@@ -334,6 +351,7 @@ def tcp_scan(
     profile: str = "normal",
     ports: str = DEFAULT_PORTS,
     auto_confirm: bool = False,
+    enable_service_detection: bool = False,
 ) -> List[Finding]:
     """Scan TCP ports on a target and return one Finding per open port.
 
@@ -346,6 +364,8 @@ def tcp_scan(
         profile:      Scan profile — normal, stealth, aggressive.
         ports:        Port range string (nmap format, e.g. "1-1024,8080").
         auto_confirm: If True, skip the (y/n) prompt. Default False.
+        enable_service_detection: If True, append SERVICE_DETECTION_FLAGS to
+                      the nmap command for this scan. Default False.
 
     Returns:
         List[Finding]: One Finding per open TCP port. Empty only when the
@@ -373,6 +393,11 @@ def tcp_scan(
             raise TcpScanCancelled(f"User cancelled TCP scan for {target}")
 
     display(f"[cyan]Analyse des ports TCP en cours sur {target} (profil : {profile})...[/cyan]")
+    _svc_flags: Optional[List[str]] = (
+        SERVICE_DETECTION_FLAGS.get(profile, SERVICE_DETECTION_FLAGS["normal"])
+        if enable_service_detection else None
+    )
+
 
     with Progress(
         SpinnerColumn(),
@@ -380,7 +405,9 @@ def tcp_scan(
         transient=True,
     ) as progress:
         progress.add_task(f"Analyse TCP en cours sur {target}", total=None)
-        xml_output = _run_nmap_tcp(target, profile, ports, strict=True)
+        xml_output = _run_nmap_tcp(
+            target, profile, ports, strict=True, extra_flags=_svc_flags
+        )
 
     if not xml_output:
         display(f"[yellow]Aucune réponse de l'analyse TCP sur {target}.[/yellow]")
@@ -388,7 +415,7 @@ def tcp_scan(
 
     _check_tcp_xml(xml_output, target)
 
-    argv = tuple(_tcp_command(target, profile, ports))
+    argv = tuple(_tcp_command(target, profile, ports, extra_flags=_svc_flags))
     run_ref = uuid.uuid4().hex[:16]
     findings, states = _parse_tcp_xml_with_states(
         xml_output, target, session_id, argv=argv, run_ref=run_ref,
@@ -645,13 +672,16 @@ def _tcp_command(
     profile: str,
     ports: str,
     skip_host_discovery: bool = False,
+    extra_flags: Optional[List[str]] = None,
 ) -> List[str]:
     """Build the exact nmap argv used for one TCP scan.
 
     The same builder feeds execution and evidence so that the recorded command
     is the real invoked argv, never a synthetic reconstruction.
     """
-    flags = PROFILE_FLAGS.get(profile, PROFILE_FLAGS["normal"])
+    flags = list(PROFILE_FLAGS.get(profile, PROFILE_FLAGS["normal"]))
+    if extra_flags:
+        flags = flags + list(extra_flags)
     host_discovery = ["-Pn"] if skip_host_discovery else []
     base_cmd = ["nmap"] + flags + host_discovery + ["-oX", "-", "-p", ports, target]
     return build_nmap_command(
@@ -667,6 +697,7 @@ def _run_nmap_tcp(
     strict: bool = False,
     skip_host_discovery: bool = False,
     should_stop=None,
+    extra_flags: Optional[List[str]] = None,
 ) -> Optional[str]:
     """Run nmap TCP scan and return raw XML output, or None on error.
 
@@ -693,7 +724,11 @@ def _run_nmap_tcp(
     try:
         # Only a profile that really needs raw packets (e.g. -sS stealth) is
         # launched through sudo on Linux; ordinary profiles stay unchanged.
-        cmd = _tcp_command(target, profile, ports, skip_host_discovery=skip_host_discovery)
+        cmd = _tcp_command(
+            target, profile, ports,
+            skip_host_discovery=skip_host_discovery,
+            extra_flags=extra_flags,
+        )
     except SudoUnavailable as exc:
         display(f"[red]{exc}[/red]")
         return None
@@ -1157,3 +1192,116 @@ def _extract_service(
         confidence = Confidence.POSSIBLE
 
     return name, version_str, confidence
+
+# ---------------------------------------------------------------------------
+# T03 — Targeted service detection pass on known open ports
+# ---------------------------------------------------------------------------
+def _run_nmap_svc(cmd: List[str]) -> Optional[str]:
+    """Run nmap -sV and return stdout as an XML string, or None on hard failure.
+
+    Unlike _run_nmap_tcp_strict, a non-zero exit code is NOT a hard failure:
+    nmap -sV exits 1 when some service probes do not respond, but still
+    produces valid XML for the services it did identify. The output is
+    therefore returned whenever stdout is non-empty, whatever the exit code.
+    Only a hard failure (nmap missing, timeout, unreadable output, or an
+    empty stdout) returns None.
+    """
+    try:
+        result = run_process(cmd, 300)
+    except FileNotFoundError:
+        display("[red]nmap not found. Run 'netlab doctor'.[/red]")
+        return None
+    except subprocess.TimeoutExpired:
+        display("[yellow]nmap service detection timed out after 300s.[/yellow]")
+        return None
+    except (OSError, UnicodeDecodeError) as exc:
+        display(f"[red]nmap service detection could not run: {exc}[/red]")
+        return None
+    if result.returncode != 0:
+        display(
+            f"[yellow]nmap service detection exit {result.returncode}: "
+            f"{result.stderr.strip()[:200]}[/yellow]"
+        )
+    return result.stdout if result.stdout.strip() else None
+
+
+def run_service_detection_pass(
+    target: str,
+    session_id: str,
+    open_ports: List[int],
+    profile: str = "normal",
+    auto_confirm: bool = False,
+) -> List[Finding]:
+    """Run a targeted -sV pass on already-known open ports.
+
+    Uses -sV --version-intensity <n> restricted to the given ports only.
+    Does not rescan the full port range — only the ports provided.
+    Uses SERVICE_DETECTION_FLAGS for version-intensity per profile.
+    Does not run SCAN-01 certification (enrichment pass, not coverage proof).
+
+    Caller is responsible for obtaining user consent before calling this
+    function. The pipeline always passes auto_confirm=True after batch consent
+    at the _run_pipeline() level. This function does NOT contain an internal
+    typer.confirm() prompt to avoid double-prompting when called from the
+    pipeline.
+
+    Args:
+        target:       IP address (already validated by the pipeline).
+        session_id:   Current audit session ID.
+        open_ports:   Sorted list of open TCP port numbers.
+        profile:      Scan profile — controls version-intensity.
+        auto_confirm: Unused — present for API compatibility only.
+                      Consent must be obtained by the caller before this call.
+
+    Returns:
+        List[Finding]: Findings with service_version populated.
+                       Empty list if open_ports is empty.
+
+    Raises:
+        TcpScanFailed: If nmap fails or returns no valid XML.
+    """
+    if not open_ports:
+        return []
+
+    if profile not in SERVICE_DETECTION_FLAGS:
+        display(
+            f"[yellow]Unknown profile '{profile}' for service detection. "
+            "Using 'normal'.[/yellow]"
+        )
+        profile = "normal"
+
+    ports_str = ",".join(str(p) for p in sorted(open_ports))
+    svc_flags = SERVICE_DETECTION_FLAGS[profile]
+    base_cmd = ["nmap"] + svc_flags + ["-oX", "-", "-p", ports_str, target]
+
+    try:
+        # -sV probes services on already-open ports: it needs no raw packets.
+        cmd = build_nmap_command(base_cmd, privileged=False)
+    except SudoUnavailable as exc:
+        display(f"[red]{exc}[/red]")
+        raise TcpScanFailed(f"Service detection unavailable for {target}") from exc
+
+    display(
+        f"[cyan]Identification des services en cours sur {target} "
+        f"(ports : {ports_str})...[/cyan]"
+    )
+    with Progress(
+        SpinnerColumn(),
+        TextColumn("[cyan]{task.description}[/cyan]"),
+        transient=True,
+    ) as progress:
+        progress.add_task(f"Identification services sur {target}", total=None)
+        xml_output = _run_nmap_svc(cmd)
+
+    if not xml_output:
+        display(
+            f"[yellow]Aucun résultat d'identification de services pour {target}.[/yellow]"
+        )
+        raise TcpScanFailed(f"Service detection returned no result for {target}")
+
+    findings, _ = _parse_tcp_xml_with_states(xml_output, target, session_id)
+    display(
+        f"[green]Identification des services terminée — {len(findings)} résultat(s) "
+        f"pour {target}.[/green]"
+    )
+    return findings

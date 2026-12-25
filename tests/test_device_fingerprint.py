@@ -592,3 +592,62 @@ class TestOperationalMessages:
         assert "Pass 2/2 — Identification du système (1 hôtes)" in rendered
         assert "Pass 2/2 — Identification du système → 192.168.1.10" in rendered
         assert "Identification OS" not in rendered
+
+
+# ---------------------------------------------------------------------------
+# NETLAB-SCAN-MODES-IMPL-01 — public OS detection wrapper (T04)
+# ---------------------------------------------------------------------------
+class TestRunOsDetectionWrapper:
+    """T04: run_os_detection returns raw XML or None and never raises."""
+
+    OS_XML = """<?xml version="1.0"?>
+<nmaprun>
+  <host>
+    <status state="up"/>
+    <address addr="192.168.1.1" addrtype="ipv4"/>
+    <os><osmatch name="Linux 4.15" accuracy="96"/></os>
+  </host>
+</nmaprun>"""
+
+    def test_success_returns_raw_xml(self):
+        from recon.device_fingerprint import run_os_detection
+        with patch.object(device_fingerprint, "_run_nmap_os",
+                          return_value=self.OS_XML):
+            assert run_os_detection("192.168.1.1") == self.OS_XML
+
+    def test_timeout_returns_none_without_raising(self):
+        from recon.device_fingerprint import run_os_detection
+        with patch.object(device_fingerprint, "_run_nmap_os",
+                          side_effect=DiscoveryFailed("nmap timed out after 60s")):
+            assert run_os_detection("192.168.1.1") is None
+
+    def test_nmap_error_returns_none_without_raising(self):
+        from recon.device_fingerprint import run_os_detection
+        with patch.object(device_fingerprint, "_run_nmap_os",
+                          side_effect=DiscoveryFailed("nmap error")):
+            assert run_os_detection("192.168.1.1") is None
+
+    def test_none_xml_returns_none(self):
+        from recon.device_fingerprint import run_os_detection
+        with patch.object(device_fingerprint, "_run_nmap_os", return_value=None):
+            assert run_os_detection("192.168.1.1") is None
+
+    def test_timeout_message_is_displayed_then_failure_raises(self):
+        messages = []
+        with patch.object(device_fingerprint, "display",
+                          side_effect=lambda m: messages.append(m)), \
+             patch.object(device_fingerprint, "_run_nmap",
+                          side_effect=DiscoveryFailed("nmap timed out after 60s")):
+            with pytest.raises(DiscoveryFailed):
+                device_fingerprint._run_nmap_os("192.168.1.1")
+        assert any("timeout (60 s)" in m and "192.168.1.1" in m for m in messages)
+
+    def test_sudo_unavailable_message_and_none_result(self):
+        from core.nmap_privileges import SudoUnavailable
+        messages = []
+        with patch.object(device_fingerprint, "build_nmap_command",
+                          side_effect=SudoUnavailable("sudo absent")), \
+             patch.object(device_fingerprint, "display",
+                          side_effect=lambda m: messages.append(m)):
+            assert device_fingerprint._run_nmap_os("192.168.1.1") is None
+        assert any("sudo requis mais indisponible" in m for m in messages)
