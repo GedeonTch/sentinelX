@@ -45,7 +45,14 @@ from core.dependencies import (
 from core.finding import Category, Evidence, Finding, FindingStatus, Severity, format_finding_id
 from core.logger import display
 from core.nmap_privileges import PRIVILEGED_NMAP_NOTICE, privilege_notice_required
-from core.scan_context import Attribution, Completeness, ObservedPortState, PortProtocol, StateOrigin
+from core.scan_context import (
+    Attribution,
+    Completeness,
+    ObservedPortState,
+    PortProtocol,
+    StateOrigin,
+    is_valid_port,
+)
 from core.scan_phase import (
     ScanPhaseResult,
     closure_proven,
@@ -1905,6 +1912,20 @@ def _verify_closure_authorized(outcome: dict, original: Finding) -> bool:
             return False
         return closure_proven(phase_result, original.target_port)
 
+    if original.module == "sentinel.new_port":
+        # Sentinel new_port closure rests on one TCP port identity: require a
+        # TCP certificate target/scope match and an explicit certified CLOSED
+        # state, never the generic rule-Findings branch that accepts OPEN.
+        if phase_result.protocol is not PortProtocol.TCP:
+            return False
+        target_port = original.target_port
+        if target_port is None or not is_valid_port(target_port):
+            return False
+        scope = expand_scope(phase_result.scope_signature)
+        if scope is None or target_port not in scope:
+            return False
+        return closure_proven(phase_result, target_port)
+
     # Misconfiguration / rule Findings: prove that the control observed every
     # port of its scope explicitly, on a COMPLETE certified run, then trust the
     # rule re-evaluation. UDP-backed rules were already rejected above.
@@ -2168,6 +2189,22 @@ def _verify_control(finding: Finding, session: dict) -> dict:
                     "findings": [],
                     "detail": f"TCP port {finding.target_port} state is unknown",
                 }
+            phase_result = tcp_result.get("phase_result")
+            certificate = None
+            if phase_result is not None:
+                certificate = phase_result.port_states.get(finding.target_port)
+            if (
+                certificate is not None
+                and certificate.state is ObservedPortState.CLOSED
+            ):
+                return {
+                    "state": "PARTIAL",
+                    "findings": [],
+                    "detail": (
+                        f"TCP port {finding.target_port} is open in scanner "
+                        "states but CLOSED in the certified phase result"
+                    ),
+                }
             observation = next(
                 (
                     item
@@ -2202,7 +2239,7 @@ def _verify_control(finding: Finding, session: dict) -> dict:
                 "state": "SUCCESS",
                 "findings": [current],
                 "detail": f"TCP port {finding.target_port} is open",
-                "phase_result": tcp_result.get("phase_result"),
+                "phase_result": phase_result,
             }
 
         if not module.startswith("misconfig_detection."):

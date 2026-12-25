@@ -273,6 +273,76 @@ def test_sentinel_new_port_certified_closed_is_verified_with_proof():
     assert "nmap" in row["argv_redacted"]
 
 
+def test_r01_sentinel_new_port_closed_state_with_open_certificate_never_verifies():
+    """R-01: scanner states say closed while the certificate says OPEN."""
+    original = make_sentinel_finding("new_port", port=PORT)
+    db.save_finding(original)
+    phase = phase_result(PORT, "open", run_ref="sentinel-contradiction-run")
+
+    with patch(
+        "detect.tcp_scan.tcp_scan_port_state",
+        return_value=tcp_result([], {PORT: "closed"}, phase),
+    ):
+        result = _run_verify(SESSION, original.id)
+
+    stored = db.get_finding_by_id(SESSION, original.id)
+    assert result["status"] == "PARTIAL"
+    assert result["verified"] == []
+    assert result["still_present"] == []
+    assert [item.id for item in result["inconclusive"]] == [original.id]
+    assert stored.status == FindingStatus.OPEN
+    assert stored.risk_score is None
+
+
+def test_sentinel_new_port_open_state_with_closed_certificate_is_partial():
+    """Scanner OPEN and certificate CLOSED must not yield still_present."""
+    original = make_sentinel_finding("new_port", port=PORT)
+    db.save_finding(original)
+    current = make_tcp_observation(port=PORT, run_ref="sentinel-contradiction-run")
+    phase = phase_result(PORT, "closed", run_ref="sentinel-contradiction-run")
+
+    with patch(
+        "detect.tcp_scan.tcp_scan_port_state",
+        return_value=tcp_result([current], {PORT: "open"}, phase),
+    ):
+        outcome = _verify_control(original, db.get_session(SESSION))
+        result = _run_verify(SESSION, original.id)
+
+    assert outcome["state"] == "PARTIAL"
+    assert outcome["findings"] == []
+    assert "closed" in outcome["detail"].lower()
+    assert result["status"] == "PARTIAL"
+    assert result["verified"] == []
+    assert result["still_present"] == []
+    assert [item.id for item in result["inconclusive"]] == [original.id]
+    stored = db.get_finding_by_id(SESSION, original.id)
+    assert stored.status == FindingStatus.OPEN
+    assert stored.risk_score is None
+    assert not db.get_scan_run_details(SESSION)
+
+
+def test_sentinel_new_port_closed_state_absent_from_certificate_never_verifies():
+    original = make_sentinel_finding("new_port", port=PORT)
+    db.save_finding(original)
+    phase = dataclasses.replace(
+        phase_result(PORT, "closed", run_ref="sentinel-missing-state-run"),
+        port_states={},
+    )
+
+    with patch(
+        "detect.tcp_scan.tcp_scan_port_state",
+        return_value=tcp_result([], {PORT: "closed"}, phase),
+    ):
+        result = _run_verify(SESSION, original.id)
+
+    stored = db.get_finding_by_id(SESSION, original.id)
+    assert result["status"] == "PARTIAL"
+    assert result["verified"] == []
+    assert [item.id for item in result["inconclusive"]] == [original.id]
+    assert stored.status == FindingStatus.OPEN
+    assert stored.risk_score is None
+
+
 @pytest.mark.parametrize(
     "overrides",
     [
