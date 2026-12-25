@@ -313,6 +313,22 @@
       ],
       "description": "FTPS — FTP over TLS"
     },
+    "993": {
+      "protocol": "tcp",
+      "service": "imaps",
+      "common_products": [
+        "Dovecot"
+      ],
+      "description": "IMAP over TLS"
+    },
+    "995": {
+      "protocol": "tcp",
+      "service": "pop3s",
+      "common_products": [
+        "Dovecot"
+      ],
+      "description": "POP3 over TLS"
+    },
     "1080": {
       "protocol": "tcp",
       "service": "socks",
@@ -454,6 +470,14 @@
         "Openfire"
       ],
       "description": "XMPP client connection"
+    },
+    "5432": {
+      "protocol": "tcp",
+      "service": "postgresql",
+      "common_products": [
+        "PostgreSQL"
+      ],
+      "description": "PostgreSQL database"
     },
     "5631": {
       "protocol": "both",

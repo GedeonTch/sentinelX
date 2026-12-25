@@ -18,6 +18,7 @@ from pathlib import Path
 
 from knowledge.ports_lookup import (
     PortLookupResult,
+    PortsJsonError,
     build_index,
     load_ports,
     lookup_port,
@@ -172,10 +173,48 @@ class TestPortLookup:
         assert protocols == {"tcp", "udp"}
 
     def test_lookup_unknown_port(self):
-        result = lookup_port(99999)
+        # 59999 est un port valide (1-65535) mais inconnu de la knowledge base.
+        result = lookup_port(59999)
         assert result.found is False
         assert result.ambiguous is False
         assert result.matches == ()
+
+    def test_lookup_out_of_range_port_is_rejected(self):
+        # Ports hors plage 1-65535: ValueError, pas une absence silencieuse.
+        for port in (0, 65536, -1):
+            try:
+                lookup_port(port)
+            except ValueError:
+                continue
+            raise AssertionError(f"port {port} should raise ValueError")
+
+    def test_lookup_invalid_port_type_is_rejected(self):
+        # port doit etre un entier strict (bool exclu): TypeError.
+        for port in (True, False, "22", 3.5, None, [22]):
+            try:
+                lookup_port(port)
+            except TypeError:
+                continue
+            raise AssertionError(f"port {port!r} should raise TypeError")
+
+    def test_lookup_invalid_protocol_is_rejected(self):
+        # protocol doit etre None, "tcp" ou "udp": ValueError (chaine) /
+        # TypeError (mauvais type).
+        for proto in ("sctp", "", "BOTH", "both"):
+            try:
+                lookup_port(22, proto)
+            except ValueError:
+                continue
+            raise AssertionError(f"protocol {proto!r} should raise ValueError")
+        for proto in (123, None, b"tcp"):
+            if proto is None:
+                continue  # None est autorise
+            try:
+                lookup_port(22, proto)
+            except TypeError:
+                continue
+            raise AssertionError(f"protocol {proto!r} should raise TypeError")
+
 
     def test_lookup_port_exists_but_not_for_requested_protocol(self):
         # 161 is udp only: a tcp request finds the port but no service for tcp.
@@ -205,3 +244,143 @@ class TestPortLookup:
         for m in result.matches:
             assert not hasattr(m, "severity")
             assert not hasattr(m, "cve_refs")
+
+
+HISTORICAL_PORTS = [
+    "21", "22", "23", "25", "53", "80", "110", "111", "135", "139",
+    "143", "161", "389", "443", "445", "993", "995", "1433", "1521",
+    "3306", "3389", "5432", "5900", "6379", "8080", "8443", "8888",
+    "9200", "27017",
+]
+
+
+class TestHistoricalPreservation:
+    """R-01: les 29 entrees historiques sont preservees a l'identique."""
+
+    def test_all_29_historical_keys_preserved(self):
+        ports = _load_ports()["ports"]
+        for key in HISTORICAL_PORTS:
+            assert key in ports, f"historical port {key} missing"
+
+    def test_exactly_72_entries_after_restoration(self):
+        # 29 historiques + 43 nouvelles = 72, zero suppression historique.
+        assert len(_load_ports()["ports"]) == 72
+
+    def test_993_imaps_preserved_exactly(self):
+        ports = _load_ports()["ports"]
+        entry = ports["993"]
+        assert entry == {
+            "protocol": "tcp",
+            "service": "imaps",
+            "common_products": ["Dovecot"],
+            "description": "IMAP over TLS",
+        }
+
+    def test_995_pop3s_preserved_exactly(self):
+        ports = _load_ports()["ports"]
+        entry = ports["995"]
+        assert entry == {
+            "protocol": "tcp",
+            "service": "pop3s",
+            "common_products": ["Dovecot"],
+            "description": "POP3 over TLS",
+        }
+
+    def test_5432_postgresql_preserved_exactly(self):
+        ports = _load_ports()["ports"]
+        entry = ports["5432"]
+        assert entry == {
+            "protocol": "tcp",
+            "service": "postgresql",
+            "common_products": ["PostgreSQL"],
+            "description": "PostgreSQL database",
+        }
+
+
+class TestAmbiguityDetection:
+    """R-02: l'ambiguïté porte sur plusieurs services distincts."""
+
+    def test_same_service_on_tcp_and_udp_is_not_ambiguous(self):
+        # 53: tcp=domain, udp=domain -> un seul service distinct -> pas ambigu.
+        result = lookup_port(53)
+        assert result.found is True
+        assert result.ambiguous is False
+        assert {m.service for m in result.matches} == {"domain"}
+        assert {m.protocol for m in result.matches} == {"tcp", "udp"}
+
+    def test_distinct_services_are_ambiguous(self):
+        for port, expected in (
+            (512, {"exec", "biff"}),
+            (513, {"login", "who"}),
+            (514, {"shell", "syslog"}),
+        ):
+            result = lookup_port(port)
+            assert result.found is True
+            assert result.ambiguous is True, f"port {port} should be ambiguous"
+            assert {m.service for m in result.matches} == expected, f"port {port}"
+
+    def test_explicit_protocol_never_ambiguous(self):
+        result = lookup_port(512, "tcp")
+        assert result.ambiguous is False
+        assert result.matches[0].service == "exec"
+        result = lookup_port(512, "udp")
+        assert result.ambiguous is False
+        assert result.matches[0].service == "biff"
+
+
+class TestMalformedEntriesAndValidation:
+    """R-04: validation securisee des structures JSON malformées."""
+
+    def test_entries_not_a_list_of_objects_is_rejected(self):
+        bad = {"ports": {"22": ["not-an-object"]}}
+        errors = validate_ports(bad["ports"])
+        assert errors, "entries: [str] should produce an error"
+
+    def test_entries_containing_non_dict_is_rejected(self):
+        bad = {"ports": {"22": [5]}}
+        errors = validate_ports(bad["ports"])
+        assert errors, "entries: [5] should produce an error"
+
+    def test_build_index_rejects_entries_containing_non_dict(self):
+        bad = {"ports": {"22": [5]}}
+        try:
+            build_index(bad["ports"])
+        except PortsJsonError:
+            pass
+        else:
+            raise AssertionError("build_index should raise PortsJsonError for entries: [5]")
+
+    def test_missing_required_field_is_rejected(self):
+        bad = {"ports": {"22": {"protocol": "tcp", "service": "ssh"}}}
+        errors = validate_ports(bad["ports"])
+        assert any("missing fields" in e for e in errors)
+
+    def test_duplicate_port_protocol_binding_is_rejected(self):
+        bad = {
+            "ports": {
+                "22": {
+                    "entries": [
+                        {"protocol": "tcp", "service": "ssh", "common_products": [], "description": "a"},
+                        {"protocol": "tcp", "service": "ssh", "common_products": [], "description": "b"},
+                    ]
+                }
+            }
+        }
+        errors = validate_ports(bad["ports"])
+        assert any("duplicate" in e for e in errors)
+
+    def test_invalid_protocol_in_entry_is_rejected(self):
+        bad = {"ports": {"22": {"protocol": "sctp", "service": "x", "common_products": [], "description": "d"}}}
+        errors = validate_ports(bad["ports"])
+        assert any("invalid protocol" in e for e in errors)
+
+    def test_port_out_of_range_is_rejected(self):
+        bad = {"ports": {"70000": {"protocol": "tcp", "service": "x", "common_products": [], "description": "d"}}}
+        errors = validate_ports(bad["ports"])
+        assert any("out of range" in e for e in errors)
+
+    def test_legacy_and_entries_formats_coexist(self):
+        # Legacy (443) et entries (512) sont lus de maniere identique.
+        assert lookup_port(443, "tcp").matches[0].service == "https"
+        assert lookup_port(512, "tcp").matches[0].service == "exec"
+        assert lookup_port(512, "udp").matches[0].service == "biff"

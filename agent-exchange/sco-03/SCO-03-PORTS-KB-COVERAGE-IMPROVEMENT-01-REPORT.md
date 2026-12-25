@@ -36,8 +36,12 @@ Exemple d'entrée legacy conservée à l'identique :
 |------|------------------|
 | Avant (commit `b7add939`) | 29 |
 | Après (commit `9e7106d`) | 69 |
+| Après corrections R-01 (branche `sco-03/review-corrections-01`) | 72 |
 
-Soit **+40 entrées** (+ 3 ports 512/513/514 passés de « absents » à « représentés en TCP et UDP »).
+Soit **+43 entrées** nettes par rapport à `b7add939` :
+- **+40** nouveaux ports de couverture générale (détail §4) ;
+- **+3** ports obligatoires 512/513/514 représentés selon le protocole (détail §6) ;
+- **0 suppression** historique : les 29 entrées de `b7add939` sont toutes préservées, dont les trois restaurées par R-01 (993, 995, 5432).
 
 ---
 
@@ -55,7 +59,9 @@ La correction obligatoire porte sur les ports 512, 513 et 514, qui étaient abse
 
 ---
 
-## 4. Nouvelles correspondances ajoutées (40)
+## 4. Nouvelles correspondances ajoutées (43)
+
+Soit **40 nouveaux ports de couverture générale** + **3 ports obligatoires 512/513/514**.
 
 Catégories visées : remote access, file sharing, directory, DNS/infrastructure, web, bases de données, network management, mail, virtualisation/admin, supervision. Chaque entrée respecte les critères du ticket (service établi, protocole non ambigu, nom/description vérifiables, valeur réelle).
 
@@ -110,13 +116,13 @@ Les ports UDP rares du Top 100 nmap qui ne remplissaient pas les critères de v�
 
 ## 5. Couverture TCP/UDP
 
-Sur les 69 entrées :
+Sur les 72 entrées :
 
-- **48** ports en TCP uniquement
-- **7** ports en UDP uniquement (123, 137, 138, 162, 1194, 4500, 514-udp syslog)
-- **14** ports en TCP + UDP (53, 111 au format legacy `both` ; 88, 464, 500, 512, 513, 514, 11211, 1434, 2049, 5060, 5061, 5631 au format `entries`)
+- **51** ports en TCP uniquement (dont les trois historiques restaurés 993, 995, 5432) ;
+- **7** ports en UDP uniquement (123, 137, 138, 161, 162, 1194, 4500) ;
+- **14** ports en TCP + UDP (53, 111 au format legacy `both` ; 88, 464, 500, 512, 513, 514, 11211, 1434, 2049, 5060, 5061, 5631 au format `entries`).
 
-Le protocole est toujours explicite par entrée ; il n'existe aucune entrée dont le protocole ne soit pas `tcp`, `udp` ou `both`.
+Le port 514 (tcp=shell, udp=syslog) est une entrée multi-protocole : il figure dans les 14 « TCP + UDP », **pas** dans la liste UDP-only. Le protocole est toujours explicite par entrée ; il n'existe aucune entrée dont le protocole ne soit pas `tcp`, `udp` ou `both`.
 
 ---
 
@@ -134,9 +140,12 @@ Un appel de lookup sans protocole précisé sur ces ports retourne un résultat 
 
 ## 7. Sources de référence utilisées
 
-- **IANA Service Name and Transport Protocol Port Number Registry** — affectations de ports et noms de service (consultation décembre 2026). L'enregistrement IANA n'est pas considéré comme preuve qu'un service est actif sur une machine ; il sert uniquement à valider le nom et le protocole de l'association.
-- **nmap-services** (référence Top 200 TCP / Top 100 UDP) — pour orienter l'audit vers les ports couramment rencontrés en contexte SOC/pentest (pas d'import aveugle).
-- Documentation officielle des éditeurs (Microsoft, ISC, Apache, etc.) lorsque confirmation nécessaire.
+Deux familles de sources sont distinguées :
+
+- **IANA Service Name and Transport Protocol Port Number Registry** — affectations de ports et noms de service officiellement enregistrées (consultation décembre 2026). Un enregistrement IANA valide le nom et le protocole d'une association ; il n'est **pas** considéré comme preuve qu'un service est actif sur une machine donnée.
+- **nmap-services** (référence Top 200 TCP / Top 100 UDP) et documentation éditeur — services et ports alternatifs / de facto couramment rencontrés en contexte SOC/pentest (pas d'import aveugle).
+
+**Cas particulier — ports sans enregistrement IANA :** 5800 (VNC over HTTP), 6667 (IRC) et 9042 (Cassandra native protocol) figurent au catalogue bien qu'ils ne soient pas des affectations IANA. Leur absence de l'enregistrement IANA ne signifie pas qu'ils sont des associations inventées ou inutilisables : ce sont des services de facto établis, documentés par nmap-services et les éditeurs. Toutes les correspondances du catalogue ne sont donc **pas** des affectations IANA.
 
 Aucun accès réseau n'a été effectué depuis les tests (pas de scan nmap réel, pas d'appel IANA en ligne) ; les affectations retenues sont des affectations standard et établies.
 
@@ -189,10 +198,12 @@ Note d'intégrité Git : lors de la session, l'environnement a ramené le HEAD d
 
 ## 10. Résultats des tests
 
-Exécution isolée (`HOME` temporaire, `umask 022`, `venv/bin/python -m pytest --tb=short -q` :
+Exécution isolée (`HOME` temporaire, `umask 022`, `venv/bin/python -m pytest --tb=short -q`) :
 
-- `tests/test_ports_json.py` : **20 passed** (chargement, schéma legacy + entrées `entries`, plage 1–65535, protocoles valides, pas de doublon/conflit, absence de champs CVE, 512/513/514 TCP et UDP, lookup TCP/UDP/both, services différents TCP vs UDP, ambiguïté sans protocole, port inconnu, port existant mais hors protocole demandé, format legacy, format nouveau, résultat candidat sans sévérité/CVE).
-- Non-régression des consommateurs/réconnaissance identifiés : `tests/test_service_detection.py`, `tests/test_tcp_scan.py`, `tests/test_udp_scan.py`, `tests/test_knowledge_base.py` : **377 passed au total, 0 échec**.
+- `tests/test_ports_json.py` : **39 passed** (20 tests d'origine conservés + 19 nouveaux tests R-01 à R-05 : préservation des 29 clés historiques, entrées 993/995/5432, ambiguïté services identiques vs distincts, ports valides inconnus/invalides, protocoles invalides, entrées `entries` malformées, champs manquants/doublons, compatibilité legacy + `entries`).
+- Quatre suites de non-régression : `tests/test_service_detection.py`, `tests/test_tcp_scan.py`, `tests/test_udp_scan.py`, `tests/test_knowledge_base.py` : **357 passed**, 0 échec.
+- Total combiné après corrections : **396 tests** (39 dédiés + 357 de non-régression). Le compteur initial combiné était de 377 (20 dédiés + 357 de non-régression) ; il est mis à jour pour refléter les nouveaux tests.
+
 - `git diff --check` : propre.
 - Pas de modification du scoring, des sévérités, ni de `cve_db.json` / `vulnerabilities.json`.
 
@@ -205,7 +216,7 @@ La suite complète du dépôt n'a pas été réexécutée (durée contrainte) ; 
 - `knowledge/ports.json` n'est consommé par aucun composant de production à ce jour (les noms de service viennent de `nmap -sV` / du banner). Le module `knowledge/ports_lookup.py` fournit le contrat de lookup, mais le pipeline n'est pas branché dessus : aucune modification de consommateur n'a été imposée sans nécessité démontrée, conformément au ticket.
 - La correspondance statique reste un indice : jamais une preuve de présence de service, jamais une alerte de sécurité, jamais une base de scoring ou de CVE.
 - Les entrées legacy 53 (domain) et 111 (rpcbind) restent au format `both` (service identique sur TCP et UDP, donc sans ambiguïté de nom).
-- Pas d'import massif IANA ; le catalogue s'arrête aux 69 entrées sélectionnées (critère de arrêt : couverture sensiblement améliorée et vérifiable, pas d'extension illimitée).
+- Pas d'import massif IANA ; le catalogue s'arrête aux 72 entrées sélectionnées (29 historiques préservées + 43 nouvelles, critère d'arrêt : couverture sensiblement améliorée et vérifiable, pas d'extension illimitée).
 - L'environnement de travail a restauré plusieurs fois les fichiers suivis en cours de session ; le contenu committé a été vérifié à chaque étape et le commit final est confirmé sur `origin/sco-03/ports-kb-coverage-improvement-01`.
 
 ---
@@ -213,8 +224,13 @@ La suite complète du dépôt n'a pas été réexécutée (durée contrainte) ; 
 ## 12. Conclusion
 
 **SHA de base (historique) :** `b7add939` (origin/a4-arena)
-**Commit d'implémentation SCO-03 (rejoue sur la base propre) :** `bbc54d4` (cherry-pick de `9e7106d`, 3 fichiers uniquement)
-**SHA final (branche propre, rapport inclus) :** `ac34964` (origin/sco-03/ports-kb-coverage-cleanup-01)
+**Commit source SCO-03 :** `9e7106d` (implémentation initiale, 3 fichiers)
+**Replay propre sur base `b7add939` :** `bbc54d4` (cherry-pick de `9e7106d`)
+**Rapport de livraison :** `ac34964` (origin/sco-03/ports-kb-coverage-cleanup-01)
+**HEAD propre initial :** `3f4977b` (branche `sco-03/ports-kb-coverage-cleanup-01`, avant corrections)
+**Branche de correction :** `sco-03/review-corrections-01` (nouveaux commits appliquant R-01 à R-10, R-09 en réserve)
+
+`3f4977b` est le HEAD propre initial de la branche de référence ; il n'est **pas** le HEAD final après l'existence de la branche de correction. La branche `sco-03/review-corrections-01` part de `3f4977b` y ajoute les commits de correction.
 
 La Knowledge Base `ports.json` dispose désormais d'une couverture sensiblement améliorée et vérifiable des ports et services réseau courants, avec une représentation correcte des écarts TCP/UDP (notamment 512/513/514), une rétrocompatibilité totale du format, et des tests de validation et de lookup qui passent. Aucune règle de scoring, de sévérité ou de vulnérabilité n'a été introduite.
 

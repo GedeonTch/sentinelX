@@ -75,7 +75,15 @@ def _flatten_entry(port: int, entry: dict[str, Any]) -> list[dict[str, Any]]:
         entries = entry["entries"]
         if not isinstance(entries, list) or len(entries) == 0:
             raise PortsJsonError(f"port {port}: 'entries' must be a non-empty list")
-        return [dict(item) for item in entries]
+        flattened = []
+        for item in entries:
+            if not isinstance(item, dict):
+                raise PortsJsonError(
+                    f"port {port}: each element of 'entries' must be an object, "
+                    f"got {type(item).__name__}"
+                )
+            flattened.append(dict(item))
+        return flattened
     return [dict(entry)]
 
 
@@ -104,6 +112,9 @@ def build_index(ports: dict[str, Any]) -> dict[int, list[dict[str, Any]]]:
     tcp, udp ou both). Le format legacy et le format nouveaux entries sont
     lus de maniere identique.
     """
+    if not isinstance(ports, dict):
+        raise PortsJsonError(f"ports must be an object, got {type(ports).__name__}")
+
     index: dict[int, list[dict[str, Any]]] = {}
     seen: set[tuple[int, str]] = set()
 
@@ -146,6 +157,8 @@ def validate_ports(ports: dict[str, Any]) -> list[str]:
     Sert aux tests : un appel ne s'arrete pas a la premiere erreur.
     """
     errors: list[str] = []
+    if not isinstance(ports, dict):
+        return [f"ports must be an object, got {type(ports).__name__}"]
     seen: set[tuple[int, str]] = set()
     for raw_port, raw_entry in ports.items():
         if not isinstance(raw_port, str) or not raw_port.isdigit():
@@ -197,7 +210,31 @@ def lookup_port(
         - found=True, len(matches)==1, ambiguous=False: correspondance unique.
         - found=True, ambiguous=True: plusieurs services possibles (protocole
           inconnu sur un port multi-protocoles).
+
+    Leve:
+        TypeError: si port n'est pas un entier strict (bool exclu) ou si
+          protocol n'est ni None ni une chaine.
+        ValueError: si port est hors de la plage 1-65535 ou si protocol est
+          une chaine non supportee ("sctp", "", "BOTH", "both", ...).
     """
+    # Contrat d'entree: port entier strict (bool exclu), dans 1-65535.
+    if isinstance(port, bool) or not isinstance(port, int):
+        raise TypeError(
+            f"port must be a strict int (bool excluded), got {type(port).__name__}"
+        )
+    if port < 1 or port > 65535:
+        raise ValueError(f"port {port} out of range (1-65535)")
+
+    # Contrat d'entree: protocol None, "tcp" ou "udp" uniquement.
+    if protocol is not None:
+        if not isinstance(protocol, str):
+            raise TypeError(
+                f"protocol must be 'tcp', 'udp' or None, "
+                f"got {type(protocol).__name__}"
+            )
+        if protocol not in ("tcp", "udp"):
+            raise ValueError(f"unsupported protocol {protocol!r}")
+
     if index is None:
         index = build_index(load_ports())
 
@@ -220,7 +257,11 @@ def lookup_port(
     found = port in index
     ambiguous = False
     if protocol is None and len(matches) > 1:
-        ambiguous = True
+        # L'ambiguïté porte sur plusieurs services *distincts*, pas simplement
+        # sur plusieurs correspondances protocole/service (ex. 53 tcp=domain,
+        # udp=domain n'est pas ambigu: un seul service).
+        services = {m.service for m in matches}
+        ambiguous = len(services) > 1
 
     return PortLookupResult(
         port=port,
