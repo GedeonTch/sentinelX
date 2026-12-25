@@ -1,17 +1,24 @@
 {
-  "_comment": "Local port→service identification table for SentinelX NetLab V1 (ticket #014). Purpose: fingerprinting — which service is expected on which port. This is identification only, not CVE interpretation (cve_db.json) and not pedagogical explanation (vulnerabilities.json). Used as a static lookup for human-readable service names when a scanner sees an open port without a banner.",
-  "_format": "Key = port number as string. Fields: protocol (tcp|udp|both), service (nmap-style name), common_products (optional list), description (short EN identification note).",
+  "_comment": "Local port→service identification table for SentinelX NetLab V1 (ticket #014, extended by SCO-03). Purpose: fingerprinting — which service is expected on which port. Identification only, not CVE interpretation (cve_db.json) and not pedagogical explanation (vulnerabilities.json). Used as a static lookup for human-readable service names when a scanner sees an open port without a banner.",
+  "_format": "Key = port number as string. Legacy entry fields: protocol (tcp|udp|both), service (nmap-style name), common_products (optional list), description (short EN identification note). When one port number maps to different services per protocol (e.g. 512 tcp=exec / udp=biff), the entry uses an 'entries' list of legacy entries, one per protocol. Both formats are readable by knowledge/ports_lookup.py; old entries need no migration.",
   "ports": {
     "21": {
       "protocol": "tcp",
       "service": "ftp",
-      "common_products": ["vsftpd", "ProFTPD", "FileZilla Server"],
+      "common_products": [
+        "vsftpd",
+        "ProFTPD",
+        "FileZilla Server"
+      ],
       "description": "File Transfer Protocol — cleartext file transfer"
     },
     "22": {
       "protocol": "tcp",
       "service": "ssh",
-      "common_products": ["OpenSSH", "Dropbear"],
+      "common_products": [
+        "OpenSSH",
+        "Dropbear"
+      ],
       "description": "Secure Shell — encrypted remote shell"
     },
     "23": {
@@ -23,25 +30,49 @@
     "25": {
       "protocol": "tcp",
       "service": "smtp",
-      "common_products": ["Postfix", "Exim", "Sendmail"],
+      "common_products": [
+        "Postfix",
+        "Exim",
+        "Sendmail"
+      ],
       "description": "Simple Mail Transfer Protocol"
     },
     "53": {
       "protocol": "both",
       "service": "domain",
-      "common_products": ["BIND", "dnsmasq", "Unbound"],
+      "common_products": [
+        "BIND",
+        "dnsmasq",
+        "Unbound"
+      ],
       "description": "DNS — domain name resolution"
     },
     "80": {
       "protocol": "tcp",
       "service": "http",
-      "common_products": ["Apache httpd", "nginx", "IIS"],
+      "common_products": [
+        "Apache httpd",
+        "nginx",
+        "IIS"
+      ],
       "description": "HTTP — unencrypted web"
+    },
+    "88": {
+      "protocol": "both",
+      "service": "kerberos",
+      "common_products": [
+        "MIT Kerberos",
+        "Heimdal",
+        "Active Directory"
+      ],
+      "description": "Kerberos authentication service"
     },
     "110": {
       "protocol": "tcp",
       "service": "pop3",
-      "common_products": ["Dovecot"],
+      "common_products": [
+        "Dovecot"
+      ],
       "description": "POP3 — mailbox retrieval"
     },
     "111": {
@@ -50,11 +81,39 @@
       "common_products": [],
       "description": "RPC portmapper"
     },
+    "123": {
+      "protocol": "udp",
+      "service": "ntp",
+      "common_products": [
+        "chrony",
+        "ntpd",
+        "systemd-timesyncd"
+      ],
+      "description": "Network Time Protocol"
+    },
     "135": {
       "protocol": "tcp",
       "service": "msrpc",
       "common_products": [],
       "description": "Microsoft RPC endpoint mapper"
+    },
+    "137": {
+      "protocol": "udp",
+      "service": "netbios-ns",
+      "common_products": [
+        "Windows",
+        "Samba"
+      ],
+      "description": "NetBIOS name service"
+    },
+    "138": {
+      "protocol": "udp",
+      "service": "netbios-dgm",
+      "common_products": [
+        "Windows",
+        "Samba"
+      ],
+      "description": "NetBIOS datagram service"
     },
     "139": {
       "protocol": "tcp",
@@ -65,91 +124,426 @@
     "143": {
       "protocol": "tcp",
       "service": "imap",
-      "common_products": ["Dovecot"],
+      "common_products": [
+        "Dovecot"
+      ],
       "description": "IMAP — mailbox access"
     },
     "161": {
       "protocol": "udp",
       "service": "snmp",
-      "common_products": ["net-snmp"],
+      "common_products": [
+        "net-snmp"
+      ],
       "description": "SNMP — network management (community strings)"
+    },
+    "162": {
+      "protocol": "udp",
+      "service": "snmp-trap",
+      "common_products": [
+        "net-snmp"
+      ],
+      "description": "SNMP traps"
+    },
+    "179": {
+      "protocol": "tcp",
+      "service": "bgp",
+      "common_products": [
+        "FRRouting",
+        "Bird",
+        "Cisco IOS"
+      ],
+      "description": "Border Gateway Protocol"
     },
     "389": {
       "protocol": "tcp",
       "service": "ldap",
-      "common_products": ["OpenLDAP", "Active Directory"],
+      "common_products": [
+        "OpenLDAP",
+        "Active Directory"
+      ],
       "description": "LDAP — directory service"
     },
     "443": {
       "protocol": "tcp",
       "service": "https",
-      "common_products": ["Apache httpd", "nginx", "IIS"],
+      "common_products": [
+        "Apache httpd",
+        "nginx",
+        "IIS"
+      ],
       "description": "HTTPS — TLS-encrypted web"
     },
     "445": {
       "protocol": "tcp",
       "service": "microsoft-ds",
-      "common_products": ["Windows SMB", "Samba"],
+      "common_products": [
+        "Windows SMB",
+        "Samba"
+      ],
       "description": "SMB/CIFS — Windows file sharing"
     },
-    "993": {
-      "protocol": "tcp",
-      "service": "imaps",
-      "common_products": ["Dovecot"],
-      "description": "IMAP over TLS"
+    "464": {
+      "protocol": "both",
+      "service": "kpasswd",
+      "common_products": [],
+      "description": "Kerberos password change service"
     },
-    "995": {
+    "465": {
       "protocol": "tcp",
-      "service": "pop3s",
-      "common_products": ["Dovecot"],
-      "description": "POP3 over TLS"
+      "service": "smtps",
+      "common_products": [
+        "Postfix",
+        "Exim"
+      ],
+      "description": "SMTP over TLS (SMTPS)"
+    },
+    "500": {
+      "protocol": "both",
+      "service": "isakmp",
+      "common_products": [
+        "strongSwan",
+        "libreswan"
+      ],
+      "description": "IPsec IKE (ISAKMP)"
+    },
+    "512": {
+      "entries": [
+        {
+          "protocol": "tcp",
+          "service": "exec",
+          "common_products": [],
+          "description": "rexec — remote command execution"
+        },
+        {
+          "protocol": "udp",
+          "service": "biff",
+          "common_products": [
+            "comsat"
+          ],
+          "description": "biff/comsat — new mail notification"
+        }
+      ]
+    },
+    "513": {
+      "entries": [
+        {
+          "protocol": "tcp",
+          "service": "login",
+          "common_products": [],
+          "description": "rlogin — remote login"
+        },
+        {
+          "protocol": "udp",
+          "service": "who",
+          "common_products": [],
+          "description": "rwhod — logged-in users listing"
+        }
+      ]
+    },
+    "514": {
+      "entries": [
+        {
+          "protocol": "tcp",
+          "service": "shell",
+          "common_products": [],
+          "description": "rsh — remote shell"
+        },
+        {
+          "protocol": "udp",
+          "service": "syslog",
+          "common_products": [
+            "rsyslog",
+            "syslog-ng"
+          ],
+          "description": "syslog — system logging"
+        }
+      ]
+    },
+    "515": {
+      "protocol": "tcp",
+      "service": "printer",
+      "common_products": [
+        "CUPS"
+      ],
+      "description": "Line Printer Daemon (LPD) — printer spooler"
+    },
+    "554": {
+      "protocol": "tcp",
+      "service": "rtsp",
+      "common_products": [
+        "VLC",
+        "Axis"
+      ],
+      "description": "Real-Time Streaming Protocol"
+    },
+    "587": {
+      "protocol": "tcp",
+      "service": "submission",
+      "common_products": [
+        "Postfix",
+        "Microsoft Exchange"
+      ],
+      "description": "SMTP message submission (MSA)"
+    },
+    "636": {
+      "protocol": "tcp",
+      "service": "ldaps",
+      "common_products": [
+        "OpenLDAP",
+        "Active Directory"
+      ],
+      "description": "LDAP over TLS (LDAPS)"
+    },
+    "873": {
+      "protocol": "tcp",
+      "service": "rsync",
+      "common_products": [
+        "rsync"
+      ],
+      "description": "rsync file synchronization"
+    },
+    "990": {
+      "protocol": "tcp",
+      "service": "ftps",
+      "common_products": [
+        "vsftpd",
+        "ProFTPD",
+        "FileZilla Server"
+      ],
+      "description": "FTPS — FTP over TLS"
+    },
+    "1080": {
+      "protocol": "tcp",
+      "service": "socks",
+      "common_products": [
+        "Dante"
+      ],
+      "description": "SOCKS proxy"
+    },
+    "1194": {
+      "protocol": "udp",
+      "service": "openvpn",
+      "common_products": [
+        "OpenVPN"
+      ],
+      "description": "OpenVPN"
     },
     "1433": {
       "protocol": "tcp",
       "service": "ms-sql-s",
-      "common_products": ["Microsoft SQL Server"],
+      "common_products": [
+        "Microsoft SQL Server"
+      ],
       "description": "Microsoft SQL Server"
+    },
+    "1434": {
+      "protocol": "both",
+      "service": "ms-sql-m",
+      "common_products": [
+        "Microsoft SQL Server"
+      ],
+      "description": "Microsoft SQL Server Monitor"
     },
     "1521": {
       "protocol": "tcp",
       "service": "oracle",
-      "common_products": ["Oracle Database"],
+      "common_products": [
+        "Oracle Database"
+      ],
       "description": "Oracle DB listener"
+    },
+    "1720": {
+      "protocol": "tcp",
+      "service": "h323",
+      "common_products": [],
+      "description": "H.323 call signaling"
+    },
+    "1723": {
+      "protocol": "tcp",
+      "service": "pptp",
+      "common_products": [
+        "Microsoft RRAS"
+      ],
+      "description": "PPTP VPN"
+    },
+    "2000": {
+      "protocol": "tcp",
+      "service": "cisco-sccp",
+      "common_products": [
+        "Cisco CallManager"
+      ],
+      "description": "Cisco SCCP (Skinny Client Control Protocol)"
+    },
+    "2049": {
+      "protocol": "both",
+      "service": "nfs",
+      "common_products": [
+        "Linux NFS"
+      ],
+      "description": "Network File System (NFS)"
+    },
+    "3128": {
+      "protocol": "tcp",
+      "service": "squid-http",
+      "common_products": [
+        "Squid"
+      ],
+      "description": "Squid HTTP proxy"
     },
     "3306": {
       "protocol": "tcp",
       "service": "mysql",
-      "common_products": ["MySQL", "MariaDB"],
+      "common_products": [
+        "MySQL",
+        "MariaDB"
+      ],
       "description": "MySQL / MariaDB"
     },
     "3389": {
       "protocol": "tcp",
       "service": "ms-wbt-server",
-      "common_products": ["Remote Desktop Services"],
+      "common_products": [
+        "Remote Desktop Services"
+      ],
       "description": "RDP — Windows remote desktop"
     },
-    "5432": {
+    "3690": {
       "protocol": "tcp",
-      "service": "postgresql",
-      "common_products": ["PostgreSQL"],
-      "description": "PostgreSQL database"
+      "service": "svn",
+      "common_products": [
+        "svnserve",
+        "Subversion"
+      ],
+      "description": "Subversion (svnserve)"
+    },
+    "4500": {
+      "protocol": "udp",
+      "service": "ipsec-nat-t",
+      "common_products": [
+        "strongSwan",
+        "libreswan"
+      ],
+      "description": "IPsec NAT-Traversal"
+    },
+    "5060": {
+      "protocol": "both",
+      "service": "sip",
+      "common_products": [
+        "Asterisk",
+        "Kamailio",
+        "FreeSWITCH"
+      ],
+      "description": "Session Initiation Protocol"
+    },
+    "5061": {
+      "protocol": "both",
+      "service": "sips",
+      "common_products": [
+        "Asterisk",
+        "FreeSWITCH"
+      ],
+      "description": "SIP over TLS"
+    },
+    "5222": {
+      "protocol": "tcp",
+      "service": "xmpp-client",
+      "common_products": [
+        "ejabberd",
+        "Prosody",
+        "Openfire"
+      ],
+      "description": "XMPP client connection"
+    },
+    "5631": {
+      "protocol": "both",
+      "service": "pcanywhere",
+      "common_products": [
+        "Symantec pcAnywhere"
+      ],
+      "description": "PCanywhere remote desktop"
+    },
+    "5672": {
+      "protocol": "tcp",
+      "service": "amqp",
+      "common_products": [
+        "RabbitMQ"
+      ],
+      "description": "AMQP message broker"
+    },
+    "5800": {
+      "protocol": "tcp",
+      "service": "vnc-http",
+      "common_products": [
+        "RealVNC",
+        "TigerVNC"
+      ],
+      "description": "VNC over HTTP"
     },
     "5900": {
       "protocol": "tcp",
       "service": "vnc",
-      "common_products": ["RealVNC", "TigerVNC"],
+      "common_products": [
+        "RealVNC",
+        "TigerVNC"
+      ],
       "description": "VNC remote display"
+    },
+    "5984": {
+      "protocol": "tcp",
+      "service": "couchdb",
+      "common_products": [
+        "Apache CouchDB"
+      ],
+      "description": "CouchDB HTTP API"
+    },
+    "5985": {
+      "protocol": "tcp",
+      "service": "wsman",
+      "common_products": [
+        "Microsoft WinRM"
+      ],
+      "description": "WinRM over HTTP"
+    },
+    "5986": {
+      "protocol": "tcp",
+      "service": "wsman",
+      "common_products": [
+        "Microsoft WinRM"
+      ],
+      "description": "WinRM over HTTPS"
+    },
+    "6000": {
+      "protocol": "tcp",
+      "service": "x11",
+      "common_products": [
+        "X.Org"
+      ],
+      "description": "X11 window system"
     },
     "6379": {
       "protocol": "tcp",
       "service": "redis",
-      "common_products": ["Redis"],
+      "common_products": [
+        "Redis"
+      ],
       "description": "Redis key-value store"
+    },
+    "6667": {
+      "protocol": "tcp",
+      "service": "irc",
+      "common_products": [
+        "InspIRCD"
+      ],
+      "description": "Internet Relay Chat"
     },
     "8080": {
       "protocol": "tcp",
       "service": "http-proxy",
-      "common_products": ["Apache Tomcat", "nginx"],
+      "common_products": [
+        "Apache Tomcat",
+        "nginx"
+      ],
       "description": "Alternate HTTP / app server"
     },
     "8443": {
@@ -164,16 +558,52 @@
       "common_products": [],
       "description": "Alternate HTTP"
     },
+    "9042": {
+      "protocol": "tcp",
+      "service": "cassandra",
+      "common_products": [
+        "Apache Cassandra"
+      ],
+      "description": "Cassandra native protocol"
+    },
+    "9100": {
+      "protocol": "tcp",
+      "service": "pdl-datastream",
+      "common_products": [
+        "HP JetDirect"
+      ],
+      "description": "HP JetDirect printer data stream"
+    },
     "9200": {
       "protocol": "tcp",
       "service": "elasticsearch",
-      "common_products": ["Elasticsearch"],
+      "common_products": [
+        "Elasticsearch"
+      ],
       "description": "Elasticsearch HTTP API"
+    },
+    "9300": {
+      "protocol": "tcp",
+      "service": "elasticsearch",
+      "common_products": [
+        "Elasticsearch"
+      ],
+      "description": "Elasticsearch cluster transport port"
+    },
+    "11211": {
+      "protocol": "both",
+      "service": "memcached",
+      "common_products": [
+        "memcached"
+      ],
+      "description": "memcached key-value cache"
     },
     "27017": {
       "protocol": "tcp",
       "service": "mongodb",
-      "common_products": ["MongoDB"],
+      "common_products": [
+        "MongoDB"
+      ],
       "description": "MongoDB database"
     }
   }
