@@ -22,7 +22,7 @@ import uuid
 from copy import copy
 from dataclasses import dataclass, field
 from datetime import timezone
-from typing import TYPE_CHECKING, List, Optional
+from typing import TYPE_CHECKING, Dict, List, Optional
 
 import typer
 from typer.core import TyperCommand, TyperGroup
@@ -42,7 +42,16 @@ from core.dependencies import (
     check_status,
     environment_ready,
 )
-from core.finding import Category, Evidence, Finding, FindingStatus, Severity, format_finding_id
+from core.finding import (
+    Category,
+    Confidence,
+    Evidence,
+    Exposure,
+    Finding,
+    FindingStatus,
+    Severity,
+    format_finding_id,
+)
 from core.logger import display
 from core.nmap_privileges import PRIVILEGED_NMAP_NOTICE, privilege_notice_required
 from core.scan_context import Attribution, Completeness, ObservedPortState, PortProtocol, StateOrigin
@@ -110,6 +119,7 @@ class PipelineResult:
     current_findings: List[Finding] = field(default_factory=list)
     session_findings: Optional[List[Finding]] = None
     phase_results: List[ScanPhaseResult] = field(default_factory=list)
+    active_ips: List[str] = field(default_factory=list)
 
     def add(self, name: str, status: str, detail: str = "", failed_hosts=None) -> StepResult:
         sr = StepResult(name, status, detail, failed_hosts or [])
@@ -181,6 +191,12 @@ class SentinelHelpCommand(TyperCommand):
 SCAN_EXAMPLES = """Afficher l’aide et scanner une machine autorisée (confirmations interactives) :
 netlab scan --help
 netlab scan --target 192.168.1.10
+Approfondir un scan : détection des versions de services puis du système :
+netlab scan --target 192.168.1.10 --services
+netlab scan --target 192.168.1.10 --os
+netlab scan --target 192.168.1.10 --services --os
+Scan progressif interactif (scan standard, puis -sV et -O proposés) :
+netlab auto_scan --target 192.168.1.10
 """
 
 FINDINGS_EXAMPLES = """Remplacer SESSION_ID par l’identifiant affiché dans le bilan du scan :
@@ -964,6 +980,8 @@ def scan(
     session: Optional[str] = typer.Option(None, "--session", "-s", help="SESSION_ID du scan ; généré automatiquement si omis, affiché dans le bilan."),
     yes:     bool          = typer.Option(False, "--yes", "-y", help="Confirmer automatiquement les demandes du scan (sinon mode interactif)."),
     strict_exit: bool      = typer.Option(False, "--strict-exit", help="Codes de sortie stricts : découverte vide = 2, pipeline partiel = 3 (défaut : 0)."),
+    services: bool         = typer.Option(False, "--services", help="Activer la détection des versions de services (-sV) après le scan standard."),
+    os_detect: bool        = typer.Option(False, "--os", help="Activer la détection du système d'exploitation (-O) après le scan standard."),
 ) -> None:
     """Scanner une cible autorisée, donnée avec --target (pas en argument positionnel)."""
     if profile not in _VALID_PROFILES:
@@ -1015,7 +1033,11 @@ def scan(
 
     result = PipelineResult()
     try:
-        findings = _run_pipeline(target, profile, session, yes, result)
+        findings = _run_pipeline(
+            target, profile, session, yes, result,
+            enable_service_detection=services,
+            enable_os_detection=os_detect,
+        )
     except (KeyboardInterrupt, typer.Abort):
         try:
             _render_scan_summary(result, result.current_findings)
@@ -1047,6 +1069,255 @@ def scan(
         raise typer.Exit(code=exit_code)
 
 
+@app.command("auto_scan")
+def auto_scan(
+    target:      str           = typer.Option(..., "--target", "-t", help="Cible obligatoire : adresse IP ou réseau CIDR autorisé."),
+    profile:     str           = typer.Option("normal", "--profile", "-p", help="Profil : normal (défaut), stealth ou aggressive."),
+    session:     Optional[str] = typer.Option(None, "--session", "-s", help="SESSION_ID du scan ; généré automatiquement si omis."),
+    yes:         bool          = typer.Option(False, "--yes", "-y", help="Exécuter toutes les étapes sans prompt interactif (requis en mode non interactif)."),
+    strict_exit: bool          = typer.Option(False, "--strict-exit", help="Codes de sortie stricts : découverte vide = 2, pipeline partiel = 3 (défaut : 0)."),
+) -> None:
+    """Scanner de façon progressive : scan standard, puis proposer -sV et -O interactivement.
+
+    Workflow (D-SCAN-MODES-03) :
+    1. Scan standard (sans -sV, sans -O), résultats persistés.
+    2. Présentation des résultats de découverte.
+    3. Proposition interactive : identification des services (-sV).
+    4. Proposition indépendante : identification du système (-O).
+
+    Un refus ou un échec de l'étape -sV n'empêche jamais la proposition -O,
+    et aucun échec d'étape approfondie n'efface les résultats du scan standard.
+    Sans --yes et sans TTY, les prompts interrompent la commande (exit 130) :
+    utiliser --yes pour le mode non interactif.
+    """
+    if profile not in _VALID_PROFILES:
+        display(f"[red]Invalid profile:[/red] '{profile}'. Choose from: {', '.join(_VALID_PROFILES)}")
+        raise typer.Exit(code=1)
+    try:
+        target = validate_target(target)
+    except TargetValidationError as exc:
+        display(f"[red]Invalid target:[/red] {escape(str(exc))}")
+        raise typer.Exit(code=1) from None
+    from core import storage_paths
+    try:
+        storage_paths.require_persistent_operation("scan et persistance de session")
+    except storage_paths.RootOperationRefused as exc:
+        display(f"[red]{exc}[/red]")
+        raise typer.Exit(code=1) from None
+    if privilege_notice_required():
+        display(f"[yellow]{escape(PRIVILEGED_NMAP_NOTICE)}[/yellow]")
+    display(Panel(
+        f"[bold]Target:[/bold]  {target}\n"
+        f"[bold]Profile:[/bold] {profile}\n"
+        f"[bold]Mode:[/bold]    auto scan ({'yes (--yes)' if yes else 'interactif'})",
+        title="NetLab Auto Scan", border_style="cyan",
+    ))
+    if not yes:
+        from recon.device_fingerprint import confirm_discovery
+        try:
+            confirmed = confirm_discovery(target)
+        except (KeyboardInterrupt, typer.Abort):
+            display("[yellow]Découverte interrompue avant tout trafic : aucune session créée.[/yellow]")
+            raise typer.Exit(code=130) from None
+        if not confirmed:
+            display("[yellow]Découverte des hôtes annulée.[/yellow]")
+            raise typer.Exit(code=0)
+    result = PipelineResult()
+    try:
+        # Step 1 — standard pipeline: no -sV, no -O, results persisted first.
+        findings = _run_pipeline(
+            target, profile, session, yes, result,
+            enable_service_detection=False,
+            enable_os_detection=False,
+        )
+    except (KeyboardInterrupt, typer.Abort):
+        try:
+            _render_scan_summary(result, result.current_findings)
+        except Exception:
+            pass
+        raise typer.Exit(code=130) from None
+    except Exception:
+        try:
+            if result.overall_status == "FAILED":
+                _render_scan_summary(result, result.current_findings)
+            else:
+                display(
+                    "[red]Erreur inattendue du pipeline.[/red] "
+                    f"Session : {escape(result.session_id or 'non créée')}"
+                )
+        except Exception:
+            pass
+        raise
+    # Step 2 — present the standard scan results.
+    _render_scan_summary(result, findings)
+    active_ips = result.active_ips
+    if not active_ips:
+        # No active host: no deep pass is proposed, nothing can be enriched.
+        exit_code = result.exit_code(strict_exit)
+        if exit_code:
+            raise typer.Exit(code=exit_code)
+        return
+    all_findings = list(findings)
+
+    # Deep-pass helpers. The standard scan results are already persisted by
+    # _run_pipeline(); each deep pass persists only what it changed, always
+    # under the original Finding ids, so nothing already saved can be lost.
+    from core.database import (
+        SCAN_OUTCOME_CANCELLED as _OC_CANCELLED,
+        SCAN_OUTCOME_COMPLETED as _OC_COMPLETED,
+        SCAN_OUTCOME_FAILED as _OC_FAILED,
+        save_findings as _save_deep,
+        save_scan_outcome as _save_outcome,
+        update_finding_risk_score as _update_deep,
+    )
+
+    def _record_deep(ip: str, phase: str, outcome: str) -> None:
+        try:
+            _save_outcome(result.session_id, ip, phase, outcome)
+        except Exception:
+            pass
+
+    def _persist_deep(items: List[Finding]) -> None:
+        if not items:
+            return
+        _save_deep(items)
+        for f in items:
+            if f.risk_score is not None:
+                _update_deep(result.session_id, f.id, f.risk_score)
+
+    def _merge_back_updated(updated: List[Finding]) -> None:
+        by_id = {f.id: f for f in updated}
+        for i, f in enumerate(all_findings):
+            if f.id in by_id:
+                all_findings[i] = by_id[f.id]
+        for f in updated:
+            if all(getattr(g, "id", None) != f.id for g in all_findings):
+                all_findings.append(f)
+
+    # Step 3 — propose service detection (-sV). typer.confirm() raises
+    # typer.Abort on Ctrl-C and when stdin is not a TTY: the non-interactive
+    # mode therefore stops here with exit 130 unless --yes was given.
+    try:
+        svc_accepted = yes or typer.confirm(
+            "Voulez-vous identifier les services (-sV) sur les ports ouverts ?",
+            default=False,
+        )
+    except (KeyboardInterrupt, typer.Abort):
+        display("[yellow]Auto scan interrompu au prompt -sV.[/yellow]")
+        result.add("services_detection", "cancelled", "interrupted at -sV prompt")
+        _render_scan_summary(result, all_findings)
+        raise typer.Exit(code=130) from None
+
+    open_ports_by_ip = _extract_open_ports(all_findings)
+    svc_targets = [ip for ip in active_ips if open_ports_by_ip.get(ip)]
+    if svc_accepted and not svc_targets:
+        result.add("services_detection", "empty", "no open TCP ports to rescan")
+    elif svc_accepted:
+        from detect.tcp_scan import TcpScanFailed as _SvcFailed
+        from detect.tcp_scan import run_service_detection_pass
+
+        svc_ok, svc_fail, svc_failed_hosts = 0, 0, []
+        svc_findings: List[Finding] = []
+        for ip in svc_targets:
+            try:
+                svc_findings.extend(run_service_detection_pass(
+                    ip, result.session_id,
+                    open_ports=open_ports_by_ip[ip],
+                    profile=profile,
+                    auto_confirm=True,
+                ))
+                svc_ok += 1
+                _record_deep(ip, "services_detection", _OC_COMPLETED)
+            except _SvcFailed:
+                svc_fail += 1
+                svc_failed_hosts.append(ip)
+                _record_deep(ip, "services_detection", _OC_FAILED)
+                display(
+                    "[yellow]Identification des services échouée pour "
+                    f"{escape(ip)} — résultats précédents conservés.[/yellow]"
+                )
+            except (KeyboardInterrupt, typer.Abort):
+                _record_deep(ip, "services_detection", _OC_CANCELLED)
+                result.add("services_detection", "cancelled", "interrupted during -sV pass")
+                _render_scan_summary(result, all_findings)
+                raise typer.Exit(code=130) from None
+        # Same rule as the pipeline: svc_findings (fresh UUIDs) are never
+        # persisted; the original TCP Findings are enriched in memory and
+        # re-persisted under their original ids after re-scoring.
+        svc_updated = (
+            _merge_service_versions(all_findings, svc_findings) if svc_findings else []
+        )
+        if svc_updated:
+            try:
+                from detect.service_detection import enrich_findings as _enrich_svc
+                from core.risk_scorer import score_findings as _score_svc
+                scored_svc = _score_svc(_enrich_svc(svc_updated))
+            except (KeyboardInterrupt, typer.Abort):
+                raise
+            except Exception:
+                scored_svc = svc_updated
+            _persist_deep(scored_svc)
+            _merge_back_updated(scored_svc)
+        result.add(
+            "services_detection",
+            "ok" if svc_fail == 0 else "partial",
+            f"{svc_ok}/{len(svc_targets)} hosts enriched"
+            + (f" — {svc_fail} failed" if svc_fail else ""),
+            failed_hosts=svc_failed_hosts,
+        )
+    else:
+        result.add("services_detection", "cancelled", "user declined")
+
+    # Step 4 — propose OS detection (-O), always independently of step 3.
+    try:
+        os_accepted = yes or typer.confirm(
+            "Voulez-vous identifier les systèmes d'exploitation (-O) ?",
+            default=False,
+        )
+    except (KeyboardInterrupt, typer.Abort):
+        display("[yellow]Auto scan interrompu au prompt -O.[/yellow]")
+        result.add("os_detection", "cancelled", "interrupted at -O prompt")
+        _render_scan_summary(result, all_findings)
+        raise typer.Exit(code=130) from None
+
+    if os_accepted:
+        from recon.device_fingerprint import run_os_detection
+
+        os_ok, os_fail, os_failed_hosts = 0, 0, []
+        for ip in active_ips:
+            try:
+                os_xml = run_os_detection(ip)
+            except (KeyboardInterrupt, typer.Abort):
+                _record_deep(ip, "os_detection", _OC_CANCELLED)
+                result.add("os_detection", "cancelled", "interrupted during -O pass")
+                _render_scan_summary(result, all_findings)
+                raise typer.Exit(code=130) from None
+            if os_xml is None:
+                os_fail += 1
+                os_failed_hosts.append(ip)
+                _record_deep(ip, "os_detection", _OC_FAILED)
+                continue
+            _persist_deep(_update_os_findings(all_findings, ip, os_xml, result.session_id))
+            os_ok += 1
+            _record_deep(ip, "os_detection", _OC_COMPLETED)
+        result.add(
+            "os_detection",
+            "ok" if os_fail == 0 else ("failed" if os_ok == 0 else "partial"),
+            f"{os_ok}/{len(active_ips)} OS detected"
+            + (f" — {os_fail} failed" if os_fail else ""),
+            failed_hosts=os_failed_hosts,
+        )
+    else:
+        result.add("os_detection", "cancelled", "user declined")
+
+    # Step 5 — final summary over the merged, re-scored Finding collection:
+    # standard scan results plus the enriched service/OS Findings.
+    _render_scan_summary(result, all_findings)
+    exit_code = result.exit_code(strict_exit)
+    if exit_code:
+        raise typer.Exit(code=exit_code)
+
+
 def _host_sort_key(value: str):
     """Numeric IP order (192.0.2.9 before 192.0.2.10); non-IP values last."""
     try:
@@ -1059,6 +1330,7 @@ def _host_sort_key(value: str):
 _SCAN_CONFIRM_LABELS = {
     "tcp_scan": "Analyse TCP",
     "udp_scan": "Analyse UDP",
+    "services_detection": "Identification des services",
 }
 
 
@@ -1079,12 +1351,161 @@ def _confirm_batch_scan(module: str, ips: List[str], ports: str, profile: str) -
     )
 
 
+def _extract_open_ports(findings: List[Finding]) -> Dict[str, List[int]]:
+    """Group open TCP port numbers by IP from a list of scan findings.
+
+    Only tcp_scan Findings carry open TCP ports: UDP and discovery Findings
+    are ignored so the -sV pass never receives a foreign port list.
+
+    Returns:
+        Dict[str, List[int]]: Maps each IP to its open TCP port numbers.
+    """
+    open_ports_by_ip: Dict[str, List[int]] = {}
+    for f in findings:
+        if f.module == "tcp_scan" and f.target_ip and f.target_port is not None:
+            open_ports_by_ip.setdefault(f.target_ip, []).append(f.target_port)
+    return open_ports_by_ip
+
+
+def _merge_service_versions(
+    base_findings: List[Finding],
+    svc_findings: List[Finding],
+) -> List[Finding]:
+    """Update service_version and confidence in base_findings from svc_findings.
+
+    Matches by (target_ip, target_port) on tcp_scan Findings only. Uses
+    dataclasses.replace() — object fields are never mutated; matching elements
+    of base_findings are replaced with new Finding instances. Confidence is
+    never downgraded.
+
+    Args:
+        base_findings: Findings from the standard TCP scan (list updated in place).
+        svc_findings:  Findings from the -sV service detection pass.
+
+    Returns:
+        List[Finding]: The new Finding instances that replaced their originals.
+    """
+    svc_map = {
+        (f.target_ip, f.target_port): f
+        for f in svc_findings
+        if f.target_ip and f.target_port is not None
+    }
+    updated: List[Finding] = []
+    for i, f in enumerate(base_findings):
+        if f.module != "tcp_scan":
+            continue
+        svc = svc_map.get((f.target_ip, f.target_port))
+        if svc is None:
+            continue
+        new_version = svc.service_version or ""
+        new_name = svc.target_service or f.target_service
+        new_confidence = max(f.confidence, svc.confidence)
+        if (
+            new_version == f.service_version
+            and new_name == f.target_service
+            and new_confidence == f.confidence
+        ):
+            continue
+        replacement = dataclasses.replace(
+            f,
+            target_service=new_name,
+            service_version=new_version,
+            confidence=new_confidence,
+        )
+        base_findings[i] = replacement
+        updated.append(replacement)
+    return updated
+
+
+def _update_os_findings(
+    host_findings: List[Finding],
+    ip: str,
+    os_xml: str,
+    session_id: str,
+) -> List[Finding]:
+    """Update or create the device_fingerprint Finding for ip from OS XML.
+
+    Calls _detect_os() (imported from recon.device_fingerprint) to extract the
+    OS name and its nmap accuracy confidence. The first device_fingerprint
+    Finding for ip is replaced with an enriched copy (dataclasses.replace());
+    when none exists, one is created. The list is updated in place.
+
+    Args:
+        host_findings: Findings list holding the device_fingerprint entries.
+        ip:            IP whose OS Finding must be updated.
+        os_xml:        Raw XML returned by run_os_detection() — never truncated.
+        session_id:    Current audit session ID, stamped on created Findings.
+
+    Returns:
+        List[Finding]: The updated or created Finding instances.
+    """
+    from recon.device_fingerprint import _detect_os
+
+    os_name, os_confidence = _detect_os(os_xml)
+    if not os_name:
+        return []
+    os_command = f"nmap -O --osscan-guess -oX - {ip}"
+    for i, f in enumerate(host_findings):
+        if f.module != "device_fingerprint" or f.target_ip != ip:
+            continue
+        replacement = dataclasses.replace(
+            f,
+            service_version=os_name,
+            evidence=Evidence(
+                raw=(f.evidence.raw or "") + f"\n[os]\n{os_xml}",
+                command=f.evidence.command or os_command,
+            ),
+        )
+        host_findings[i] = replacement
+        return [replacement]
+    created = Finding(
+        session_id=session_id,
+        module="device_fingerprint",
+        target_ip=ip,
+        target_service="host",
+        service_version=os_name,
+        category=Category.NETWORK,
+        severity=Severity.INFO,
+        confidence=Confidence.CONFIRMED,
+        exposure=Exposure.INTERNAL,
+        evidence=Evidence(raw=f"[os]\n{os_xml}", command=os_command),
+    )
+    host_findings.append(created)
+    return [created]
+
+
+def _format_port_summary(
+    open_ports_by_ip: Dict[str, List[int]],
+    targets: List[str],
+) -> str:
+    """Build a human-readable port summary for the batch consent prompt.
+
+    Args:
+        open_ports_by_ip: Mapping from _extract_open_ports().
+        targets:          Target IPs to include in the summary.
+
+    Returns:
+        str: e.g. "22,80,443 (3 port(s) on 2 host(s))".
+    """
+    all_ports = sorted(
+        {port for ip in targets for port in open_ports_by_ip.get(ip, [])}
+    )
+    if not all_ports:
+        return "(no open ports)"
+    preview = ",".join(str(port) for port in all_ports[:8])
+    if len(all_ports) > 8:
+        preview += f",... (+{len(all_ports) - 8} more)"
+    return f"{preview} ({len(all_ports)} port(s) on {len(targets)} host(s))"
+
+
 def _run_pipeline(
     target: str,
     profile: str,
     session: Optional[str],
     auto_confirm: bool,
     result: PipelineResult,
+    enable_service_detection: bool = False,
+    enable_os_detection: bool = False,
 ) -> List[Finding]:
     """Execute the full scan pipeline and return produced findings."""
     # Defence in depth: direct callers must not bypass the CLI boundary check.
@@ -1196,6 +1617,7 @@ def _run_pipeline(
                     {f.target_ip for f in host_findings if f.target_ip},
                     key=_host_sort_key,
                 )
+                result.active_ips = active_ips
                 os_detection_failures = int(
                     getattr(host_findings, "os_detection_failures", 0) or 0
                 )
@@ -1372,6 +1794,114 @@ def _run_pipeline(
                 udp_status = "partial"
             result.add("udp_scan", udp_status, udp_detail, failed_hosts=udp_failed_hosts)
 
+        # ── Step 4b — Service detection (optional, D-SCAN-MODES-01) ─────────
+        if enable_service_detection and active_ips:
+            active_step = "services_detection"
+            from detect.tcp_scan import (
+                TcpScanCancelled as _TcpScanCancelled,
+                TcpScanFailed as _TcpScanFailed,
+                run_service_detection_pass,
+            )
+            svc_ok, svc_fail, svc_failed_hosts = 0, 0, []
+            open_ports_by_ip = _extract_open_ports(all_tcp_findings)
+            svc_targets = [ip for ip in active_ips if open_ports_by_ip.get(ip)]
+            if not svc_targets:
+                result.add("services_detection", "empty", "no open TCP ports to rescan")
+            else:
+                try:
+                    svc_accepted = auto_confirm or _confirm_batch_scan(
+                        "services_detection",
+                        svc_targets,
+                        _format_port_summary(open_ports_by_ip, svc_targets),
+                        profile,
+                    )
+                except (KeyboardInterrupt, typer.Abort):
+                    for ip in svc_targets:
+                        record_outcome(ip, "services_detection", SCAN_OUTCOME_CANCELLED)
+                    raise
+                if not svc_accepted:
+                    result.add("services_detection", "cancelled", "user cancelled")
+                else:
+                    svc_findings: List[Finding] = []
+                    for ip in svc_targets:
+                        try:
+                            svc_findings.extend(run_service_detection_pass(
+                                ip, session_id,
+                                open_ports=open_ports_by_ip[ip],
+                                profile=profile,
+                                auto_confirm=True,
+                            ))
+                            svc_ok += 1
+                            record_outcome(ip, "services_detection", SCAN_OUTCOME_COMPLETED)
+                        except _TcpScanFailed:
+                            svc_fail += 1
+                            svc_failed_hosts.append(ip)
+                            record_outcome(ip, "services_detection", SCAN_OUTCOME_FAILED)
+                        except _TcpScanCancelled:
+                            record_outcome(ip, "services_detection", SCAN_OUTCOME_CANCELLED)
+                        except (KeyboardInterrupt, typer.Abort):
+                            record_outcome(ip, "services_detection", SCAN_OUTCOME_CANCELLED)
+                            raise
+                    # NF-01: svc_findings carry fresh UUIDs distinct from the
+                    # original TCP Finding ids. They are never persisted as
+                    # rows: _merge_service_versions enriches all_tcp_findings in
+                    # memory, and step 9 persists the original ids with the
+                    # enriched service_version. No orphan records are created.
+                    _merge_service_versions(all_tcp_findings, svc_findings)
+                    svc_detail = (
+                        f"{svc_ok}/{len(svc_targets)} hosts enriched"
+                        + (f" — {svc_fail} failed" if svc_fail else "")
+                    )
+                    result.add(
+                        "services_detection",
+                        "ok" if svc_fail == 0 else "partial",
+                        svc_detail,
+                        failed_hosts=svc_failed_hosts,
+                    )
+        # ── Step 4c — OS detection (optional, D-SCAN-MODES-01) ──────────────
+        if enable_os_detection and active_ips:
+            active_step = "os_detection"
+            from recon.device_fingerprint import run_os_detection
+            os_ok, os_fail, os_failed_hosts = 0, 0, []
+            # --os was provided explicitly on the command line: the user has
+            # already consented to this pass, so no extra prompt is shown.
+            os_updated: List[Finding] = []
+            for ip in active_ips:
+                try:
+                    # Never raises: timeout, missing sudo and nmap errors all
+                    # produce None (D-SCAN-MODES-04), so truncated XML is never
+                    # parsed and previous results stay valid.
+                    os_xml = run_os_detection(ip)
+                except (KeyboardInterrupt, typer.Abort):
+                    record_outcome(ip, "os_detection", SCAN_OUTCOME_CANCELLED)
+                    raise
+                if os_xml is None:
+                    os_fail += 1
+                    os_failed_hosts.append(ip)
+                    record_outcome(ip, "os_detection", SCAN_OUTCOME_FAILED)
+                    continue
+                os_updated.extend(
+                    _update_os_findings(host_findings, ip, os_xml, session_id)
+                )
+                os_ok += 1
+                record_outcome(ip, "os_detection", SCAN_OUTCOME_COMPLETED)
+            if os_updated:
+                # Persist the enriched device_fingerprint Findings under their
+                # original ids; an OS failure never erases prior results.
+                persist_findings(os_updated)
+                for f in os_updated:
+                    if f.risk_score is not None:
+                        update_finding_risk_score(session_id, f.id, f.risk_score)
+            os_detail = (
+                f"{os_ok}/{len(active_ips)} OS detected"
+                + (f" — {os_fail} failed" if os_fail else "")
+            )
+            result.add(
+                "os_detection",
+                "ok" if os_fail == 0 else ("failed" if os_ok == 0 else "partial"),
+                os_detail,
+                failed_hosts=os_failed_hosts,
+            )
         # ── Step 5 — CVE enrichment ───────────────────────────────────────────
         active_step = "cve_enrichment"
         all_port_findings = all_tcp_findings + all_udp_findings

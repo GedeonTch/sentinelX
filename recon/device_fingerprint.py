@@ -444,6 +444,36 @@ def _has_os_element(xml_output: str) -> bool:
 
 
 # ---------------------------------------------------------------------------
+# T04 — Public wrapper for OS detection (--os / auto_scan deep pass)
+# ---------------------------------------------------------------------------
+def run_os_detection(ip: str) -> Optional[str]:
+    """Run an OS detection pass and return raw XML, or None on any failure.
+
+    Public wrapper for the pipeline's optional --os step and auto_scan.
+    Timeout is fixed at 60 seconds (D-SCAN-MODES-04 — non-configurable in V1).
+    Never raises — DiscoveryFailed (timeout, nmap error) is caught here.
+    The caller receives None and handles it without needing to import
+    DiscoveryFailed.
+
+    If nmap times out: returns None, displays a clear timeout message.
+    If sudo is unavailable: returns None, displays a clear error message.
+    Never parses truncated XML — the caller receives None and handles it.
+
+    Args:
+        ip: Single IP address (already validated by the pipeline).
+
+    Returns:
+        str: Raw XML from nmap OS detection, or None on any failure.
+    """
+    try:
+        return _run_nmap_os(ip)
+    except DiscoveryFailed:
+        # _run_nmap_os already displayed the timeout/error message.
+        # Callers receive None; they never parse a partial result.
+        return None
+
+
+# ---------------------------------------------------------------------------
 # nmap subprocess calls
 # ---------------------------------------------------------------------------
 
@@ -475,19 +505,40 @@ def _run_nmap_os(ip: str) -> Optional[str]:
     through sudo (core/nmap_privileges.py). OS detection failing for privilege
     reasons remains an unavailable fingerprint, never a successful empty one.
 
+    The timeout is fixed at 60 seconds (D-SCAN-MODES-04): a timed-out OS pass
+    raises DiscoveryFailed so run_os_detection() can return None without ever
+    parsing a truncated XML document. Previously obtained results stay valid.
+
     Args:
         ip: Single IP address.
 
     Returns:
         str: Raw XML string from nmap, or None on error.
+
+    Raises:
+        DiscoveryFailed: On timeout or any launch failure — after displaying
+            an OS-specific message distinct from the sudo message.
     """
     base_cmd = ["nmap", "-O", "--osscan-guess", "-oX", "-", ip]
     try:
         cmd = build_nmap_command(base_cmd, privileged=True)
     except SudoUnavailable as exc:
-        display(f"[red]{exc}[/red]")
+        display(
+            "[red]Identification OS impossible : sudo requis mais "
+            f"indisponible ({exc}).[/red]"
+        )
         return None
-    return _run_nmap(cmd, timeout=60)
+    try:
+        return _run_nmap(cmd, timeout=60)
+    except DiscoveryFailed as exc:
+        if "timed out" in str(exc):
+            display(
+                "[yellow]Identification OS : timeout (60 s) pour "
+                f"{ip} — résultats précédents conservés.[/yellow]"
+            )
+        else:
+            display(f"[red]Identification OS impossible pour {ip} : {exc}[/red]")
+        raise
 
 
 def _run_nmap(cmd: List[str], timeout: int = 300, should_stop=None) -> Optional[str]:
