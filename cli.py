@@ -45,7 +45,14 @@ from core.dependencies import (
 from core.finding import Category, Evidence, Finding, FindingStatus, Severity, format_finding_id
 from core.logger import display
 from core.nmap_privileges import PRIVILEGED_NMAP_NOTICE, privilege_notice_required
-from core.scan_context import Attribution, Completeness, ObservedPortState, PortProtocol, StateOrigin
+from core.scan_context import (
+    Attribution,
+    Completeness,
+    ObservedPortState,
+    PortProtocol,
+    StateOrigin,
+    is_valid_port,
+)
 from core.scan_phase import (
     ScanPhaseResult,
     closure_proven,
@@ -1905,6 +1912,20 @@ def _verify_closure_authorized(outcome: dict, original: Finding) -> bool:
             return False
         return closure_proven(phase_result, original.target_port)
 
+    if original.module == "sentinel.new_port":
+        # Sentinel new_port closure rests on one TCP port identity: require a
+        # TCP certificate target/scope match and an explicit certified CLOSED
+        # state, never the generic rule-Findings branch that accepts OPEN.
+        if phase_result.protocol is not PortProtocol.TCP:
+            return False
+        target_port = original.target_port
+        if target_port is None or not is_valid_port(target_port):
+            return False
+        scope = expand_scope(phase_result.scope_signature)
+        if scope is None or target_port not in scope:
+            return False
+        return closure_proven(phase_result, target_port)
+
     # Misconfiguration / rule Findings: prove that the control observed every
     # port of its scope explicitly, on a COMPLETE certified run, then trust the
     # rule re-evaluation. UDP-backed rules were already rejected above.
@@ -2085,7 +2106,7 @@ def _verify_control(finding: Finding, session: dict) -> dict:
     target_ip = finding.target_ip
     session_id = session["id"]
 
-    def run_tcp_control(ports: str) -> dict:
+    def run_tcp_control(ports: str, *, include_port_state: bool = False) -> dict:
         """Run one TCP control and preserve the target port state and proof."""
         result = tcp_scan_port_state(
             target_ip, session_id, profile=profile,
@@ -2110,12 +2131,15 @@ def _verify_control(finding: Finding, session: dict) -> dict:
                 "findings": [],
                 "detail": f"TCP port {finding.target_port} state is unknown",
             }
-        return {
+        outcome = {
             "state": "SUCCESS",
             "findings": result.findings,
             "detail": "TCP control completed",
             "phase_result": getattr(result, "phase_result", None),
         }
+        if include_port_state:
+            outcome["port_state"] = state
+        return outcome
 
     try:
         if module == "tcp_scan":
@@ -2137,6 +2161,85 @@ def _verify_control(finding: Finding, session: dict) -> dict:
                 "findings": current,
                 "detail": UDP_COMPLETENESS_UNAVAILABLE_MESSAGE,
                 "phase_result": getattr(current, "phase_result", None),
+            }
+
+        if module == "sentinel.new_port":
+            if finding.target_port is None:
+                return {
+                    "state": "PARTIAL",
+                    "findings": [],
+                    "detail": "Sentinel new_port Finding has no port",
+                }
+            tcp_result = run_tcp_control(
+                str(finding.target_port), include_port_state=True,
+            )
+            if tcp_result["state"] != "SUCCESS":
+                return tcp_result
+            port_state = tcp_result.get("port_state")
+            if port_state == "closed":
+                return {
+                    "state": "SUCCESS",
+                    "findings": [],
+                    "detail": f"TCP port {finding.target_port} is closed",
+                    "phase_result": tcp_result.get("phase_result"),
+                }
+            if port_state != "open":
+                return {
+                    "state": "PARTIAL",
+                    "findings": [],
+                    "detail": f"TCP port {finding.target_port} state is unknown",
+                }
+            phase_result = tcp_result.get("phase_result")
+            certificate = None
+            if phase_result is not None:
+                certificate = phase_result.port_states.get(finding.target_port)
+            if (
+                certificate is not None
+                and certificate.state is ObservedPortState.CLOSED
+            ):
+                return {
+                    "state": "PARTIAL",
+                    "findings": [],
+                    "detail": (
+                        f"TCP port {finding.target_port} is open in scanner "
+                        "states but CLOSED in the certified phase result"
+                    ),
+                }
+            observation = next(
+                (
+                    item
+                    for item in tcp_result["findings"]
+                    if item.module == "tcp_scan"
+                    and item.target_ip == target_ip
+                    and item.target_port == finding.target_port
+                    and item.evidence.raw
+                ),
+                None,
+            )
+            if observation is None:
+                return {
+                    "state": "PARTIAL",
+                    "findings": [],
+                    "detail": (
+                        f"TCP port {finding.target_port} is open but no current "
+                        "TCP observation supports the sentinel Finding"
+                    ),
+                }
+            current = dataclasses.replace(
+                finding,
+                evidence=Evidence(
+                    raw=observation.evidence.raw,
+                    command=observation.evidence.command,
+                    run_ref=observation.evidence.run_ref,
+                ),
+                status=FindingStatus.OPEN,
+                risk_score=None,
+            )
+            return {
+                "state": "SUCCESS",
+                "findings": [current],
+                "detail": f"TCP port {finding.target_port} is open",
+                "phase_result": phase_result,
             }
 
         if not module.startswith("misconfig_detection."):
@@ -2269,6 +2372,12 @@ def _run_verify(session_id: str, finding_id: Optional[str] = None) -> dict:
         current_to_persist = []
         original_by_current_id = {}
         for fingerprint, current in current_by_fingerprint.items():
+            if current.module.startswith("sentinel."):
+                # Sentinel Findings are event observations with risk_score=None
+                # that are never scored or rewritten by VERIFY (T23-B). Keep
+                # them in current_by_fingerprint for the presence decision, but
+                # do not recalculate, score or persist their evidence.
+                continue
             original = old_by_fingerprint.get(fingerprint)
             if original is not None:
                 current = _recalculate_verified_finding(
@@ -2291,6 +2400,14 @@ def _run_verify(session_id: str, finding_id: Optional[str] = None) -> dict:
                 continue
             fingerprint = _finding_fingerprint(original, session)
             if fingerprint in current_by_fingerprint:
+                if (
+                    original.module.startswith("sentinel.")
+                    and original.status is FindingStatus.VERIFIED
+                ):
+                    # The condition is observed again: a VERIFIED sentinel
+                    # Finding must not stay falsely verified. Only its status
+                    # changes; its evidence and unscored risk_score are kept.
+                    update_finding_status(session_id, original.id, FindingStatus.OPEN)
                 still_present.append(original)
             elif _verify_closure_authorized(outcome, original):
                 update_finding_status(session_id, original.id, FindingStatus.VERIFIED)
