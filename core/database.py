@@ -3262,12 +3262,53 @@ def sentinel_read_finding(session_id: str, finding_id: str) -> Finding:
 
     Reject mixed/unknown contexts using retained data, not a reconstructed link.
     This cannot recover provenance whose every marker was historically erased.
+
+    Support Finding IDs in two formats:
+    - UUID complet canonique (32 caractères hexadécimaux).
+    - ID court `FD-XXXXXXXX` (8 caractères hexadécimaux après le préfixe ``FD-``),
+      résolu via ``format_finding_id()`` sur les findings Sentinel de la session.
+
+    Gates conservées (inchangées) :
+    - validation du profil ``sentinel`` via ``_sentinel_read_validated_finding_rows`` ;
+    - refus des sessions mixtes (findings non ``sentinel.*``) ;
+    - refus des sessions contenant des résultats de scan ;
+    - connexion SQLite en lecture seule avec ``PRAGMA query_only=ON``.
     """
+    # --- Format court FD-XXXXXXXX (insensible à la casse) ---
+    if finding_id.upper().startswith("FD-"):
+        # Valider le format : FD- suivi de exactement 8 caractères hexadécimaux
+        short_suffix = finding_id.upper()[3:]  # enlever le préfixe FD-
+        if len(short_suffix) != 8 or not all(c in "0123456789ABCDEF" for c in short_suffix):
+            raise ValueError('Identifiant court mal formé : FD-XXXXXXXX attendu (8 chiffres hexa)')
+
+        rows = _sentinel_read_validated_finding_rows(session_id)
+
+        #Résoudre uniquement parmi les lignes validées Sentinel
+        matches = []
+        for row in rows:
+            if format_finding_id(row['id']).upper() == finding_id.upper():
+                matches.append(_row_to_finding(row))
+
+        if len(matches) == 1:
+            return matches[0]
+        if len(matches) == 0:
+            raise ValueError('Finding absent de cette session Sentinel.')
+        # Plusieurs correspondances : ambiguïté
+        candidates = ", ".join(
+            f"{format_finding_id(m.id)} (internal: {m.id})" for m in matches
+        )
+        raise ValueError(
+            f"Ambiguous Finding ID '{finding_id}': {len(matches)} Findings match. "
+            f"Use the full internal ID. Matches: {candidates}"
+        )
+
+    # --- UUID complet canonique (comportement existant) ---
     try:
         if str(uuid.UUID(finding_id)) != finding_id:
             raise ValueError
     except (ValueError, TypeError, AttributeError):
         raise ValueError('UUID complet canonique requis') from None
+
     rows = _sentinel_read_validated_finding_rows(session_id)
     for row in rows:
         if row['id'] == finding_id:
