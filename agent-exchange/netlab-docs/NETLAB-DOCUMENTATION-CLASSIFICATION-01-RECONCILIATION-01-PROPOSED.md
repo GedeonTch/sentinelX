@@ -10,7 +10,7 @@
 ## Méthode
 
 - Parcours complet de l'arborescence `docs/` et `agent-exchange/` suivie par Git (148 fichiers dans `agent-exchange/`, plus `docs/MASTER-REFERENCE.md`, `docs/IMPLEMENTATION-TRACKING.md` et les autres documents de `docs/`).
-- Recherche ciblée de : données personnelles (noms, e-mails, numéros), chemins locaux (`/home/...`), informations d'environnement (machine, utilisateur, OS), adresses réseau privées (`192.168.x.x`, `10.x`, `172.16–31.x`), adresses MAC, noms de machines labo (`Mistral`, `Metasploitable`, `Kali`, `VM-LAB-A`).
+- Recherche ciblée de : données personnelles (noms, e-mails, numéros), chemins absolus locaux, informations d'environnement (machine, compte, OS), plages réseau privées, adresses MAC et noms d'hôtes de laboratoire. Les valeurs concrètes ne sont pas reproduites ici.
 - Aucune donnée sensible n'a été rediffusée dans ce document ; les références sont faites par chemin et par type d'information concernée.
 
 ---
@@ -32,14 +32,14 @@
 | `docs/MASTER-REFERENCE.md` | Référence canonique produit et décisions | **INTERNAL** (avec section §5bis potentiellement PUBLIC-able après examen) | Contient des décisions approuvées et des réserves ; aucune donnée personnelle, mais référence des chemins de rapports internes. |
 | `docs/IMPLEMENTATION-TRACKING.md` | Suivi opérationnel des tickets | **INTERNAL** | Suivi opérationnel ; références à des branches, des commits, des réserves ; chemins locaux de rapports dans `agent-exchange/`. |
 | `docs/T22-CREDENTIALS.md` | Spécification T22 (coffre, politiques) | **INTERNAL** | Politique de coffre (phrase de passe 4–1024), sans donnée labo. |
-| `docs/T24-RECON.md` | Spécification T24 (reconnaissance) | **INTERNAL** | Spécification technique ; exemple `192.168.1.0/24` en contexte de test générique, pas de données labo réelles. |
+| `docs/T24-RECON.md` | Spécification T24 (reconnaissance) | **INTERNAL** | Exemple d'adressage privé synthétique en contexte de test générique, sans donnée de laboratoire identifiante. |
 | `docs/SENTINEL-TCP-STATES.md` | État des ports TCP de Sentinel | **INTERNAL** | Spécification technique. |
 | `docs/SENTINEL-FINDINGS.md`, `docs/SENTINEL-LIFECYCLE.md`, `docs/SENTINEL-NOTIFICATIONS.md` | Documentation Sentinel | **INTERNAL** | Documentation technique, sans donnée labo. |
 | `docs/NMAP-CAPABILITIES.md` | Capacités Nmap | **INTERNAL** | Documentation technique. |
 | `docs/SENTINELX-AGENT-ROUTING-ARCHITECTURE.md` | Architecture de routage agent (canonique) | **INTERNAL** | Documentation opérationnelle interne. |
 | `docs/project-reference/README.md` | Point d'entrée documentaire des agents | **INTERNAL** | Hiérarchie d'autorité et procédure. |
-| `docs/project-reference/roadmap-v2.2-final/` | Paquet de référence V2.2 | **INTERNAL** | Contenu de plan ; mention de réseau `192.168.57.0/24` (NET-01) en contexte « non reproduit, sans ticket de code » — pas de donnée labo réelle. |
-| `docs/project-reference/historical-references/` | Documents historiques | **REVIEW_REQUIRED** | Contient de multiples chemins locaux (`/home/anonymous/...`) et références à des états de workspace antérieurs ; à examiner avant toute diffusion. |
+| `docs/project-reference/roadmap-v2.2-final/` | Paquet de référence V2.2 | **INTERNAL** | Contenu de plan ; mention d'un réseau privé dans un constat non reproduit, sans ticket de code — pas de donnée labo réelle identifiée. |
+| `docs/project-reference/historical-references/` | Documents historiques | **REVIEW_REQUIRED** | Contient des chemins absolus locaux et des références à des états de workspace antérieurs ; à examiner avant toute diffusion. |
 
 ---
 
@@ -47,7 +47,7 @@
 
 | Chemin | Classification proposée | Justification |
 |---|---|---|
-| `README.md` | **PUBLIC** (après correction de la politique de coffre, effectuée le 2026-12-26) | Vitrine produit ; mention « Développé par [Gédéon](https://github.com/GedeonTch) » — lien GitHub public existant, pas de donnée personnelle supplémentaire ; pas de donnée labo. |
+| `README.md` | **PUBLIC** (proposition) | Vitrine produit ; contient une attribution de projet et un lien vers un profil public existant. Le maintien de cette attribution relève du choix de publication du propriétaire. |
 
 ---
 
@@ -83,7 +83,7 @@
 | `agent-exchange/sentinel-notif-01/SENTINEL-NOTIF-01-IMPLEMENTATION-SPEC.md` | **INTERNAL** |
 | `agent-exchange/t20/` (2 pièces) | **INTERNAL** |
 | `agent-exchange/t23-b-silent-event-state/T23-B-SILENT-EVENT-STATE-REPORT.md` | **INTERNAL** |
-| `agent-exchange/t24/T24-VALIDATION-REPORT.md` | **INTERNAL** (exemples `192.168.1.0/24`, `192.168.1.1` en contexte de test ciblé générique, pas de données labo réelles) |
+| `agent-exchange/t24/T24-VALIDATION-REPORT.md` | **INTERNAL** (exemples d'adressage privé génériques en contexte de test, sans données de labo identifiantes) |
 | `agent-exchange/t25/T25-VALIDATION-REPORT.md` | **INTERNAL** |
 | `agent-exchange/tool-01/` (pièces de plans, livraisons, audits, complétion et préparation d'intégration) | **INTERNAL** |
 | `agent-exchange/verify-01/` (4 pièces) | **INTERNAL** |
@@ -100,14 +100,14 @@ Les pièces suivantes contiennent au moins une donnée de labo réelle (adresses
 
 | Chemin | Type de donnée concernée | Classification proposée |
 |---|---|---|
-| `agent-exchange/scan-01/` (20 pièces, dont `SCAN-01-PRIVILEGE-FIREWALL-REVIEW.md` avec captures d'adresses MAC et IP réelles du labo `192.168.1.0/24`, `192.168.1.126`, `192.168.1.213`, et `SCAN-01-OWNER-VALIDATION-PLAN.md` avec préfixe labo `192.168.56.`) | Adresses réseau privées réelles (`192.168.1.0/24`, `192.168.57.0/24`, `192.168.3.0/24`, `192.168.56.x`, `192.168.122.x`), adresses MAC réelles, noms de machines labo (`Mistral`, `Metasploitable`), captures `UFW BLOCK` réelles, préfixe labo | **REVIEW_REQUIRED** |
-| `agent-exchange/scan-sudo/SCAN-SUDO-01-REAL-LINUX-VALIDATION.md` | Cible labo réelle (`192.168.57.7` via `vboxnet1`), informations d'environnement (distrib, noyau, version Nmap, utilisateur `anonymous`, `HOME` isolé) | **REVIEW_REQUIRED** |
-| `agent-exchange/sentinel-netid-01/CHECKPOINT.md` | Chemin de worktree local (`/home/anonymous/sentinelX-sentinel-netid-01`), chemin venv local | **REVIEW_REQUIRED** |
-| `agent-exchange/integration/TOOL-01-FINAL-INTEGRATION-REPORT.md` | Chemins locaux (`/home/anonymous/...`), informations de validation | **REVIEW_REQUIRED** |
-| `agent-exchange/integration/A4-ARENA-PASS-BRANCHES-INTEGRATION-REPORT.md` | Chemins locaux de worktree d'intégration (`/tmp/sx-a4-integration`) | **REVIEW_REQUIRED** |
+| `agent-exchange/scan-01/` (20 pièces, dont des rapports de privilèges et un plan de validation) | Adresses privées réelles de laboratoire, données MAC, noms d'hôtes, captures de pare-feu et préfixes de réseau internes | **REVIEW_REQUIRED** |
+| `agent-exchange/scan-sudo/SCAN-SUDO-01-REAL-LINUX-VALIDATION.md` | Cible de laboratoire réelle, interface réseau et informations d'environnement (distribution, noyau, version Nmap, compte local, HOME isolé) | **REVIEW_REQUIRED** |
+| `agent-exchange/sentinel-netid-01/CHECKPOINT.md` | Chemins absolus de worktree et d'environnement virtuel locaux | **REVIEW_REQUIRED** |
+| `agent-exchange/integration/TOOL-01-FINAL-INTEGRATION-REPORT.md` | Chemins absolus locaux et informations d'environnement de validation | **REVIEW_REQUIRED** |
+| `agent-exchange/integration/A4-ARENA-PASS-BRANCHES-INTEGRATION-REPORT.md` | Chemins absolus de worktree temporaire d'intégration | **REVIEW_REQUIRED** |
 | `agent-exchange/integration/A4-ARENA-NETID-CLIUX-INTEGRATION-REPORT.md` | Chemins locaux | **REVIEW_REQUIRED** |
 | `agent-exchange/integration/T24-INTEGRATION-REPORT.md` | Chemins locaux, informations de fetch attestation | **REVIEW_REQUIRED** |
-| `agent-exchange/ecc-core-editor-adapters/` (plusieurs pièces, notamment `LOT-0-OWNER-DECISIONS-DOSSIER.md`, `C06-LINUX-VALIDATION-CLOSURE-2026-12-14.md`, `D3-DESKTOP-FREEZE-2.5.1.md`, `D3-TUPLE-VERIFICATION-DEEPSEEK.md`, `D3-DESKTOP-VERIFICATION-DEEPSEEK.md`, `ECC-IMPLEMENTATION-CONTRACT-C8*.md`) | Chemins locaux (`/home/anonymous/...`), informations d'environnement (OS, tuple OpenCode Desktop, permissions), adresses/identifiants de run internes | **REVIEW_REQUIRED** |
+| `agent-exchange/ecc-core-editor-adapters/` (plusieurs pièces) | Chemins absolus locaux, informations d'environnement, permissions et identifiants d'exécution internes | **REVIEW_REQUIRED** |
 | `agent-exchange/SXAG-LOT5-*` (plusieurs pièces) | Chemins locaux, informations de run (`5645e0e6`, `48bcecae`), statuts `BLOCKED` | **REVIEW_REQUIRED** |
 | `agent-exchange/sxag-operational-setup/` (5 pièces) | Chemins locaux de worktree de mission, informations de run | **REVIEW_REQUIRED** |
 | `agent-exchange/PROJECT-DOCUMENTATION-GOVERNANCE-RESOLUTION-PLAN.md` | Chemins locaux, références à des décisions D1–D7 non arbitrées | **REVIEW_REQUIRED** |
@@ -124,13 +124,13 @@ Les pièces suivantes contiennent au moins une donnée de labo réelle (adresses
 
 ## E. Données personnelles, locales ou de labo — points à examiner avant diffusion publique
 
-- **Adresses réseau privées de labo** (réelles, non génériques) : `192.168.1.0/24` (dont `192.168.1.126`, `192.168.1.213`, `192.168.1.1`), `192.168.57.0/24` (dont `192.168.57.3`, `192.168.57.7`), `192.168.3.0/24`, `192.168.56.x`, `192.168.122.x` — présentes dans `agent-exchange/scan-01/` et `agent-exchange/scan-sudo/SCAN-SUDO-01-REAL-LINUX-VALIDATION.md`.
-- **Noms de machines labo** : `Mistral`, `Metasploitable` (Metasploitable2), `Kali`, `VM-LAB-A` — présentes dans `agent-exchange/scan-01/` et dans `docs/IMPLEMENTATION-TRACKING.md` (clôture SMB-02, cible autorisée `192.168.57.3`).
-- **Adresses MAC réelles** (captures `UFW BLOCK`) : présentes dans `agent-exchange/scan-01/SCAN-01-PRIVILEGE-FIREWALL-REVIEW.md`.
-- **Chemins locaux** (`/home/anonymous/...`, `/home/anonymous/sentinelX-sentinel-netid-01`, `/tmp/sx-a4-integration`, `/tmp/opencode/...`) : présents dans de nombreux rapports `agent-exchange/` (notamment les sections `ecc-core-editor-adapters/`, `SXAG-LOT5-*`, `sxag-operational-setup/`, `integration/`).
+- **Adresses réseau privées de laboratoire** : plusieurs plages et adresses réelles sont présentes dans `agent-exchange/scan-01/` et `agent-exchange/scan-sudo/SCAN-SUDO-01-REAL-LINUX-VALIDATION.md` ; leurs valeurs exactes ne sont pas recopiées ici.
+- **Noms d'hôtes de laboratoire** : des noms de machines de test sont présents dans `agent-exchange/scan-01/` et dans certaines entrées historiques de `docs/IMPLEMENTATION-TRACKING.md` ; les valeurs exactes ne sont pas recopiées ici.
+- **Adresses MAC réelles** : des adresses MAC figurent dans des captures de pare-feu de `agent-exchange/scan-01/SCAN-01-PRIVILEGE-FIREWALL-REVIEW.md` ; les valeurs ne sont pas reproduites ici.
+- **Chemins locaux** : des chemins absolus de compte et de worktree sont présents dans plusieurs rapports `agent-exchange/` ; les valeurs exactes ne sont pas reproduites ici.
 - **Informations d'environnement** (distrib, noyau, utilisateur, version Nmap, tuple OpenCode Desktop) : présents dans `agent-exchange/scan-sudo/SCAN-SUDO-01-REAL-LINUX-VALIDATION.md` et `agent-exchange/ecc-core-editor-adapters/`.
-- **Donnée personnelle identifiée** : aucun e-mail personnel, numéro de téléphone ou nom de personne autre que l'identifiant GitHub public `GedeonTch` (lien public existant dans `README.md`) n'a été identifié dans `docs/` ou `agent-exchange/` au cours de cette vérification.
-- **Réf. `VM-LAB-A`** (mesure OS Nmap de DEC-12, rapport sur la branche `docs/dec-12-closure`, non intégrée à `a4-arena`) : nom de VM labo ; à examiner si cette branche est intégrée.
+- **Données personnelles** : aucun e-mail personnel ou numéro de téléphone n'a été relevé dans les documents examinés. Les éventuelles attributions ou liens de profil déjà publics doivent être arbitrés par le propriétaire avant la publication.
+- **Noms de VM de laboratoire** : une référence de machine de test apparaît dans un rapport de mesure OS Nmap sur une branche de clôture non intégrée ; à examiner si cette branche est intégrée.
 
 ---
 
