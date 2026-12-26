@@ -7,11 +7,13 @@
 **SHA de livraison :** tip publié de `netlab-scan/validation-defects-fix-01` (correctifs `4e3a741`, rapport initial `c909716`, validations privilégiées `f1cf381`, puis cette correction d'état Git)
 **Worktree :** `/tmp/opencode/netlab-scan-defects-fix-01`
 **Date :** 2026-12-26
-**Nature :** correctifs ciblés + tests de régression + validations automatisées + validations réelles non privilégiées et privilégiées (terminal interactif OpenCode, mot de passe saisi par le propriétaire dans le prompt sudo natif). Aucun merge vers `a4-arena` ou `main`, aucune modification du worktree principal `/home/anonymous/sentinelX`.
+**Nature :** correctifs ciblés + tests de régression + validations automatisées + validations réelles non privilégiées et privilégiées (terminal interactif OpenCode, mot de passe saisi par le propriétaire dans le prompt sudo natif). **Intégration dans `origin/a4-arena` réalisée le 2026-12-26** (mission `NETLAB-SCAN-VALIDATION-DEFECTS-INTEGRATION-AND-CLOSURE-01`, décision propriétaire APPROVED — INTEGRATE AND CLOSE). Aucun merge vers `main`, aucune modification du worktree principal `/home/anonymous/sentinelX`.
 
-> **Verdict final : `PASS WITH RESERVATIONS`**
+> **Verdict final : `NETLAB-SCAN-VALIDATION-DEFECTS-FIX-01 — INTEGRATED — PASS WITH RESERVATIONS`**
 >
 > Les cinq défauts D-01 à D-05 sont reproduits sur `982a7fd`, corrigés avec des changements minimaux et couverts par 18 tests de régression dédiés. Tous les tests ciblés passent (612 passed au total sur les suites ciblées, dont 18 tests dédiés), et la suite complète donne **4 538 passed, 2 skipped, 2 failed** ; les 2 échecs sont **préexistants** sur la base `982a7fd` (worktree propre dédié, mêmes 2 échecs dans `tests/test_sxag_c06_linux_integration.py`), sans lien avec les correctifs. Les validations réelles non privilégiées sur `192.168.1.144` confirment D-01, D-02, D-03 et D-04. Les validations réelles privilégiées sont désormais **exécutées avec succès** : `-sS` (périmètre ciblé `22,53,80`), `-sU` (port UDP `1900` réellement détecté), `-O` (OS Linux détecté), prompt sudo natif, cache et réauthentification après `sudo -k` vérifiés, résultats persistés et restitués par `findings list`, rapports HTML et SQLite. Le mot de passe n'a jamais été stocké, journalisé ni transmis par un script ; il a été saisi uniquement par le propriétaire dans le prompt natif du terminal intégré. Les réserves restantes portent sur le Ctrl-C réel en cours de passe, le timeout OS réel et la validation multi-plateforme, pas sur les chemins privilégiés demandés.
+>
+> **Intégration (2026-12-26) :** branche source `netlab-scan/validation-defects-fix-01` (tip `6dc8cb69a3f644631dc7f6cfc35c3aa355b90a06`) intégrée dans `origin/a4-arena` (HEAD cible vérifié `dad635a0f18080a39fa779aa5d995480d491aaec`) par le merge commit non-fast-forward **`39b6df43cc6edbdb9e4cc6ecab6787da6cbc6497`**, sans conflit et sans réécriture de l'historique. Tests post-intégration : 18 tests D-01..D-05 PASS, 594 tests ciblés PASS, 135 tests ciblés privilégiés/auto_scan/services PASS, 37 tests `test_scan_sudo.py` PASS, 24 tests D-04/EMPTY/cancelled PASS.
 
 ---
 
@@ -253,3 +255,65 @@ Conformément à la mission, tout ce qui n'a pas pu être exécuté réellement 
 - Un premier essai `-sS` a été tué par un `sudo kill -9` externe (journal système, autre répertoire de travail) ; la revalidation ciblée a réussi et aucun correctif NetLab supplémentaire n'a été nécessaire.
 - Réserves restantes : Ctrl-C réel en cours de passe, timeout OS réel, expiration naturelle du cache sudo, validation multi-plateforme ; échecs SXAG/C06 préexistants hors périmètre.
 - Branche publiée : `netlab-scan/validation-defects-fix-01` (correctifs `4e3a741`, rapport initial `c909716`, validations privilégiées `f1cf381`, corrections d'état Git au tip de branche) ; aucun merge vers `a4-arena` ou `main`. `origin/a4-arena` a avancé **externement** à plusieurs reprises pendant la campagne (dernier contrôle : `dad635a0`), sans action de cette mission ; la base testée reste `982a7fd`.
+
+---
+
+## 9. Intégration dans `origin/a4-arena` et clôture — 2026-12-26
+
+Mission : `NETLAB-SCAN-VALIDATION-DEFECTS-INTEGRATION-AND-CLOSURE-01` — décision propriétaire **APPROVED — INTEGRATE AND CLOSE**.
+
+### 9.1 Références Git
+
+| Élément | SHA / référence |
+|---|---|
+| `origin/a4-arena` vérifié avant intégration (`git ls-remote`) | `dad635a0f18080a39fa779aa5d995480d491aaec` |
+| Branche source | `netlab-scan/validation-defects-fix-01` (`6dc8cb69a3f644631dc7f6cfc35c3aa355b90a06`) |
+| Commit des correctifs D-01 à D-05 | `4e3a741361b8ee886561cecdf2c5eaaa4fad87a2` |
+| Base initiale des correctifs | `982a7fd15a575b06f179f384be3dc117c32b2f97` |
+| Worktree d'intégration distinct | `.worktrees/netlab-scan-integration-closure-01` |
+| **Merge commit non-fast-forward** | **`39b6df43cc6edbdb9e4cc6ecab6787da6cbc6497`** |
+| Parents du merge | `dad635a0f18080a39fa779aa5d995480d491aaec` (`origin/a4-arena`), `6dc8cb69a3f644631dc7f6cfc35c3aa355b90a06` (source) |
+| `main` / `origin/main` | `8366722f742fcab0c76881b3b74629025b84eb44` — **inchangée** |
+
+### 9.2 Comparaison et examen des commits `a4-arena` depuis `982a7fd`
+
+Commits intégrés à `origin/a4-arena` entre `982a7fd` et `dad635a0` : T22 credentials V1 (`54f475f`, merge `b46811d`, clôture `dad635a`), réconciliation documentaire NetLab (`bf968ec`..`2e19de4`), plus les corrections devenues entre-temps communes. Aucun de ces commits ne modifie les six fichiers des correctifs D-01 à D-05 (`cli.py`, `core/database.py`, `detect/tcp_scan.py`, `reports/generator.py`, `tests/test_cli_help.py`, `tests/test_netlab_scan_validation_defects.py`).
+
+**Résultat :** aucun conflit ; le merge automatique produit un arbre dont les six fichiers sont **identiques octet pour octet** à ceux du commit `4e3a741`. Aucun changement hors périmètre.
+
+Fichiers intégrés par le merge (7) :
+
+| Fichier | Nature |
+|---|---|
+| `cli.py` | D-01/D-02/D-03 — résultats de passes profondes, outcomes EMPTY/cancelled |
+| `core/database.py` | D-02/D-04 — session/existence et persistance des outcomes |
+| `detect/tcp_scan.py` | D-01 — résultat de phase `services_detection` non certifié |
+| `reports/generator.py` | D-04 — contrôle d'existence de session avant ouverture SQLite |
+| `tests/test_cli_help.py` | D-05 — exemple `auto_scan` |
+| `tests/test_netlab_scan_validation_defects.py` | 18 tests de régression D-01..D-05 |
+| `agent-exchange/netlab-scan/NETLAB-SCAN-VALIDATION-DEFECTS-FIX-01-REPORT.md` | Rapport de mission |
+
+### 9.3 Tests exécutés après intégration
+
+Environnement : HOME temporaire isolé `chmod 700`, `umask 022`, `TERM=xterm-256color`, `COLUMNS=120`, Python du venv principal, HEAD `39b6df43cc6edbdb9e4cc6ecab6787da6cbc6497`.
+
+| Suite | Commande / périmètre | Résultat |
+|---|---|---|
+| 18 tests de régression D-01..D-05 | `pytest tests/test_netlab_scan_validation_defects.py -q` | **18 passed** |
+| Suites ciblées CLI/reports/scan run details/TCP/outcomes | `pytest tests/test_cli_help.py tests/test_reports.py tests/test_scan_run_details.py tests/test_tcp_scan.py tests/test_scan_outcomes.py tests/test_cli.py -q` | **594 passed** |
+| Ciblés `auto_scan`, `services_detection=EMPTY`, `cancelled`, DB vide | `pytest tests/test_netlab_scan_validation_defects.py -k "D2 or D3 or D4 or EMPTY or cancelled or empty or session or auto_scan"` | **15 passed** |
+| Ciblés D-04 + rapports | `pytest tests/test_reports.py tests/test_netlab_scan_validation_defects.py -k "missing_session or does_not_create_db or session_exists or EMPTY or cancelled or auto_scan or unknown_session"` | **24 passed** |
+| Chemins privilégiés `-sS`/`-sU`/`-O` + `auto_scan`/services | `pytest tests/test_scan_sudo.py tests/test_cli.py -k "sS or sU or os_detection or stealth or udp or os_ or sudo or auto_scan or services"` | **135 passed** |
+| Suite `test_scan_sudo.py` complète | `pytest tests/test_scan_sudo.py -q` | **37 passed** |
+
+**Non-régression fonctionnelle confirmée** : chemins `-sS` (profil stealth + sudo), `-sU` (UDP + sudo) et `-O` (détection OS + sudo) couverts et verts ; couverture réelle déjà acceptée au §6.2 non rejouée. Les deux échecs préexistants SXAG/C06 (`tests/test_sxag_c06_linux_integration.py`) restent hors périmètre et documentés (R-02) ; ils n'ont pas été relancés dans cette clôture.
+
+### 9.4 Documentation et clôture
+
+- `docs/MASTER-REFERENCE.md` : note d'intégration en tête, intégration ajoutée à l'état courant, ligne au tableau §6.1.
+- `docs/IMPLEMENTATION-TRACKING.md` : note d'intégration en tête, intégration ajoutée aux intégrations récentes, bloc dédié avec preuves.
+- Aucune modification de `main` ; aucun force-push ; aucun merge vers `main` ; aucun changement des correctifs approuvés.
+
+**Verdict final : `NETLAB-SCAN-VALIDATION-DEFECTS-FIX-01 — INTEGRATED — PASS WITH RESERVATIONS`.**
+
+Réserves conservées, inchangées : Ctrl-C réel pendant Nmap, timeout OS réel, expiration naturelle du cache sudo, validation multi-plateforme, deux échecs SXAG/C06 préexistants.
