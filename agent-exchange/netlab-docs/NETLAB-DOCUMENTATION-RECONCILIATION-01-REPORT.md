@@ -12,7 +12,7 @@
 | Champ | Valeur |
 |---|---|
 | **SHA de départ (base vérifiée)** | `982a7fd15a575b06f179f384be3dc117c32b2f97` |
-| **SHA final (HEAD de `docs/netlab-reconciliation-01`)** | *(à renseigner au commit de cette livraison — le commit d'un fichier ne peut pas contenir son propre SHA ; le SHA final est celui du commit de ce rapport, à vérifier par `git rev-parse HEAD` après le commit)* |
+| **SHA final (HEAD de `docs/netlab-reconciliation-01`)** | `bf968ec59d57edda5302fdd5850f726f3706055b` (commit de cette livraison, vérifié par `git rev-parse HEAD` après le commit et le push de `origin/docs/netlab-reconciliation-01`) |
 | **Fichier(s) modifié(s)** | voir §5 (liste exacte) |
 | **Aucun changement de code, de schéma SQLite ni de périmètre V1** | ✅ confirmé — modifications strictement documentaires |
 | **`main` inchangée** | ✅ `8366722f742fcab0c76881b3b74629025b84eb44` (non modifiée par cette mission) |
