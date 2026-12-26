@@ -4,6 +4,7 @@
 **Autorité : ce document est la référence officielle du produit pour tous les agents.**
 **Pour les décisions de conception détaillées et spécifications complètes de T23-B : voir `ARENA.md` (révision 13) disponible dans les téléchargements du propriétaire.**
 **Réconciliation documentaire : 2026-12-26 (mission NETLAB-DOCUMENTATION-RECONCILIATION-01) — statuts de tickets et identifiants DEC-xx réconciliés avec `origin/a4-arena` HEAD `982a7fd` et rapports livrés ; aucune décision n'est créée ni réouverte par cette réconciliation.**
+**Clôture T22 (2026-12-26, mission T22-CREDENTIALS-V1-INTEGRATION-CLOSURE-01) : décision propriétaire APPROVED — INTEGRATE AND CLOSE ; correctif `54f475f` intégré à `a4-arena` par le merge `b46811d` ; verdict final `T22 — CLOSED — PASS` (voir §6.1 et §6.2).**
 
 ---
 
@@ -34,7 +35,7 @@ Deps     : paramiko 5.1.0, smbprotocol 1.17.0 (installés dans venv principal)
 
 **État courant (réconciliation du 2026-12-26, base `origin/a4-arena` = `982a7fd`) :**
 
-- **Intégrations récentes sur `a4-arena` (merges vérifiés) :** CONFIDENCE-CLI (`85870ac`/`7fe08ed`, acceptée 2026-12-17, voir §6.4) ; T20 (`23a8d04`) ; FINDINGS-LIST-ENRICHMENT-01 (`70fcf95`) ; REP-01 (`8ea9ffb`) ; CLI-01 (`5f21969`) ; SCAN-SUDO-01 (`6c0b746`) ; SCAN-01 Lots 1–3 (`8ae0a85`) ; T24 (`c7ed823`) ; TOOL-01 complet + correction R-1 (`a76d9e8`, sous réserves — §6.6) ; SCO-03 (`3621e35`) ; NETLAB-SCAN-MODES-01 (`02666af`) ; D6-C3 (`1a63663`) ; T23-B état `silent` (`d9509ab`) ; A2-01/DEC-11 (`02591f1`).
+- **Intégrations récentes sur `a4-arena` (merges vérifiés) :** CONFIDENCE-CLI (`85870ac`/`7fe08ed`, acceptée 2026-12-17, voir §6.4) ; T20 (`23a8d04`) ; FINDINGS-LIST-ENRICHMENT-01 (`70fcf95`) ; REP-01 (`8ea9ffb`) ; CLI-01 (`5f21969`) ; SCAN-SUDO-01 (`6c0b746`) ; SCAN-01 Lots 1–3 (`8ae0a85`) ; T24 (`c7ed823`) ; TOOL-01 complet + correction R-1 (`a76d9e8`, sous réserves — §6.6) ; SCO-03 (`3621e35`) ; NETLAB-SCAN-MODES-01 (`02666af`) ; D6-C3 (`1a63663`) ; T23-B état `silent` (`d9509ab`) ; A2-01/DEC-11 (`02591f1`) ; T22 (`b46811d`, CLOSED — PASS, 2026-12-26).
 - **Sentinel :** T23-B clôturé (état `silent` pour `host_ports_initialized`, `state="whitelisted"` conservé pour les événements whitelist légitimes) ; SENTINEL-NOTIF-01 livré (`9321143`, accepté 2026-12-05) ; SENTINEL-NETID-01 intégré (`c2f6f4b`, réserves acceptées) ; VERIFY-01 clos avec réserves.
 - **TOOL-01 :** lots L0–L7 livrés et intégrés (`a76d9e8`) sous réserves explicites (DTD lot 2 NON PROUVÉ, C26/C28 `OWNER_DECISION_REQUIRED`, D1/Windows `[LAB]/[DEFERRED]`) ; acceptation de TOOL-01 global non prononcée.
 - **Décisions DEC-xx instruites ou clôturées depuis l'audit du 2026-12-03** : DEC-11 (approuvée, 2026-12-25), DEC-07 (Option A, 2026-12-25), DEC-09 (approuvée, 2026-12-25), DEC-12 (clôturée, 2026-12-24) — enregistrées sur des branches de clôture du propriétaire non intégrées à `a4-arena` et reprises dans §5bis ; DEC-04 tranchée de fait par la clôture D6-C3 (2026-12-25, entérinement formel non consigné).
@@ -48,7 +49,7 @@ refs/tags/backup/pre-centralisation-20261031-121431  → d2aa8a2
 refs/heads/backup-a4-arena-d2aa8a2                   → d2aa8a2
 ```
 
-**Note SSH :** les tests `test_ssh_creds.py` nécessitent `umask 022`. L'umask système `002` provoque 4 échecs de permissions du trust store. Comportement connu, non bloquant.
+**Note SSH (mise à jour 2026-12-26) :** les fixtures de `test_ssh_creds.py` sont indépendantes de l'umask depuis le correctif intégré par le merge `b46811d` (T22). Les 58 tests SSH passent sous `umask 022` et sous `umask 002` ; les contrôles de sécurité de production sur le trust store sont inchangés.
 
 ---
 
@@ -221,11 +222,14 @@ Les statuts ci-dessous sont établis à partir de `git log`, `git show --stat`, 
 | FINDINGS-LIST-ENRICHMENT-01 | `e15a008` (correction), `4cf6a80`, merge `70fcf95` | Colonnes Version, CVE(s), CVSS max dans les tables de findings | **Intégré à `a4-arena` le 2026-12-20** (merge `70fcf95`) — **PASS** (revue finale `agent-exchange/findings-list-enrichment-01/FINDINGS-LIST-ENRICHMENT-01-FINAL-REVIEW.md`) ; réserves non bloquantes (rendu en mémoire, pas terminal réel) ; **acceptation propriétaire non prononcée** |
 | TOOL-01 | voir §6.6 | `netlab doctor` et lots L0–L7 | **Livré et intégré à `a4-arena` le 2026-12-22** (merge `a76d9e8`) **sous réserves** ; acceptation de TOOL-01 global non prononcée |
 | VERIFY-01 | correction intégrée | Findings `sentinel.*` en PARTIAL « Unsupported module » | **CLOSED — PASS WITH RESERVATIONS** (rapport `agent-exchange/verify-01/VERIFY-01-FINAL-CLOSURE-REPORT.md`) ; réserve acceptée : absence de validation avec un véritable `sentinel.*` |
+| T22 | correctif `54f475f`, merge `b46811d` | Credentials V1 — FTP, SNMP, SSH-password, SMB | **CLOSED — PASS** (décision propriétaire APPROVED — INTEGRATE AND CLOSE, 2026-12-26) ; intégré à `a4-arena` par le merge `b46811d` ; suite T22 327 passed (358 avec `test_credential_vault.py`), SSH 58 passed sous `umask 022` et `002` ; rapports `agent-exchange/t22/T22-CREDENTIALS-V1-CLOSURE-FIX-01-REPORT.md`, `agent-exchange/t22/T22-CREDENTIALS-V1-INTEGRATION-CLOSURE-01-REPORT.md` |
 | SENTINEL-MONITOR-DISCOVERY-SUDO-DESIGN-01 | étude, aucun code | Conception de l'usage de `sudo` par Sentinel Monitor pour sa découverte réseau | **Étude de conception livrée** (read-only, 2026-12-23) ; aucun code, aucune décision approuvée ; rapport `agent-exchange/sentinel-monitor/SENTINEL-MONITOR-DISCOVERY-SUDO-DESIGN-01-REPORT.md` |
 
 ### 6.2 Tickets partiellement livrés — validation critère par critère nécessaire
 
-#### T22 — Credentials (périmètre V1 approuvé)
+#### T22 — Credentials (périmètre V1 approuvé) — CLOSED — PASS
+
+**Statut :** `[x]` **CLOSED — PASS** (décision propriétaire APPROVED — INTEGRATE AND CLOSE, 2026-12-26) ; correctif `54f475f` intégré à `a4-arena` par le merge non-fast-forward `b46811d` ; rapport de clôture `agent-exchange/t22/T22-CREDENTIALS-V1-INTEGRATION-CLOSURE-01-REPORT.md`.
 
 **Périmètre V1 approuvé :** FTP, SNMP, SSH (mot de passe uniquement), SMB.
 
@@ -235,10 +239,11 @@ Les statuts ci-dessous sont établis à partir de `git log`, `git show --stat`, 
 | SNMP | pré-existant | `_check_snmp_defaults` via SNMPv1 GET raw | `test_default_creds.py` |
 | SSH (password only) | `fafd5ff` | `_ssh_session` via `paramiko` | `test_ssh_creds.py` (893 lignes) |
 | SMB | `6ad9a86` | session auth via `smbprotocol` | `test_smb_creds.py` (624 lignes) |
+| Correctif clôture T22 | `54f475f` (merge `b46811d`) | SNMP une seule tentative par communauté/endpoint ; fixtures SSH indépendantes de l'umask | suite T22 327 passed (358 avec `test_credential_vault.py`) ; SSH 58 passed sous `umask 022` et `002` |
 
 **Hors périmètre V1 (volontairement non implémentés) :** Telnet, HTTP/HTTPS, RDP, clés SSH.
 
-**Incertitude :** les tests SSH nécessitent `umask 022` — comportement rapporté par Kiro, pas validé par tiers.
+**Résolu (2026-12-26, T22-CREDENTIALS-V1-INTEGRATION-CLOSURE-01) :** le correctif SNMP garantit exactement une requête par communauté/endpoint en cas de `SNMP_NO_RESPONSE` (`SNMP_NO_RESPONSE` retiré de `RETRIABLE_TIMEOUTS`, `TIMEOUT_BEFORE_PASSWORD` FTP conservé) ; les fixtures SSH sont indépendantes de l'umask (58 tests passent sous `umask 022` et `002`) ; les tests négatifs de sécurité SSH restent présents et passent ; aucun changement de comportement hors périmètre.
 
 **Note T22 (réconciliation du 2026-12-26) :** la politique de la phrase de passe du coffre a été assouplie à **4–1024 caractères** (aucune exigence de diversité), sans changement du KDF, du salt, d'AES-GCM, de la clé enveloppée ni du format v1 ; aucune réouverture de DEC-05. Voir `docs/T22-CREDENTIALS.md` et le bloc T22 de `docs/IMPLEMENTATION-TRACKING.md`.
 
