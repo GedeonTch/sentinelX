@@ -4,6 +4,7 @@
 **Branche de livraison :** `netlab-scan/validation-defects-fix-01`
 **Base testée :** `982a7fd15a575b06f179f384be3dc117c32b2f97` (`origin/a4-arena`, `docs(sentinel-monitor): add SENTINEL-MONITOR-DISCOVERY-SUDO-DESIGN-01 design report`)
 **SHA final (correctifs + tests) :** `4e3a741361b8ee886561cecdf2c5eaaa4fad87a2`
+**SHA de livraison :** tip publié de `netlab-scan/validation-defects-fix-01` (correctifs `4e3a741`, rapport initial `c909716`, validations privilégiées `f1cf381`, puis cette correction d'état Git)
 **Worktree :** `/tmp/opencode/netlab-scan-defects-fix-01`
 **Date :** 2026-12-26
 **Nature :** correctifs ciblés + tests de régression + validations automatisées + validations réelles non privilégiées et privilégiées (terminal interactif OpenCode, mot de passe saisi par le propriétaire dans le prompt sudo natif). Aucun merge vers `a4-arena` ou `main`, aucune modification du worktree principal `/home/anonymous/sentinelX`.
@@ -33,10 +34,10 @@
 |---|---|
 | Base (`982a7fd`) | `982a7fd15a575b06f179f384be3dc117c32b2f97` |
 | `main` / `origin/main` | `8366722f742fcab0c76881b3b74629025b84eb44` (inchangée) |
-| `a4-arena` / `origin/a4-arena` | `982a7fd15a575b06f179f384be3dc117c32b2f97` (inchangée) |
-| Branche `netlab-scan/validation-defects-fix-01` | `4e3a741361b8ee886561cecdf2c5eaaa4fad87a2` + commit du présent rapport |
+| `a4-arena` / `origin/a4-arena` | observée `982a7fd15a575b06f179f384be3dc117c32b2f97` au démarrage ; avancée **externement** à `2e19de4d9057bee0d31004da285f4df672a441d5` pendant la campagne ; aucune écriture, aucun merge de cette mission |
+| Branche `netlab-scan/validation-defects-fix-01` | correctifs `4e3a741361b8ee886561cecdf2c5eaaa4fad87a2`, rapport initial `c9097165fb2c003d820234db3d880193309a953f`, validations privilégiées `f1cf381437e6d61a8cfbba4c7b3662136c799d7c`, puis correction d'état Git au tip de branche |
 
-Aucun merge n'a été effectué. `.sxag/` et les handoffs SXAG ne sont pas suivis par Git et ne sont pas inclus dans la livraison.
+Aucun merge n'a été effectué. L'avancement externe de `origin/a4-arena` après le branchement ne change pas la base testée (`982a7fd`) et n'a fait l'objet d'aucune écriture de cette mission. `.sxag/` et les handoffs SXAG ne sont pas suivis par Git et ne sont pas inclus dans la livraison.
 
 ### 1.2 État sudo / TTY
 
@@ -250,4 +251,4 @@ Conformément à la mission, tout ce qui n'a pas pu être exécuté réellement 
 - Validations réelles privilégiées : **`-sS` PASS** (`priv-ss-03`, scope `22,53,80`), **`-sU` PASS** (`priv-su-01`, UDP `1900/upnp` détecté), **`-O` PASS** (`priv-os-01`, Linux `5.0 - 5.7`), prompt sudo natif/cache/réauthentification vérifiés, persistance `scan_run_details`/`scan_outcomes` et restitution CLI/HTML/SQLite OK.
 - Un premier essai `-sS` a été tué par un `sudo kill -9` externe (journal système, autre répertoire de travail) ; la revalidation ciblée a réussi et aucun correctif NetLab supplémentaire n'a été nécessaire.
 - Réserves restantes : Ctrl-C réel en cours de passe, timeout OS réel, expiration naturelle du cache sudo, validation multi-plateforme ; échecs SXAG/C06 préexistants hors périmètre.
-- Branche publiée : `netlab-scan/validation-defects-fix-01` (correctifs `4e3a741`, rapport initial `c909716`, mise à jour privilégiée au tip de branche) ; aucun merge vers `a4-arena` ou `main`.
+- Branche publiée : `netlab-scan/validation-defects-fix-01` (correctifs `4e3a741`, rapport initial `c909716`, validations privilégiées `f1cf381`, correction d'état Git au tip de branche) ; aucun merge vers `a4-arena` ou `main`. `origin/a4-arena` a avancé **externement** à `2e19de4d` pendant la campagne, sans action de cette mission.
