@@ -116,6 +116,16 @@ def get_db_path(session_id: str) -> Path:
     return _real_user_home() / ".netlab" / "sessions" / f"{session_id}.db"
 
 
+def session_exists(session_id: str) -> bool:
+    """Return True only when the session database file already exists.
+
+    Pure filesystem check: never creates the sessions directory or an empty
+    SQLite file and never opens the database. ``session_id`` is validated by
+    :func:`get_db_path` exactly as for every other session operation.
+    """
+    return get_db_path(session_id).is_file()
+
+
 def ensure_session_storage(session_id: str) -> Path:
     """Inspect and prepare session storage before a persistent operation.
 
@@ -918,7 +928,14 @@ def get_assets(session_id: str) -> List[dict]:
 SCAN_OUTCOME_COMPLETED = "completed"
 SCAN_OUTCOME_FAILED = "failed"
 SCAN_OUTCOME_CANCELLED = "cancelled"
-SCAN_OUTCOMES = (SCAN_OUTCOME_COMPLETED, SCAN_OUTCOME_FAILED, SCAN_OUTCOME_CANCELLED)
+# CL-08: host without open TCP port for the optional services_detection pass.
+SCAN_OUTCOME_EMPTY = "EMPTY"
+SCAN_OUTCOMES = (
+    SCAN_OUTCOME_COMPLETED,
+    SCAN_OUTCOME_FAILED,
+    SCAN_OUTCOME_CANCELLED,
+    SCAN_OUTCOME_EMPTY,
+)
 
 
 def save_scan_outcome(
