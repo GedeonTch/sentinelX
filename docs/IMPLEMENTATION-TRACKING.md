@@ -6,6 +6,7 @@
 **Réconciliation documentaire du 2026-12-26 (mission NETLAB-DOCUMENTATION-RECONCILIATION-01) :** statuts des tickets et identifiants DEC-xx réconciliés avec `origin/a4-arena` HEAD `982a7fd` ; blocs obsolètes corrigés ; aucune suppression de preuve ni de réserve, aucune acceptation inventée.
 **Clôture T22 du 2026-12-26 (mission T22-CREDENTIALS-V1-INTEGRATION-CLOSURE-01) :** décision propriétaire APPROVED — INTEGRATE AND CLOSE ; correctif `54f475f` intégré par le merge `b46811d` ; verdict final `T22 — CLOSED — PASS`.
 **Intégration NETLAB-SCAN-VALIDATION-DEFECTS-FIX-01 du 2026-12-26 (mission NETLAB-SCAN-VALIDATION-DEFECTS-INTEGRATION-AND-CLOSURE-01) :** décision propriétaire APPROVED — INTEGRATE AND CLOSE ; correctifs D-01 à D-05 (`4e3a741`) et preuves de validation intégrés dans `origin/a4-arena` (base `dad635a0`) par le merge non-fast-forward `39b6df43cc6edbdb9e4cc6ecab6787da6cbc6497`, sans conflit ; verdict final `NETLAB-SCAN-VALIDATION-DEFECTS-FIX-01 — INTEGRATED — PASS WITH RESERVATIONS`.
+**Livraison NETLAB-DISCOVER-ARP-AND-OS-SEPARATION-01 du 2026-12-26 (branche isolée `netlab/discover-arp-os-separation-01`, base `070e778`) :** correction D1/D2 livrée et testée sur branche dédiée ; aucune décision propriétaire et aucune intégration `a4-arena` à ce stade ; verdict proposé `PASS WITH RESERVATIONS` (validation réelle sudo/ARP interactive non exécutée).
 
 ---
 
@@ -622,6 +623,21 @@ Prochain arrêt (historique L3) : décision propriétaire explicite sur le manda
   - Proof: ✓ `docs/MASTER-REFERENCE.md`, `docs/IMPLEMENTATION-TRACKING.md`, rapport ; `main` / `origin/main` = `8366722f742fcab0c76881b3b74629025b84eb44`
 
 **Réserves conservées :** Ctrl-C réel pendant Nmap, timeout OS réel, expiration naturelle du cache sudo, validation multi-plateforme, deux échecs préexistants SXAG/C06 (`tests/test_sxag_c06_linux_integration.py`).
+
+---
+
+### NETLAB-DISCOVER-ARP-AND-OS-SEPARATION-01 — Découverte ARP privilégiée locale et séparation DISCOVER / OS (branche isolée)
+
+**Statut :** `[-]` Livré sur branche isolée `netlab/discover-arp-os-separation-01`, en attente de décision propriétaire (aucune intégration `a4-arena`, `main` inchangée).
+**Base :** `origin/a4-arena` `070e77856aa98dd2fd2858f93af58f606dc48597` | **Rapport :** `agent-exchange/netlab-scan/NETLAB-DISCOVER-ARP-AND-OS-SEPARATION-01-REPORT.md`
+
+- [x] D1 : découverte ARP privilégiée uniquement pour une cible IPv4 directement connectée à une interface locale ; `nmap -sn -PR -n -oX -` lancé via `sudo` ciblé sur Nmap, extraction IP/MAC/hostname du XML, échec `sudo` explicite sans faux succès vide ; jamais de `-PR` pour cible routée/distante, IPv6, hostname ou simple RFC1918
+  - Proof: ✓ `recon/device_fingerprint.py`, `core/nmap_privileges.py` (`PRIVILEGED_NMAP_FLAGS`/`PRIVILEGED_NMAP_NOTICE`) ; classification réelle observée : `192.168.1.0/24` routé non local, `172.20.10.4` local via `sudo nmap -sn -PR -n -oX -` ; tests dédiés PASS
+- [x] D2 : `fingerprint()` limité à la découverte (aucun appel automatique `_run_nmap_os`, aucune progression « Pass 2/2 — Identification du système ») ; hôtes conservés avec `service_version == ""`, DISCOVER `ok` indépendant d'un timeout OS ; `run_os_detection()`, `netlab scan --os` et `auto_scan` explicite (timeout OS fixe 60 s) conservés
+  - Proof: ✓ `recon/device_fingerprint.py`, `cli.py`, `recon/README.md` ; `auto_scan` refusé n'appelle jamais Nmap `-O`, accepté exécute une seule passe OS par hôte actif, `auto_scan --yes` conserve l'acceptation ; tests dédiés PASS
+- [x] Tests D1/D2, non-régression `tests/test_netlab_scan_validation_defects.py` (18 tests D-01..D-05) et interruption Nmap sans processus orphelin
+  - Proof: ✓ 661 passed au total (`test_netlab_discover_arp_os_separation.py` 37, `test_device_fingerprint.py` 63, `test_cli_coherence.py` 57, `test_netlab_scan_validation_defects.py` 18, `test_scan_sudo.py` 37, `test_scan_confirmations.py` 15, `test_scan_adapters.py` 35, `test_target_validation.py` 34, `test_scan_outcomes.py` 38, `test_sentinel_stop_during_scan.py` 17, `test_sentinel_baseline.py` 38, `test_sentinel_baseline_reliability.py` 77, `test_cli.py` 195)
+- [ ] Validation réelle sudo/ARP interactive sur `192.168.1.0/24` : **NON EXÉCUTÉE** dans cette campagne (shell sans TTY, `sudo -n` refuse, cible routée via `172.20.10.1`) ; déclarée `NOT VERIFIED` dans le rapport, aucun résultat simulé présenté comme réel
 
 ---
 
