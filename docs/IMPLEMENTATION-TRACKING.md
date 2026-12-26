@@ -4,6 +4,7 @@
 **Référence pour les décisions et spécifications : `docs/MASTER-REFERENCE.md`.**
 **Référence pour T23-B et T21 en détail : `ARENA.md` révision 13 (téléchargements propriétaire).**
 **Réconciliation documentaire du 2026-12-26 (mission NETLAB-DOCUMENTATION-RECONCILIATION-01) :** statuts des tickets et identifiants DEC-xx réconciliés avec `origin/a4-arena` HEAD `982a7fd` ; blocs obsolètes corrigés ; aucune suppression de preuve ni de réserve, aucune acceptation inventée.
+**Clôture T22 du 2026-12-26 (mission T22-CREDENTIALS-V1-INTEGRATION-CLOSURE-01) :** décision propriétaire APPROVED — INTEGRATE AND CLOSE ; correctif `54f475f` intégré par le merge `b46811d` ; verdict final `T22 — CLOSED — PASS`.
 
 ---
 
@@ -94,7 +95,7 @@ T20 (23a8d04) · FINDINGS-LIST-ENRICHMENT-01 (70fcf95) · REP-01 (8ea9ffb) · CL
 SCAN-SUDO-01 (6c0b746) · SCAN-01 Lots 1–3 (8ae0a85, OWNER ACCEPTED WITH RESERVATIONS 2026-12-17) ·
 T24 (c7ed823) · CLI-UX-01-B (6d051a4) · SENTINEL-NETID-01 (c2f6f4b) · SCO-03 (3621e35) ·
 NETLAB-SCAN-MODES-01 (02666af) · D6-C3 (1a63663) · T23-B silent event state (d9509ab) ·
-A2-01/DEC-11 (02591f1) · SENTINEL-MONITOR-DISCOVERY-SUDO-DESIGN-01 (982a7fd, étude de conception uniquement)
+A2-01/DEC-11 (02591f1) · T22 (b46811d, CLOSED — PASS, 2026-12-26) · SENTINEL-MONITOR-DISCOVERY-SUDO-DESIGN-01 (982a7fd, étude de conception uniquement)
 ```
 
 ## Ticket actif
@@ -584,7 +585,8 @@ Prochain arrêt (historique L3) : décision propriétaire explicite sur le manda
 
 ### T22 — Credentials (périmètre V1 : FTP, SNMP, SSH-password, SMB)
 
-**Statut :** `[x]` Implémenté dans le périmètre V1 approuvé
+**Statut :** `[x]` **CLOSED — PASS** (décision propriétaire APPROVED — INTEGRATE AND CLOSE, 2026-12-26) ; intégré à `a4-arena` par le merge non-fast-forward `b46811d`.
+**Source :** branche `t22/credentials-v1-closure-fix-01`, commit `54f475f949e6c561207740bf6ff694873c722084` | **Base cible :** `origin/a4-arena` `2e19de4d9057bee0d31004da285f4df672a441d5` | **Rapports :** `agent-exchange/t22/T22-CREDENTIALS-V1-CLOSURE-FIX-01-REPORT.md`, `agent-exchange/t22/T22-CREDENTIALS-V1-INTEGRATION-CLOSURE-01-REPORT.md`
 
 - [x] FTP : `_check_ftp_defaults` via `ftplib` (pré-existant)
   - Proof: ✓ présent dans `default_creds.py`, `test_default_creds.py`
@@ -595,9 +597,20 @@ Prochain arrêt (historique L3) : décision propriétaire explicite sur le manda
 - [x] SMB : session auth via `smbprotocol`
   - Proof: ✓ commit `6ad9a86`, `test_smb_creds.py` (624 lignes), smbprotocol 1.17.0 installé
 
-**Note :** tests SSH nécessitent `umask 022` (umask système `002` cause 4 échecs trust store). Comportement rapporté par Kiro, pas validé par tiers indépendant.
+**Note (mise à jour 2026-12-26) :** les fixtures SSH sont indépendantes de l'umask depuis le correctif `54f475f` ; les 58 tests SSH passent sous `umask 022` et `002`. Les contrôles de sécurité de production du trust store sont inchangés (tests négatifs préservés).
 
-**Validation critère par critère non effectuée** — voir MASTER-REFERENCE.md §6.2.
+#### Clôture — T22-CREDENTIALS-V1-INTEGRATION-CLOSURE-01 (2026-12-26)
+
+- [x] Correctif SNMP : exactement une requête par communauté/endpoint en cas de `SNMP_NO_RESPONSE` (`RETRIABLE_TIMEOUTS = frozenset({TIMEOUT_BEFORE_PASSWORD})`) ; `TIMEOUT_BEFORE_PASSWORD` FTP conservé
+  - Proof: ✓ `detect/default_creds.py:46` ; `test_snmp_no_response_stops_service_after_exactly_one_request` passed (`call_count == 1`)
+- [x] Fixtures SSH indépendantes de l'umask ; tests négatifs de sécurité SSH présents et passants
+  - Proof: ✓ `tests/test_ssh_creds.py` — 58 passed sous `umask 022` et 58 passed sous `umask 002`
+- [x] Intégration à `origin/a4-arena` par merge non-fast-forward, sans conflit et sans réécriture du commit source
+  - Proof: ✓ merge `b46811d6f5e46f04b3fc7efb70c6f4179fa230b9` (parents `2e19de4` et `54f475f`)
+- [x] Tests après intégration (HOME isolé, umask 022)
+  - Proof: ✓ suite T22 de référence : 327 passed, 0 failed ; avec `test_credential_vault.py` : 358 passed, 0 failed ; `git diff --check` propre
+- [x] Documentation mise à jour et verdict final enregistré
+  - Proof: ✓ `docs/MASTER-REFERENCE.md`, `docs/IMPLEMENTATION-TRACKING.md`, rapport de clôture ; verdict **`T22 — CLOSED — PASS`**
 
 #### Livraison locale — parcours Credentials (phrase maître et résumé) — 2026-12-06
 
@@ -612,6 +625,8 @@ Prochain arrêt (historique L3) : décision propriétaire explicite sur le manda
   - Proof: ✓ tests ciblés CLI ; `check_default_creds()` appelé après ouverture du coffre ; erreur technique non transformée en succès.
 - [x] Non-régression Credentials : `test_creds_security.py`, `test_default_creds.py`, `test_smb_creds.py` — 208 passed ; `test_ssh_creds.py` — 58 passed (`umask 022`) ; `test_credential_dictionary.py` — 34 passed ; `test_cli.py -k "cred or vault"` — 4 passed.
 - [x] Aucun changement du KDF, du salt, d'AES-GCM, de la clé enveloppée ni du format v1 ; aucune réouverture de DEC-05.
+- [x] Clôture T22 : correctif `54f475f` intégré par le merge `b46811d` ; suite T22 327 passed (358 avec le coffre), SSH 58 passed sous `umask 022` et `002` ; verdict `T22 — CLOSED — PASS`.
+  - Proof: ✓ décision propriétaire APPROVED — INTEGRATE AND CLOSE (2026-12-26) ; `agent-exchange/t22/T22-CREDENTIALS-V1-INTEGRATION-CLOSURE-01-REPORT.md`
 
 ---
 
