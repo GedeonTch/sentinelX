@@ -39,10 +39,11 @@ MAX_SERVICE, MAX_ACCOUNT, MAX_TOTAL = 3, 2, 10
 ATTEMPT_SECONDS, SERVICE_SECONDS, INTERVAL_SECONDS = 10, 35, 2
 # Network attempts for one control (one candidate on one service of one device), first included.
 MAX_CONTROL_TRIES = 3
-# Only these timeouts are repeated: FTP before any password was sent, SNMP with no answer at all.
-# Any other TIMEOUT (e.g. FTP after PASS) is never repeated and stops the service on this device.
+# Only FTP before any password was sent is retried (up to MAX_CONTROL_TRIES attempts).
+# SNMP_NO_RESPONSE (complete silence) is NOT retried: V1 rule is one attempt per community/endpoint.
+# Any other TIMEOUT (e.g. FTP after PASS, SNMP silence) stops the service on this device.
 TIMEOUT_BEFORE_PASSWORD, TIMEOUT_AFTER_PASSWORD, SNMP_NO_RESPONSE = 'TIMEOUT_BEFORE_PASSWORD', 'TIMEOUT_AFTER_PASSWORD', 'NO_RESPONSE'
-RETRIABLE_TIMEOUTS = frozenset({TIMEOUT_BEFORE_PASSWORD, SNMP_NO_RESPONSE})
+RETRIABLE_TIMEOUTS = frozenset({TIMEOUT_BEFORE_PASSWORD})
 SERVICE_PORTS = {'ftp': 21, 'snmp': 161, 'ssh': 22, 'smb': 445}
 SERVICE_CONTEXT = {'ftp': 'ftp-password', 'snmp': 'snmpv1-sysDescr', 'ssh': 'ssh-password', 'smb': 'smb-password'}
 # SMB session authentication only (smbprotocol: SMB2/SMB3, NTLM). Status codes are NTSTATUS values.
