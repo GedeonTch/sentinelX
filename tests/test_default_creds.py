@@ -647,31 +647,33 @@ def test_ftp_timeout_after_password_never_repeated(monkeypatch, sink):  # D
     sink.record.assert_not_called()
 
 
-def test_snmp_three_timeouts_same_community_stop_service(monkeypatch, sink):  # E
+def test_snmp_no_response_stops_service_after_exactly_one_request(monkeypatch, sink):  # E
+    # V1 rule: one attempt per community/endpoint — complete silence produces exactly one GET packet.
     _, r = run(monkeypatch, sink, [snmp('c1'), snmp('c2')],
-               [snmp_result(dc.TIMEOUT, dc.SNMP_NO_RESPONSE)] * 3, services=('snmp',))
+               [snmp_result(dc.TIMEOUT, dc.SNMP_NO_RESPONSE)], services=('snmp',))
     s = r.services[0]
-    assert dc._try_snmp_community.call_count == 3
-    assert s.attempts == 3 and s.candidates_tested == 1 and s.outcomes[dc.TIMEOUT] == 3
+    assert dc._try_snmp_community.call_count == 1  # exactly one SNMP request sent
+    assert s.attempts == 1 and s.candidates_tested == 1 and s.outcomes[dc.TIMEOUT] == 1
     assert s.skipped['TIMEOUT_STOP'] == 1 and s.state == 'partial'
     sink.record.assert_not_called()
 
 
-def test_snmp_timeout_then_read_ok_recorded_normally(monkeypatch, sink):  # F
+def test_snmp_read_ok_recorded_normally(monkeypatch, sink):  # F
+    # A single successful SNMP response is correctly processed (no prior silence needed).
     _, r = run(monkeypatch, sink, [snmp('c1')],
-               [snmp_result(dc.TIMEOUT, dc.SNMP_NO_RESPONSE), success('snmp', 'READ_OK')], services=('snmp',))
+               [success('snmp', 'READ_OK')], services=('snmp',))
     s = r.services[0]
-    assert dc._try_snmp_community.call_count == 2
+    assert dc._try_snmp_community.call_count == 1
     sink.record.assert_called_once()
-    assert s.created == 1 and s.attempts == 2
+    assert s.created == 1 and s.attempts == 1
 
 
-def test_snmp_timeout_then_read_unproven_inconclusive_not_saved(monkeypatch, sink):  # G
+def test_snmp_read_unproven_inconclusive_not_saved(monkeypatch, sink):  # G
+    # READ_UNPROVEN (OID unavailable) is never stored and creates no Finding.
     fs, r = run(monkeypatch, sink, [snmp('c1')],
-                [snmp_result(dc.TIMEOUT, dc.SNMP_NO_RESPONSE),
-                 snmp_result(dc.READ_UNPROVEN, 'OID_UNAVAILABLE')], services=('snmp',))
+                [snmp_result(dc.READ_UNPROVEN, 'OID_UNAVAILABLE')], services=('snmp',))
     s = r.services[0]
-    assert dc._try_snmp_community.call_count == 2 and s.attempts == 2
+    assert dc._try_snmp_community.call_count == 1 and s.attempts == 1
     assert s.outcomes[dc.READ_UNPROVEN] == 1 and s.details['OID_UNAVAILABLE'] == 1
     assert fs == [] and s.created == 0 and s.updated == 0
     sink.record.assert_not_called()
@@ -790,5 +792,5 @@ def test_no_secret_in_reports_after_timeouts(monkeypatch, sink):  # J
                services=('ftp',))
     assert CANARY not in repr(r) and CANARY not in json.dumps(r.services[0].details)
     _, r = run(monkeypatch, sink, [snmp(SNMP_COMMUNITY)],
-               [snmp_result(dc.TIMEOUT, dc.SNMP_NO_RESPONSE)] * 3, services=('snmp',))
+               [snmp_result(dc.TIMEOUT, dc.SNMP_NO_RESPONSE)], services=('snmp',))
     assert SNMP_COMMUNITY not in repr(r) and SNMP_COMMUNITY not in json.dumps(r.services[0].details)

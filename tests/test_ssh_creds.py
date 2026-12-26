@@ -214,7 +214,9 @@ def test_first_contact_key_is_saved_before_any_password(monkeypatch, sink):
 
 def test_known_key_continues_and_file_is_not_rewritten(monkeypatch, sink):
     trust_file().parent.mkdir(parents=True)
+    os.chmod(trust_file().parent, 0o700)
     trust_file().write_text(KEY_LINE, encoding='utf-8')
+    os.chmod(trust_file(), 0o600)
     findings, report, made = ssh_run(monkeypatch, sink, [dell()], lambda i: FakeTransport(on_auth=accept))
     assert made[0].auth_calls == [('root', CANARY)]
     assert report.services[0].host_keys_learned == 0
@@ -224,7 +226,9 @@ def test_known_key_continues_and_file_is_not_rewritten(monkeypatch, sink):
 def test_changed_key_blocks_without_password_and_is_not_replaced(monkeypatch, sink):
     old = f'[{HOST}]:22 ssh-ed25519 AAAAOLDKEY\n'
     trust_file().parent.mkdir(parents=True)
+    os.chmod(trust_file().parent, 0o700)
     trust_file().write_text(old, encoding='utf-8')
+    os.chmod(trust_file(), 0o600)
     findings, report, made = ssh_run(monkeypatch, sink, [dell(), ssh('admin', 'other')],
                                      lambda i: FakeTransport(on_auth=accept))
     assert len(made) == 1 and made[0].auth_calls == []    # no password sent, second candidate not reached
@@ -254,7 +258,9 @@ def test_unwritable_trust_file_blocks_without_password(monkeypatch, sink):
 
 def test_malformed_trust_file_blocks_without_password(monkeypatch, sink):
     trust_file().parent.mkdir(parents=True)
+    os.chmod(trust_file().parent, 0o700)
     trust_file().write_text('this is not a trust line\n', encoding='utf-8')
+    os.chmod(trust_file(), 0o600)
     findings, report, made = ssh_run(monkeypatch, sink, [dell()], lambda i: FakeTransport(on_auth=accept))
     assert made[0].auth_calls == []
     assert report.services[0].details['SSH_TRUST_STORE_UNAVAILABLE'] == 1
@@ -374,10 +380,11 @@ def _with_uid(st, uid):
 def test_foreign_owner_is_refused(monkeypatch, sink, personal, target):
     real_uid = os.getuid()
     trust_file().parent.mkdir(parents=True)
+    os.chmod(trust_file().parent, 0o700)
     if target == 'file':
         trust_file().write_text(KEY_LINE, encoding='utf-8')
         os.chmod(trust_file(), 0o600)
-        # Only the file reports a foreign owner. The directory (owned by the real user, mode 0755) passes its
+        # Only the file reports a foreign owner. The directory (owned by the real user, mode 0700) passes its
         # check, so the refusal must come from the file check itself.
         _lstat_showing(monkeypatch, lambda: _with_uid(os.stat(trust_file()), real_uid + 1))
         expected = 'SSH trust file is not owned by the current user'
