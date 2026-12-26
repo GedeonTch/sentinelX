@@ -6,12 +6,14 @@ Role: Observe the network once per cycle and report what was seen, without
       CycleObservations; sentinel/sentinel_manager.py turns them into events.
 
 What this module does:
-    - ping scan (nmap -sn) for the target network;
-    - targeted active ARP probe for each known host (baseline or already
-      known) that the ping did not return, one probe per IP per cycle;
-    - TCP scan of every current host, with -Pn for hosts not seen by ping;
-    - candidate new_host (ping-visible, not known) and mac_change
-      (baseline MAC differs from the active ARP answer).
+    - privileged ARP discovery (nmap -sn -PR -n) for the target network,
+      through the existing sudo Nmap mechanism for that subprocess only;
+    - IP, MAC and hostname parsed from the same Nmap XML result;
+    - targeted active ARP probe only as a fallback when discovery failed;
+    - TCP scan of every current host, with -Pn since presence is already
+      proven by the discovery pass;
+    - candidate new_host (discovered, not known) and mac_change
+      (baseline MAC differs from the discovered MAC, never from an absent MAC).
 
 What this module does NOT do:
     - no new_port, port_not_open, host_not_observed, host_recovered or
@@ -32,6 +34,8 @@ from dataclasses import dataclass
 from typing import Callable, Dict, Iterable, List, Optional, Set
 
 from sentinel.arp_probe import ArpProbeResult, ArpProbeStatus, arp_probe
+from core.logger import display
+from core.nmap_privileges import SudoUnavailable, build_nmap_command
 from core.process_control import ScanInterrupted
 from sentinel.baseline import SENTINEL_TCP_PORTS, BaselineEntry, NetworkIdentity
 from detect.tcp_scan import PortState as TcpPortState  # A1 TCP-01
@@ -41,6 +45,28 @@ from detect.tcp_scan import (  # A1 TCP-02
     _run_nmap_tcp as _tcp_run_nmap,
     parse_sentinel_open_ports,
 )
+
+
+@dataclass(frozen=True)
+class DiscoveredHost:
+    """One host returned by the privileged Nmap discovery."""
+
+    ip: str
+    mac: str = ""
+    hostname: str = ""
+
+
+class ActiveHostList(list):
+    """List of active IPs carrying the full discovery records.
+
+    It stays a ``list`` of IP strings for existing callers and tests, while
+    ``hosts`` exposes the IP/MAC/hostname records parsed from the same XML.
+    """
+
+    def __init__(self, hosts: Iterable[DiscoveredHost] = ()) -> None:
+        records = tuple(hosts)
+        super().__init__(host.ip for host in records)
+        self.hosts = records
 
 
 class ScanFailedError(Exception):
@@ -156,14 +182,33 @@ def check_network(
     ping_result = _get_active_hosts(target_network, should_stop=should_stop)
     ping_failed = ping_result is None
     ping_hosts = [] if ping_failed else list(dict.fromkeys(ping_result))
+    privileged_hosts = getattr(ping_result, "hosts", None) if not ping_failed else None
+    use_discovery_macs = privileged_hosts is not None
+    discovered_by_ip = (
+        {host.ip: host for host in privileged_hosts} if privileged_hosts else {}
+    )
 
-    # Targeted ARP: every baseline or known IP that ping did not return.
-    # One probe per IP per cycle; results are reused below.
     arp_results: Dict[str, ArpProbeResult] = {}
-    for ip in _arp_targets(baseline, known, ping_hosts):
-        _checkpoint(should_stop)
-        arp_results[ip] = arp_probe(ip)
-    host_arp_status = {ip: result.status for ip, result in arp_results.items()}
+    if use_discovery_macs:
+        # The privileged Nmap pass is authoritative for this cycle: an absent
+        # known host was not observed by ARP/IP discovery, so no Scapy probe
+        # and no passive MAC lookup are needed.
+        host_arp_status = {
+            ip: ArpProbeStatus.NOT_OBSERVED
+            for ip in _arp_targets(baseline, known, ping_hosts)
+        }
+        recovered: List[str] = []
+    else:
+        # Legacy fallback (discovery unavailable or caller-supplied IP list):
+        # targeted ARP for every baseline or known IP not returned.
+        for ip in _arp_targets(baseline, known, ping_hosts):
+            _checkpoint(should_stop)
+            arp_results[ip] = arp_probe(ip)
+        host_arp_status = {ip: result.status for ip, result in arp_results.items()}
+        recovered = [
+            ip for ip, result in arp_results.items()
+            if result.status is ArpProbeStatus.PRESENT and ip not in ping_hosts
+        ]
 
     if ping_failed and not any(
         status in (ArpProbeStatus.PRESENT, ArpProbeStatus.NOT_OBSERVED)
@@ -173,16 +218,18 @@ def check_network(
             f"Ping scan failed for {target_network}; no known host gave a usable ARP answer."
         )
 
-    recovered = [
-        ip for ip, result in arp_results.items()
-        if result.status is ArpProbeStatus.PRESENT and ip not in ping_hosts
-    ]
     current_hosts = ping_hosts + recovered
 
     tcp_observations: Dict[str, HostTcpObservation] = {}
     for ip in current_hosts:
         _checkpoint(should_stop)
-        if ip in ping_hosts:
+        if use_discovery_macs:
+            # Presence is already proven by the privileged discovery pass.
+            # The unprivileged TCP scan must not redo host discovery: a host
+            # that answers ARP but not ICMP/TCP probes would be skipped.
+            tcp_observations[ip] = _get_host_tcp_observation(
+                ip, skip_host_discovery=True, should_stop=should_stop)
+        elif ip in ping_hosts:
             # ordinary scan, same call as before T23-B
             tcp_observations[ip] = _get_host_tcp_observation(ip, should_stop=should_stop)
         else:
@@ -209,15 +256,24 @@ def check_network(
         entry = baseline.get(ip)
         if entry is None:
             continue
-        result = arp_results.get(ip)
-        if result is not None:
+        if use_discovery_macs:
+            discovered = discovered_by_ip.get(ip)
+            # An absent MAC from Nmap XML is unknown, never proof of change.
             current_mac = (
-                result.mac
-                if result.status is ArpProbeStatus.PRESENT and result.mac
+                discovered.mac.lower()
+                if discovered is not None and discovered.mac
                 else ""
             )
         else:
-            current_mac = _get_arp_mac(ip)
+            result = arp_results.get(ip)
+            if result is not None:
+                current_mac = (
+                    result.mac
+                    if result.status is ArpProbeStatus.PRESENT and result.mac
+                    else ""
+                )
+            else:
+                current_mac = _get_arp_mac(ip)
         if current_mac and entry.mac and current_mac != entry.mac.lower():
             candidates.append(NetworkChange(
                 change_type="mac_change",
@@ -272,20 +328,66 @@ def _arp_targets(
     return seen
 
 
+def _never_stop() -> bool:
+    return False
+
+
+def _run_privileged_discovery(
+    target_network: str,
+    should_stop: Optional[Callable[[], bool]] = None,
+) -> Optional[str]:
+    """Run the Sentinel ARP discovery through the existing Nmap elevation path.
+
+    Only the Nmap subprocess is elevated. ``should_stop`` is forwarded as-is
+    to the shared Nmap runner: a callable selects the interruptible runner
+    (stdin inherited, so a real sudo prompt can appear on the terminal), while
+    None keeps the historic subprocess.run path used by baseline learning.
+    """
+    from recon.device_fingerprint import _run_nmap
+    try:
+        cmd = build_nmap_command(
+            ["nmap", "-sn", "-PR", "-n", "-oX", "-", target_network],
+            privileged=True,
+        )
+    except SudoUnavailable as exc:
+        display(
+            "[red]Sentinel discovery impossible : sudo requis mais "
+            f"indisponible ({exc}).[/red]"
+        )
+        return None
+    return _run_nmap(cmd, should_stop=should_stop)
+
+
 def _get_active_hosts(
     target_network: str,
     should_stop: Optional[Callable[[], bool]] = None,
-) -> Optional[List[str]]:
-    """Run a lightweight ping scan and return active IPs, or None on failure.
+) -> Optional[ActiveHostList]:
+    """Run the privileged ARP discovery and return active hosts with IP/MAC.
+
+    The returned list also carries ``hosts`` (IP, MAC, hostname) parsed from
+    the Nmap XML. None means discovery failed; a valid empty run returns an
+    empty ActiveHostList, never None.
 
     ScanInterrupted is a BaseException and is deliberately not caught here.
     """
     try:
-        from recon.device_fingerprint import _run_nmap_ping, _parse_active_hosts
-        xml = _run_nmap_ping(target_network, should_stop=should_stop)
+        from recon.device_fingerprint import _parse_active_hosts_detailed
+        # Monitor discovery always uses the interruptible runner so stdin is
+        # inherited and stop requests are honoured even when the caller has
+        # no predicate (the predicate then simply returns False).
+        predicate = should_stop if should_stop is not None else _never_stop
+        xml = _run_privileged_discovery(target_network, should_stop=predicate)
         if xml is None:
             return None
-        return _parse_active_hosts(xml)
+        records = _parse_active_hosts_detailed(xml, require_complete=True)
+        return ActiveHostList(
+            DiscoveredHost(
+                ip=ip,
+                mac=mac.lower() if mac else "",
+                hostname=hostname,
+            )
+            for ip, mac, hostname in records
+        )
     except Exception:
         return None
 

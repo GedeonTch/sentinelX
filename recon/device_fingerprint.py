@@ -605,6 +605,71 @@ def _parse_active_hosts(xml_output: str) -> List[str]:
     return active
 
 
+def _host_address_details(host: ET.Element) -> Tuple[str, str, str]:
+    """Return (ipv4, mac, hostname) for one <host> element, empty when absent."""
+    addr_v4 = host.find("address[@addrtype='ipv4']")
+    ip = addr_v4.get("addr", "") if addr_v4 is not None else ""
+    addr_mac = host.find("address[@addrtype='mac']")
+    mac = addr_mac.get("addr", "") if addr_mac is not None else ""
+    hostname = ""
+    hostnames = host.find("hostnames")
+    if hostnames is not None:
+        hn = hostnames.find("hostname")
+        if hn is not None:
+            hostname = hn.get("name", "")
+    return ip, mac, hostname
+
+
+def _parse_active_hosts_detailed(
+    xml_output: str,
+    *,
+    require_complete: bool = True,
+) -> List[Tuple[str, str, str]]:
+    """Extract (ip, mac, hostname) for every 'up' IPv4 host in one XML parse.
+
+    Raises DiscoveryFailed on malformed XML, on a non-nmaprun document, on a
+    run whose <finished> exit is not success, and, when require_complete is
+    true, on an 'up' host without an IPv4 address. An empty valid run returns
+    an empty list; a failed or incomplete run never does.
+    """
+    try:
+        root = ET.fromstring(xml_output)
+    except ET.ParseError as exc:
+        display("[red]Failed to parse nmap XML output.[/red]")
+        raise DiscoveryFailed("Invalid nmap XML output") from exc
+
+    if root.tag != "nmaprun":
+        display("[red]Failed to parse nmap XML output.[/red]")
+        raise DiscoveryFailed("Invalid nmap XML output")
+
+    if require_complete:
+        runstats = root.find("runstats")
+        if runstats is not None:
+            finished = runstats.find("finished")
+            if finished is None or finished.get("exit") != "success":
+                display("[red]Incomplete nmap XML output.[/red]")
+                raise DiscoveryFailed("Incomplete nmap XML output")
+
+    active: List[Tuple[str, str, str]] = []
+    for host in root.findall("host"):
+        status = host.find("status")
+        if status is None:
+            if require_complete:
+                display("[red]Incomplete nmap XML output.[/red]")
+                raise DiscoveryFailed("Incomplete nmap XML output")
+            continue
+        if status.get("state") != "up":
+            continue
+        ip, mac, hostname = _host_address_details(host)
+        if not ip:
+            if require_complete:
+                display("[red]Incomplete nmap XML output.[/red]")
+                raise DiscoveryFailed("Incomplete nmap XML output")
+            continue
+        active.append((ip, mac, hostname))
+    return active
+
+
 def _parse_host(
     ip: str,
     ping_xml: str,
@@ -694,22 +759,9 @@ def _extract_mac_hostname(ip: str, xml_output: str) -> Tuple[str, str]:
         return "", ""
 
     for host in root.findall("host"):
-        addr_v4 = host.find("address[@addrtype='ipv4']")
-        if addr_v4 is None or addr_v4.get("addr") != ip:
+        host_ip, mac, hostname = _host_address_details(host)
+        if host_ip != ip:
             continue
-
-        # MAC address
-        addr_mac = host.find("address[@addrtype='mac']")
-        mac = addr_mac.get("addr", "") if addr_mac is not None else ""
-
-        # Hostname (PTR or user)
-        hostname = ""
-        hostnames = host.find("hostnames")
-        if hostnames is not None:
-            hn = hostnames.find("hostname")
-            if hn is not None:
-                hostname = hn.get("name", "")
-
         return mac, hostname
 
     return "", ""

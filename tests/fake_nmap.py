@@ -69,6 +69,11 @@ def install(tmp_path, monkeypatch, mode, hang=None):
     wrapper = bindir / 'nmap'
     wrapper.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{script}" "$@"\n', encoding='utf-8')
     wrapper.chmod(0o755)
+    # Transparent fake sudo: the production command is built with the real
+    # elevation helper, but tests must never require an interactive password.
+    fake_sudo = bindir / 'sudo'
+    fake_sudo.write_text('#!/bin/sh\nexec "$@"\n', encoding='utf-8')
+    fake_sudo.chmod(0o755)
     monkeypatch.setenv('PATH', f'{bindir}{os.pathsep}{os.environ["PATH"]}')
     monkeypatch.setenv('FAKE_NMAP_MODE', mode)
     monkeypatch.setenv('FAKE_NMAP_DIR', str(tmp_path))
