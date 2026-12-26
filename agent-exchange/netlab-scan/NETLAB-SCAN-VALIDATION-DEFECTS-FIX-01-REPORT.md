@@ -6,11 +6,11 @@
 **SHA final (correctifs + tests) :** `4e3a741361b8ee886561cecdf2c5eaaa4fad87a2`
 **Worktree :** `/tmp/opencode/netlab-scan-defects-fix-01`
 **Date :** 2026-12-26
-**Nature :** correctifs ciblés + tests de régression + validations automatisées et réelles non privilégiées. Aucun merge vers `a4-arena` ou `main`, aucune modification du worktree principal `/home/anonymous/sentinelX`.
+**Nature :** correctifs ciblés + tests de régression + validations automatisées + validations réelles non privilégiées et privilégiées (terminal interactif OpenCode, mot de passe saisi par le propriétaire dans le prompt sudo natif). Aucun merge vers `a4-arena` ou `main`, aucune modification du worktree principal `/home/anonymous/sentinelX`.
 
 > **Verdict final : `PASS WITH RESERVATIONS`**
 >
-> Les cinq défauts D-01 à D-05 sont reproduits sur `982a7fd`, corrigés avec des changements minimaux et couverts par 18 tests de régression dédiés. Tous les tests ciblés passent (594 passed au total sur les suites ciblées, plus 18 tests dédiés), et la suite complète donne **4 538 passed, 2 skipped, 2 failed** ; les 2 échecs sont **préexistants** sur la base `982a7fd` (worktree propre dédié, mêmes 2 échecs dans `tests/test_sxag_c06_linux_integration.py`), sans lien avec les correctifs. Les validations réelles non privilégiées sur `192.168.1.144` confirment D-01, D-02, D-03 et D-04. Les validations réelles privilégiées (`-sS`, `-sU`, `-O`) restent **`NOT VERIFIED`** : le shell de l'agent n'a pas de TTY et `sudo -n true` échoue (authentification interactive requise) ; aucun mot de passe n'a été stocké, transmis ni utilisé hors mécanisme interactif.
+> Les cinq défauts D-01 à D-05 sont reproduits sur `982a7fd`, corrigés avec des changements minimaux et couverts par 18 tests de régression dédiés. Tous les tests ciblés passent (612 passed au total sur les suites ciblées, dont 18 tests dédiés), et la suite complète donne **4 538 passed, 2 skipped, 2 failed** ; les 2 échecs sont **préexistants** sur la base `982a7fd` (worktree propre dédié, mêmes 2 échecs dans `tests/test_sxag_c06_linux_integration.py`), sans lien avec les correctifs. Les validations réelles non privilégiées sur `192.168.1.144` confirment D-01, D-02, D-03 et D-04. Les validations réelles privilégiées sont désormais **exécutées avec succès** : `-sS` (périmètre ciblé `22,53,80`), `-sU` (port UDP `1900` réellement détecté), `-O` (OS Linux détecté), prompt sudo natif, cache et réauthentification après `sudo -k` vérifiés, résultats persistés et restitués par `findings list`, rapports HTML et SQLite. Le mot de passe n'a jamais été stocké, journalisé ni transmis par un script ; il a été saisi uniquement par le propriétaire dans le prompt natif du terminal intégré. Les réserves restantes portent sur le Ctrl-C réel en cours de passe, le timeout OS réel et la validation multi-plateforme, pas sur les chemins privilégiés demandés.
 
 ---
 
@@ -25,7 +25,7 @@
 | Nmap | `7.94SVN` (binaire système, sortie réelle collectée) |
 | HOME tests | `HOME` isolé `chmod 700` sous `/tmp/opencode/` |
 | Invocation | `umask 022`, `TERM=xterm-256color`, `COLUMNS=120` |
-| Preuves | `/tmp/opencode/netlab-defects-repro/` (hors dépôt) |
+| Preuves | `/tmp/opencode/netlab-defects-repro/` et `/tmp/opencode/netlab-priv-validate/logs/` (hors dépôt) |
 
 ### 1.1 État Git
 
@@ -40,14 +40,14 @@ Aucun merge n'a été effectué. `.sxag/` et les handoffs SXAG ne sont pas suivi
 
 ### 1.2 État sudo / TTY
 
-- `if [ -t 0 ]` → `STDIN_NOT_TTY` dans le shell de l'agent.
-- `sudo -n true` → code 1 (`il est nécessaire de saisir un mot de passe`).
-- Un pseudo-TTY est techniquement disponible via `script -qec`, mais aucune saisie de mot de passe n'est possible de façon sûre et non interactive sans `sudo -S` ou exposition du secret, ce que la mission interdit.
-- Aucun mot de passe n'a été stocké, écrit dans un fichier, une variable d'environnement, un argument de commande ou l'historique. Aucune modification de `sudoers`/`NOPASSWD`, aucun `sudo netlab`, aucun `sudo -S`/`-E`, aucun `shell=True` n'a été introduit.
+- Le shell de l'agent n'a pas de TTY (`if [ -t 0 ]` → `STDIN_NOT_TTY`) et `sudo -n true` y échoue (code 1). C'est pourquoi la première campagne avait déclaré les validations privilégiées `NOT VERIFIED`.
+- Pour cette extension, le propriétaire a ouvert un **terminal intégré OpenCode réel** et autorisé la saisie du mot de passe dans le prompt sudo natif. Les commandes NetLab ont été lancées dans ce terminal ; le mot de passe n'a été saisi que par le propriétaire, dans le prompt `sudo`.
+- Le mot de passe n'a jamais été lu, stocké, écrit dans un fichier, une variable d'environnement, un argument de commande, un script ou un journal. Aucun `sudo -S`/`-E`, aucun `sudo netlab`, aucun `shell=True`, aucune modification de `sudoers`/`NOPASSWD` n'a été utilisé.
+- Vérifications réellement observées : `sudo -n true` → 1 avant le premier prompt, prompt natif puis `sudo -n true` → 0 après authentification (cache actif), `sudo -k` puis `sudo -n true` → 1, nouveau prompt natif et réauthentification réussie, puis `sudo -n true` → 0.
 
 ### 1.3 Réseau autorisé
 
-Seul le laboratoire `192.168.1.0/24` a été ciblé. L'interface active observée est `wlo1` en `192.168.1.144/24`. Les scans réels ont uniquement contacté `192.168.1.144` (et `192.168.1.0/24` en découverte). Les tests unitaires utilisent des subprocessus nmap simulés et des adresses de documentation `192.0.2.0/24`, sans trafic réseau.
+Seul le laboratoire `192.168.1.0/24` a été ciblé. L'interface active observée est `wlo1` en `192.168.1.144/24`. Les scans réels ont contacté `192.168.1.144` et la passerelle `192.168.1.1` (cible ciblée pour `-sS`), ainsi que `192.168.1.0/24` en découverte. Les tests unitaires utilisent des subprocessus nmap simulés et des adresses de documentation `192.0.2.0/24`, sans trafic réseau.
 
 ---
 
@@ -193,33 +193,49 @@ Reproduits à l'identique sur un worktree détaché propre au commit de base `98
 | `report generate --session real-empty-after --format html` | `real-empty-after` | 0 | HTML 42 290 octets |
 | Intégrité SQLite (`PRAGMA integrity_check`, `PRAGMA foreign_key_check`) sur les 5 bases créées | — | — | `integrity=ok`, `fk=[]` pour les 5 bases |
 
-### 6.2 Tentatives et limites
+### 6.2 Exécutées réellement (privilégiées, terminal interactif + sudo natif)
 
-- `scan --target 192.168.1.0/24 --services --yes --session real-services-after` a été lancé mais interrompu par le timeout d'enveloppe de 300 s après la découverte et les messages sudo ; il n'est pas compté comme une preuve de succès privilégié.
-- Les scans ci-dessus ont bien affiché les messages sudo standard (`sudo: un terminal est requis...` / `il est nécessaire de saisir un mot de passe`) pour les passes privilégiées ; aucun succès privilégié n'est déclaré.
+Deux passes ont été exécutées dans le terminal intégré OpenCode, avec saisie du mot de passe par le propriétaire dans le prompt `sudo` natif :
 
-### 6.3 `NOT VERIFIED` (validations réelles privilégiées)
+- campagne initiale : `2026-12-26T18:12:29+02:00` → `18:16:16+02:00` ;
+- revalidation ciblée `-sS` après interférence externe : `2026-12-26T18:30:23+02:00` → `18:31:41+02:00`.
+
+| Scénario | Session | Preuve réelle | Résultat |
+|---|---|---|---|
+| `-sS` ciblé, profil `stealth`, ports `22,53,80`, cible `192.168.1.1` | `priv-ss-03` | `scan_run_details` : `argv_redacted = "/usr/bin/sudo nmap -sS -T2 -oX - -p 22,53,80 192.168.1.1"`, `completeness=complete`, `returncode=0`, `scope_signature=22,53,80` ; outcome `tcp_scan=completed` (`open_ports=3`) ; findings `22/ssh`, `53/domain`, `80/http` ; rapport HTML généré ; `integrity=ok`, `foreign_key_check=[]` | **PASS** : SYN scan privilégié réellement exécuté et persisté |
+| `-sU`, profil `normal`, cible `192.168.1.144`, fixture UDP locale sur `1900` | `priv-su-01` | `scan_run_details` : `argv_redacted = "/usr/bin/sudo nmap -sU -T3 -oX - -p 53,...,1900,...,5353 192.168.1.144"`, `completeness=incomplete`, `returncode=0` ; outcome `udp_scan=completed` (`open_ports=1`) ; finding UDP `1900/upnp` ; rapport HTML généré ; `integrity=ok` | **PASS** : UDP scan privilégié réel, port ouvert confirmé, preuve non certifiée par conception (gate SCAN-01) |
+| `-O`, profil `normal`, cible `192.168.1.144`, discovery + passe `--os` | `priv-os-01` | découverte `nmap -O` réussie puis `os_detection [OK] 1/1 OS detected` ; outcome `os_detection=completed` ; observation inventaire `Linux 5.0 - 5.7` ; rapport HTML généré ; `integrity=ok` | **PASS** : détection OS privilégiée réelle, résultat stocké et restitué |
+| Prompt / cache / réauthentification | — | `sudo -n true` → `1` avant le premier prompt ; prompt natif à `18:12:36` ; `sudo -n true` → `0` après authentification ; `sudo -k` puis `sudo -n true` → `1` ; nouveau prompt natif à `18:15:41` ; `sudo -n true` → `0` après réauthentification | **PASS** : prompt natif, cache et réauthentification observés |
+| Restitution CLI/SQLite | `priv-ss-03`, `priv-su-01`, `priv-os-01` | `findings list` affiche les findings et observations ; `report generate --format html` code 0 (`priv-ss-03.html`, `priv-su-01.html`, `priv-os-01.html`) ; `PRAGMA integrity_check=ok`, `foreign_key_check=[]` | **PASS** : résultats correctement enregistrés et restitués |
+
+Notes factuelles :
+
+- La ligne `scan_run_details` `os_detection` n'existe pas dans le schéma/design actuel (seules les phases TCP/UDP/services y sont tracées) ; la détection OS est bien persistée comme `scan_outcomes.os_detection=completed` et comme observation `device_fingerprint`. Aucun défaut D-01/D-05 n'est rouvert pour ce point.
+- La passe UDP reste `completeness=incomplete` : c'est le comportement attendu tant que la gate de couverture SCAN-01 n'est pas définie ; le scan a néanmoins réellement détecté `1900/upnp`.
+- `-sS` a été validé sur un périmètre de ports réduit (`22,53,80`) via le vrai `_run_pipeline` et le vrai `detect.tcp_scan.tcp_scan`, afin d'éviter le balayage complet `-T2` de 11 000 ports qui avait dépassé plusieurs minutes sur ce laboratoire. Aucun code de production n'a été modifié pour ce test.
+
+### 6.3 Interférence externe observée sur le premier essai `-sS`
+
+Le premier essai `-sS` (`priv-ss-01`, profil `stealth`, cible `192.168.1.144`) a échoué avec `exit -9` (SIGKILL). Le journal système montre qu'un processus externe à cette mission a exécuté, depuis un autre répertoire de travail (`PWD=/home/anonymous/sentinelX`), des commandes `sudo /usr/bin/kill -9` ciblant les processus Nmap aux alentours de `18:15:21` et `18:15:29` ; le script de validation de cette mission n'appelle jamais `kill`. Cette interférence explique les `exit -9` du premier essai et n'est **pas un défaut NetLab**. La revalidation ciblée `priv-ss-03` a ensuite réussi sans aucun kill.
+
+### 6.4 `NOT VERIFIED`
 
 Conformément à la mission, tout ce qui n'a pas pu être exécuté réellement est déclaré **`NOT VERIFIED`** :
 
-1. `-sS` réel réussi (profil `stealth`) : `NOT VERIFIED`.
-2. `-sU` réel réussi (passe UDP et inventaire UDP) : `NOT VERIFIED`.
-3. `-O` réel réussi (détection OS et empreinte de découverte) : `NOT VERIFIED`.
-4. Passe privilégiée de découverte (`nmap -O`) réussie : `NOT VERIFIED`.
-5. Ctrl-C réel pendant une passe réseau en cours : couvert par tests déterministes uniquement ; **réel `NOT VERIFIED`**.
-6. Timeout OS réel de 60 s sur réseau : couvert par tests déterministes ; **réel `NOT VERIFIED`**.
-7. Validation multi-plateforme (Windows/macOS) : hors campagne Linux ; **`NOT VERIFIED`**.
-
-Justification factuelle : le shell de l'agent n'est pas un TTY (`STDIN_NOT_TTY`) et `sudo -n true` échoue (code 1). L'élévation n'est possible que par le prompt interactif `sudo` du mécanisme existant, qu'aucun terminal natif de l'agent ne peut alimenter sans recourir à `sudo -S` ou exposer le secret, pratiques interdites par la mission. Le mot de passe proposé par le propriétaire n'a été ni stocké, ni recopié, ni utilisé hors terminal interactif natif.
+1. Ctrl-C réel pendant une passe réseau en cours : couvert par tests déterministes uniquement ; **réel `NOT VERIFIED`**.
+2. Timeout OS réel de 60 s sur réseau : couvert par tests déterministes ; **réel `NOT VERIFIED`**.
+3. Validation multi-plateforme (Windows/macOS) : hors campagne Linux ; **`NOT VERIFIED`**.
+4. Expiration naturelle du cache sudo (délai système complet) : non attendue ; la réauthentification a été vérifiée par révocation explicite `sudo -k`, pas par attente de l'expiration naturelle.
 
 ---
 
 ## 7. Réserves
 
-- **R-01 — validations privilégiées non exécutées** : `-sS`, `-sU` et `-O` réels restent `NOT VERIFIED` faute de TTY/sudo interactif dans l'environnement d'exécution de l'agent.
-- **R-02 — deux échecs préexistants** de `tests/test_sxag_c06_linux_integration.py` sur la base `982a7fd`, hors périmètre de cette mission (SXAG/C06) et non introduits par les correctifs.
-- **R-03 — timeout de scan `/24`** : l'exécution réelle `scan --services` sur `192.168.1.0/24` a dépassé 300 s et a été interrompue ; seules les validations mono-hôte sur `192.168.1.144` sont retenues comme preuves. La découverte multi-hôtes `/24` est couverte par le rapport de validation initial et par les tests déterministes.
+- **R-01 — Ctrl-C réel en cours de passe** : les interruptions de prompts et l'annulation par refus sont couvertes en réel et en tests déterministes, mais un Ctrl-C réel pendant une passe Nmap en cours n'a pas été exercé ; il reste `NOT VERIFIED`. Cette réserve ne concerne pas les chemins privilégiés `-sS`/`-sU`/`-O` demandés dans l'extension.
+- **R-02 — deux échecs préexistants** de `tests/test_sxag_c06_linux_integration.py` sur la base `982a7fd`, hors périmètre de cette mission (SXAG/C06) et non introduits par les correctifs. Ces deux tests n'ont pas été modifiés.
+- **R-03 — timeout de scan `/24`** : l'exécution réelle `scan --services` sur `192.168.1.0/24` a dépassé 300 s et a été interrompue ; les validations retenues sont ciblées (mono-hôte et ports réduits). La découverte multi-hôtes `/24` reste couverte par le rapport de validation initial et les tests déterministes.
 - **R-04 — avertissements** : la suite complète conserve 2 `DeprecationWarning` préexistants (`detect/tcp_scan.py`, test de vérité d'un `Element` dans `test_c3_port_states.py`), sans échec fonctionnel.
+- **R-05 — timeout OS réel et expiration naturelle du cache sudo** : non attendus ; la réauthentification a été vérifiée par `sudo -k`, ce qui teste le même chemin de prompt mais pas l'expiration temporelle système.
 
 ---
 
@@ -229,7 +245,9 @@ Justification factuelle : le shell de l'agent n'est pas un TTY (`STDIN_NOT_TTY`)
 
 - D-01 à D-05 : reproduits sur `982a7fd`, corrigés, couverts par 18 tests de régression dédiés tous verts.
 - Tests ciblés : 18 + 361 + 195 + 38 = 612 passed, 0 failed.
-- Suite complète : 4 538 passed, 2 skipped, 2 failed — 2 échecs **préexistants** confirmés sur la base `982a7fd`.
+- Suite complète : 4 538 passed, 2 skipped, 2 failed — 2 échecs **préexistants** confirmés sur la base `982a7fd`, non modifiés.
 - Validations réelles non privilégiées : D-01, D-02, D-03 et D-04 confirmés sur `192.168.1.144` ; intégrité SQLite OK.
-- Validations réelles privilégiées (`-sS`, `-sU`, `-O`) : `NOT VERIFIED` (pas de TTY, sudo interactif impossible dans le shell de l'agent).
-- Branche publiée : `netlab-scan/validation-defects-fix-01` (commit de correctifs `4e3a741` + ce rapport) ; aucun merge vers `a4-arena` ou `main`.
+- Validations réelles privilégiées : **`-sS` PASS** (`priv-ss-03`, scope `22,53,80`), **`-sU` PASS** (`priv-su-01`, UDP `1900/upnp` détecté), **`-O` PASS** (`priv-os-01`, Linux `5.0 - 5.7`), prompt sudo natif/cache/réauthentification vérifiés, persistance `scan_run_details`/`scan_outcomes` et restitution CLI/HTML/SQLite OK.
+- Un premier essai `-sS` a été tué par un `sudo kill -9` externe (journal système, autre répertoire de travail) ; la revalidation ciblée a réussi et aucun correctif NetLab supplémentaire n'a été nécessaire.
+- Réserves restantes : Ctrl-C réel en cours de passe, timeout OS réel, expiration naturelle du cache sudo, validation multi-plateforme ; échecs SXAG/C06 préexistants hors périmètre.
+- Branche publiée : `netlab-scan/validation-defects-fix-01` (correctifs `4e3a741`, rapport initial `c909716`, mise à jour privilégiée au tip de branche) ; aucun merge vers `a4-arena` ou `main`.
