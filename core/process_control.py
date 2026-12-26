@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import locale
 import os
+import signal
 import subprocess
 import tempfile
 import time
@@ -97,9 +98,13 @@ def _run_interruptible(
         raise ScanInterrupted(f"scan interrupted before start: {cmd[0]}")
     with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
         if env is None:
-            proc = subprocess.Popen(cmd, stdout=out, stderr=err)
+            proc = subprocess.Popen(
+                cmd, stdout=out, stderr=err, start_new_session=True
+            )
         else:
-            proc = subprocess.Popen(cmd, stdout=out, stderr=err, env=dict(env))
+            proc = subprocess.Popen(
+                cmd, stdout=out, stderr=err, env=dict(env), start_new_session=True
+            )
         try:
             deadline = time.monotonic() + timeout
             while True:
@@ -183,9 +188,34 @@ def _decode_output(value: object) -> str:
 
 
 def _stop_child(proc: subprocess.Popen) -> None:
-    proc.terminate()
+    """Arrête le processus et l'ensemble de son groupe de processus.
+
+    Lorsque le processus lancé est lui-même un élévateur (ex. ``sudo`` qui
+    lance nmap), tuer uniquement le processus direct laisserait ses enfants
+    (nmap) orphelins et encore en cours d'exécution. ``start_new_session=True``
+    place le processus dans son propre groupe ; on tue donc tout le groupe.
+    """
     try:
-        proc.wait(timeout=STOP_GRACE)
-    except subprocess.TimeoutExpired:
-        proc.kill()
-        proc.wait()
+        pgid = os.getpgid(proc.pid)
+    except OSError:
+        pgid = None
+    if pgid is not None:
+        try:
+            os.killpg(pgid, signal.SIGTERM)
+        except OSError:
+            pass
+        try:
+            proc.wait(timeout=STOP_GRACE)
+        except subprocess.TimeoutExpired:
+            try:
+                os.killpg(pgid, signal.SIGKILL)
+            except OSError:
+                pass
+            proc.wait()
+    else:
+        proc.terminate()
+        try:
+            proc.wait(timeout=STOP_GRACE)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()

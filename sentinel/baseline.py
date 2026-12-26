@@ -101,8 +101,8 @@ def compute_network_id(identity: "NetworkIdentity") -> str:
 # ---------------------------------------------------------------------------
 
 def _run_nmap_ping(target: str):
-    from recon.device_fingerprint import _run_nmap_ping as _real
-    return _real(target)
+    from sentinel.monitor import _run_privileged_discovery
+    return _run_privileged_discovery(target)
 
 
 # Ports scanned for every Sentinel host (baseline and monitor share this scope).
@@ -1012,7 +1012,7 @@ def learn_baseline(
               (possibly degraded). False when no usable observation exists.
     """
     from detect.tcp_scan import parse_sentinel_tcp_observation
-    from recon.device_fingerprint import DiscoveryFailed
+    from recon.device_fingerprint import DiscoveryFailed, _parse_active_hosts_detailed
 
     display(f"[cyan]Learning baseline for {identity}...[/cyan]")
 
@@ -1023,7 +1023,13 @@ def learn_baseline(
         if not ping_xml:
             display("[yellow]No hosts found during baseline ping scan. Baseline not changed.[/yellow]")
             return False
-        active_ips = _parse_active_hosts(ping_xml)
+        host_records = _parse_active_hosts_detailed(
+            ping_xml, require_complete=False,
+        )
+        active_ips = [ip for ip, _mac, _hostname in host_records]
+        mac_by_ip = {
+            ip: mac.lower() for ip, mac, _hostname in host_records if mac
+        }
     except DiscoveryFailed as exc:
         display(f"[yellow]Baseline ping scan failed ({exc}). Baseline not changed.[/yellow]")
         return False
@@ -1048,7 +1054,7 @@ def learn_baseline(
             ports = observation.ports
             successful_entries.append({
                 "ip": ip,
-                "mac": _get_arp_mac(ip),
+                "mac": mac_by_ip.get(ip) or _get_arp_mac(ip),
                 "ports": ports,
                 "port_states": port_states_from_observation(observation),
                 "last_scan": now,
