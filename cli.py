@@ -1657,20 +1657,7 @@ def _run_pipeline(
                     key=_host_sort_key,
                 )
                 result.active_ips = active_ips
-                os_detection_failures = int(
-                    getattr(host_findings, "os_detection_failures", 0) or 0
-                )
-                if os_detection_failures:
-                    # The machine list is complete (discover_status stays OK),
-                    # but missing OS fingerprints make the step partial: the
-                    # scan must not be presented as fully successful.
-                    result.add(
-                        "discover", "partial",
-                        f"{len(active_ips)} host(s) found; OS detection "
-                        f"unavailable for {os_detection_failures} host(s)",
-                    )
-                else:
-                    result.add("discover", "ok", f"{len(active_ips)} host(s) found")
+                result.add("discover", "ok", f"{len(active_ips)} host(s) found")
             else:
                 discover_status = "EMPTY"
                 result.add("discover", "empty", "EMPTY: discovery succeeded with 0 hosts")

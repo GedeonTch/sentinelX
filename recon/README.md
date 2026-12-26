@@ -7,33 +7,49 @@ calcul de score.
 
 | Module | Rôle | Entrée CLI |
 |---|---|---|
-| `device_fingerprint.py` | découverte des hôtes actifs + empreinte OS | `netlab scan`, `netlab auto_scan` |
+| `device_fingerprint.py` | découverte des hôtes actifs (IP, MAC, hostname) | `netlab scan`, `netlab auto_scan` |
 | `dns_enum.py` | énumération DNS/RDAP-WHOIS (standalone) | `netlab whois` |
 | `passive_recon.py` | sources locales passives (standalone) | `netlab passive-recon` |
 
 ## device_fingerprint.py
 
-### Passe OS du DISCOVER : `fingerprint()`
+### Découverte des hôtes : `fingerprint()`
 
-`fingerprint(target, session_id, auto_confirm)` exécute la découverte
-standard : un scan ping (`nmap -sn`) pour lister les hôtes actifs, puis une
-passe OS (`nmap -O --osscan-guess`) par hôte. Cette passe OS fait partie du
-contrat DISCOVER historique : elle alimente l'inventaire des hôtes
-(`service_version` du Finding `device_fingerprint`) et le contexte d'actifs
-utilisé par l'enrichissement CVE.
+`fingerprint(target, session_id, auto_confirm)` exécute **une seule passe de
+découverte** et construit les Findings d'inventaire à partir du XML :
 
-- Échec de découverte (nmap absent, XML invalide) → `DiscoveryFailed` : le
-  pipeline marque DISCOVER en échec, il ne fabrique jamais un « réseau vide »
-  à partir d'un outil cassé.
+- cible IPv4 directement connectée à une interface locale (route directe sans
+  passerelle) : `nmap -sn -PR -n -oX - <target>`, lancé via `sudo` pour le
+  seul processus Nmap lorsque SentinelX n'est pas root, afin de lire les
+  réponses ARP et d'extraire IP, MAC et hostname du même XML ;
+- cible routée/distante, IPv6 ou hostname : `nmap -sn -oX - <target>` sans
+  privilèges ; une adresse RFC1918 n'est jamais suffisante pour forcer ARP ;
+- le choix de la commande est centralisé dans `build_discovery_command()` et
+  réutilise `core/nmap_privileges.py` (`build_nmap_command`).
+
+OS detection n'est **pas** lancée par `fingerprint()` : aucun `-O` n'est
+exécuté pendant DISCOVER, aucun OS n'est inventé et les hôtes découverts sont
+conservés avec `service_version == ""`. Le statut DISCOVER ne dépend donc
+d'aucun timeout OS.
+
+- Échec de découverte (nmap absent, XML invalide, code retour non nul) →
+  `DiscoveryFailed` : le pipeline marque DISCOVER en échec, il ne fabrique
+  jamais un « réseau vide » à partir d'un outil cassé. Un XML valide sans
+  hôte actif est un résultat vide légitime, distinct d'un échec.
 - Refus du consentement → `DiscoveryCancelled` : aucun trafic n'est envoyé.
-- `sudo` indisponible sur Linux pour `-O` : l'hôte reste découvert, le champ
-  OS reste vide et l'échec est compté (`os_detection_failures`) pour marquer
-  DISCOVER partiel — jamais présenté comme un OS inconnu vérifié.
+- `sudo` indisponible ou refusé pour l'ARP local : erreur explicite
+  (`SudoUnavailable` / message dédié, `DiscoveryFailed` pour `fingerprint()`,
+  contexte `FAILED` non certifié pour `discovery_with_context()`) — jamais un
+  faux succès vide.
+- `FingerprintFindings` reste une sous-classe de `list` ; elle ne porte plus
+  d'attribut `os_detection_failures`.
 
-### Passe OS supplémentaire : `run_os_detection()`
+### Passe OS explicite : `run_os_detection()`
 
-Depuis NETLAB-SCAN-MODES-IMPL-01, une seconde fonction publique existe pour
-l'étape approfondie `--os` de `netlab scan` et pour `netlab auto_scan` :
+L'identification OS est une passe séparée, déclenchée uniquement par
+`netlab scan --os` ou par l'acceptation du prompt `-O` de `netlab auto_scan`
+(`auto_scan --yes` conserve l'acceptation automatique, un refus n'appelle
+jamais Nmap `-O`) :
 
 ```python
 def run_os_detection(ip: str) -> Optional[str]
@@ -41,6 +57,7 @@ def run_os_detection(ip: str) -> Optional[str]
 
 - **Wrapper public** : il enveloppe `_run_nmap_os()` et n'est jamais appelé
   directement sur `_run_nmap_os` depuis `cli.py`.
+- **Une passe par hôte actif**, après le scan standard persisté.
 - **Jamais d'exception** : `DiscoveryFailed` (timeout, erreur nmap) est
   attrapée ici. L'appelant reçoit `None` et n'a pas besoin d'importer
   `DiscoveryFailed`.
@@ -53,24 +70,25 @@ def run_os_detection(ip: str) -> Optional[str]
 - **Jamais de XML tronqué parsé** : sur timeout, seul `None` remonte ;
   l'appelant ne parse que ce qui est complet.
 
-### Distinction entre les deux passes OS
+### Répartition DISCOVER / OS
 
-| | Passe OS du DISCOVER (`fingerprint()`) | Passe OS approfondie (`run_os_detection()`) |
+| | Découverte (`fingerprint()`) | Passe OS (`run_os_detection()`) |
 |---|---|---|
 | Déclencheur | tout `netlab scan` / `auto_scan` | `--os` explicite ou acceptation du prompt `-O` de `auto_scan` |
+| Commande | `nmap -sn [-PR -n] -oX - <target>` | `nmap -O --osscan-guess -oX - <ip>` (via `sudo` ciblé) |
 | Moment | pendant DISCOVER, avant DETECT | après le scan standard persisté |
-| Timeout | 60 s | 60 s (identique, D-SCAN-MODES-04) |
-| Échec | DISCOVER partiel, hôte conservé | étape `os_detection` échouée, **tous** les résultats précédents conservés |
+| Timeout | 300 s (découverte) | 60 s (D-SCAN-MODES-04) |
+| Échec | `DiscoveryFailed` ou contexte `FAILED` | étape `os_detection` échouée, **tous** les résultats précédents conservés |
 | Sortie | `FingerprintFindings` (List[Finding]) | XML brut, ou `None` |
 
-L'échec de la passe approfondie ne dégrade jamais le scan déjà réalisé :
+L'échec de la passe OS ne dégrade jamais DISCOVER ni le scan déjà réalisé :
 l'hôte, ses ports et ses findings restent en base, seule l'étape
 `os_detection` est signalée en échec.
 
 ### Cycle de vie des données
 
 Le Finding `device_fingerprint` d'un hôte est mis à jour (et non dupliqué)
-lorsque la passe `-O` réussit : le pipeline appelle
+lorsque la passe `-O` explicite réussit : le pipeline appelle
 `cli._update_os_findings()`, qui remplace le Finding existant via
 `dataclasses.replace()` en conservant son identifiant d'origine, ou en crée
 un si aucun n'existe encore pour cette IP.

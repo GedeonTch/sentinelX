@@ -5,7 +5,9 @@ processes that need raw packet privileges are launched through ``sudo``:
 
 - UDP scan (``-sU``);
 - OS detection (``-O``);
-- TCP SYN scan (``-sS``), when the selected profile uses it.
+- TCP SYN scan (``-sS``), when the selected profile uses it;
+- ARP discovery (``-PR``) on an IPv4 network directly connected to a local
+  interface, so Nmap can read the MAC addresses from ARP responses.
 
 Every other Nmap invocation, and every other operation (Python, SQLite,
 reports, credential vault), keeps the normal user. This module never launches
@@ -30,7 +32,8 @@ from typing import Iterable, List, Optional, Sequence, Tuple
 # not root. Kept here so the CLI and the scanners share exactly one wording.
 PRIVILEGED_NMAP_NOTICE: str = (
     "Certaines étapes du scan nécessitent des privilèges administrateur : "
-    "UDP (-sU), détection OS (-O) et TCP SYN (-sS) selon le profil utilisé. "
+    "UDP (-sU), détection OS (-O), TCP SYN (-sS) et découverte ARP (-PR) "
+    "sur réseau local IPv4 selon le profil ou la cible utilisés. "
     "SentinelX utilisera sudo uniquement pour les processus Nmap concernés. "
     "Une demande d'authentification peut apparaître. "
     "SentinelX et ses données continueront de fonctionner sous votre utilisateur. "
@@ -38,7 +41,7 @@ PRIVILEGED_NMAP_NOTICE: str = (
 )
 
 # Nmap options that require raw-packet privileges.
-PRIVILEGED_NMAP_FLAGS: Tuple[str, ...] = ("-sS", "-sU", "-O")
+PRIVILEGED_NMAP_FLAGS: Tuple[str, ...] = ("-sS", "-sU", "-O", "-PR")
 
 SUDO_UNAVAILABLE_MESSAGE: str = (
     "Opération Nmap privilégiée impossible : sudo est introuvable. "
