@@ -67,6 +67,7 @@ from core.nmap_privileges import (
 from core.platform_runtime import redact_argv
 from core.process_control import RawNmapResult, run_process
 from core.scan_context import (
+    Completeness,
     InvocationEvidence,
     PortProtocol,
     Technique,
@@ -1240,6 +1241,38 @@ def _extract_service(
 # ---------------------------------------------------------------------------
 # T03 — Targeted service detection pass on known open ports
 # ---------------------------------------------------------------------------
+@dataclass(frozen=True)
+class _ServiceRunOutcome:
+    """Raw result of one targeted nmap -sV subprocess, without parsing."""
+
+    stdout: Optional[str] = None
+    returncode: Optional[int] = None
+    timed_out: bool = False
+    launch_error: Optional[str] = None
+
+
+def _run_nmap_svc_result(cmd: List[str]) -> _ServiceRunOutcome:
+    """Run nmap -sV and keep the process status needed for its run proof."""
+    try:
+        result = run_process(cmd, 300)
+    except FileNotFoundError:
+        display("[red]nmap not found. Run 'netlab doctor'.[/red]")
+        return _ServiceRunOutcome(launch_error="nmap not found")
+    except subprocess.TimeoutExpired:
+        display("[yellow]nmap service detection timed out after 300s.[/yellow]")
+        return _ServiceRunOutcome(timed_out=True)
+    except (OSError, UnicodeDecodeError) as exc:
+        display(f"[red]nmap service detection could not run: {exc}[/red]")
+        return _ServiceRunOutcome(launch_error=str(exc))
+    if result.returncode != 0:
+        display(
+            f"[yellow]nmap service detection exit {result.returncode}: "
+            f"{result.stderr.strip()[:200]}[/yellow]"
+        )
+    stdout = result.stdout if result.stdout.strip() else None
+    return _ServiceRunOutcome(stdout=stdout, returncode=result.returncode)
+
+
 def _run_nmap_svc(cmd: List[str]) -> Optional[str]:
     """Run nmap -sV and return stdout as an XML string, or None on hard failure.
 
@@ -1250,23 +1283,7 @@ def _run_nmap_svc(cmd: List[str]) -> Optional[str]:
     Only a hard failure (nmap missing, timeout, unreadable output, or an
     empty stdout) returns None.
     """
-    try:
-        result = run_process(cmd, 300)
-    except FileNotFoundError:
-        display("[red]nmap not found. Run 'netlab doctor'.[/red]")
-        return None
-    except subprocess.TimeoutExpired:
-        display("[yellow]nmap service detection timed out after 300s.[/yellow]")
-        return None
-    except (OSError, UnicodeDecodeError) as exc:
-        display(f"[red]nmap service detection could not run: {exc}[/red]")
-        return None
-    if result.returncode != 0:
-        display(
-            f"[yellow]nmap service detection exit {result.returncode}: "
-            f"{result.stderr.strip()[:200]}[/yellow]"
-        )
-    return result.stdout if result.stdout.strip() else None
+    return _run_nmap_svc_result(cmd).stdout
 
 
 def run_service_detection_pass(
@@ -1335,17 +1352,43 @@ def run_service_detection_pass(
         transient=True,
     ) as progress:
         progress.add_task(f"Identification services sur {target}", total=None)
-        xml_output = _run_nmap_svc(cmd)
+        outcome = _run_nmap_svc_result(cmd)
 
-    if not xml_output:
+    if not outcome.stdout:
         display(
             f"[yellow]Aucun résultat d'identification de services pour {target}.[/yellow]"
         )
         raise TcpScanFailed(f"Service detection returned no result for {target}")
 
-    findings, _ = _parse_tcp_xml_with_states(xml_output, target, session_id)
+    argv = tuple(cmd)
+    run_ref = uuid.uuid4().hex[:16]
+    findings, states = _parse_tcp_xml_with_states(
+        outcome.stdout, target, session_id, argv=argv, run_ref=run_ref,
+    )
+    # This pass is an enrichment, not a coverage proof: it must be traceable
+    # in scan_run_details (phase="services_detection") without certifying the
+    # host's port states through certify_tcp_run.
+    phase_result = ScanPhaseResult(
+        protocol=PortProtocol.TCP,
+        target=target,
+        completeness=Completeness.UNKNOWN,
+        process_rc=outcome.returncode,
+        timed_out=outcome.timed_out,
+        cancelled=False,
+        launch_error=outcome.launch_error,
+        port_states={},
+        findings=tuple(findings),
+        defects=(),
+        run_ref=run_ref,
+        invoked_argv=tuple(redact_argv(list(argv))),
+        scope_signature=normalize_ports(ports_str),
+        phase="services_detection",
+    )
+    result = TcpScanFindings(
+        findings, states, phase_result=phase_result, run_ref=run_ref, argv=argv,
+    )
     display(
         f"[green]Identification des services terminée — {len(findings)} résultat(s) "
         f"pour {target}.[/green]"
     )
-    return findings
+    return result

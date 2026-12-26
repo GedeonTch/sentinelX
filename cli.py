@@ -171,6 +171,46 @@ class PipelineResult:
         return 0
 
 
+def _persist_scan_run_detail(
+    session_id: str,
+    result: PipelineResult,
+    ip: str,
+    phase: str,
+    phase_result,
+) -> None:
+    """Persist the honest proof row of one real scanner execution (D-8).
+
+    No row is written when no phase result exists: an absent execution stays
+    UNKNOWN instead of being replaced by a fabricated proof.
+    """
+    if phase_result is None:
+        return
+    result.phase_results.append(phase_result)
+    try:
+        from core.database import save_scan_run_detail
+
+        save_scan_run_detail(
+            session_id,
+            target_ip=ip,
+            phase=phase,
+            protocol=phase_result.protocol.value,
+            run_ref=phase_result.run_ref,
+            completeness=phase_result.completeness.value,
+            argv_redacted=shlex.join(phase_result.invoked_argv),
+            returncode=phase_result.process_rc,
+            scope_signature=phase_result.scope_signature,
+            defect_reasons=",".join(defect_summary(phase_result.defects)),
+            timed_out=phase_result.timed_out,
+            cancelled=phase_result.cancelled,
+            launch_error=phase_result.launch_error,
+        )
+    except Exception as exc:
+        # Proof persistence must not turn a completed scan into a failure,
+        # but it must stay observable.
+        display(f"[yellow]Warning: scan proof could not be stored for "
+                f"{escape(ip)} ({phase}): {escape(str(exc))}[/yellow]")
+
+
 # ---------------------------------------------------------------------------
 # App + sub-apps
 # ---------------------------------------------------------------------------
@@ -1172,6 +1212,7 @@ def auto_scan(
     from core.database import (
         SCAN_OUTCOME_CANCELLED as _OC_CANCELLED,
         SCAN_OUTCOME_COMPLETED as _OC_COMPLETED,
+        SCAN_OUTCOME_EMPTY as _OC_EMPTY,
         SCAN_OUTCOME_FAILED as _OC_FAILED,
         save_findings as _save_deep,
         save_scan_outcome as _save_outcome,
@@ -1201,6 +1242,14 @@ def auto_scan(
             if all(getattr(g, "id", None) != f.id for g in all_findings):
                 all_findings.append(f)
 
+    # Hosts without open TCP ports have nothing to rescan: CL-08 records an
+    # explicit EMPTY outcome independently of the consent given for other hosts.
+    open_ports_by_ip = _extract_open_ports(all_findings)
+    svc_targets = [ip for ip in active_ips if open_ports_by_ip.get(ip)]
+    for ip in active_ips:
+        if not open_ports_by_ip.get(ip):
+            _record_deep(ip, "services_detection", _OC_EMPTY)
+
     # Step 3 — propose service detection (-sV). typer.confirm() raises
     # typer.Abort on Ctrl-C and when stdin is not a TTY: the non-interactive
     # mode therefore stops here with exit 130 unless --yes was given.
@@ -1211,12 +1260,12 @@ def auto_scan(
         )
     except (KeyboardInterrupt, typer.Abort):
         display("[yellow]Auto scan interrompu au prompt -sV.[/yellow]")
+        for ip in svc_targets:
+            _record_deep(ip, "services_detection", _OC_CANCELLED)
         result.add("services_detection", "cancelled", "interrupted at -sV prompt")
         _render_scan_summary(result, all_findings)
         raise typer.Exit(code=130) from None
 
-    open_ports_by_ip = _extract_open_ports(all_findings)
-    svc_targets = [ip for ip in active_ips if open_ports_by_ip.get(ip)]
     if svc_accepted and not svc_targets:
         result.add("services_detection", "empty", "no open TCP ports to rescan")
     elif svc_accepted:
@@ -1227,12 +1276,17 @@ def auto_scan(
         svc_findings: List[Finding] = []
         for ip in svc_targets:
             try:
-                svc_findings.extend(run_service_detection_pass(
+                svc_host_findings = run_service_detection_pass(
                     ip, result.session_id,
                     open_ports=open_ports_by_ip[ip],
                     profile=profile,
                     auto_confirm=True,
-                ))
+                )
+                svc_findings.extend(svc_host_findings)
+                _persist_scan_run_detail(
+                    result.session_id, result, ip, "services_detection",
+                    getattr(svc_host_findings, "phase_result", None),
+                )
                 svc_ok += 1
                 _record_deep(ip, "services_detection", _OC_COMPLETED)
             except _SvcFailed:
@@ -1273,6 +1327,8 @@ def auto_scan(
             failed_hosts=svc_failed_hosts,
         )
     else:
+        for ip in svc_targets:
+            _record_deep(ip, "services_detection", _OC_CANCELLED)
         result.add("services_detection", "cancelled", "user declined")
 
     # Step 4 — propose OS detection (-O), always independently of step 3.
@@ -1283,6 +1339,8 @@ def auto_scan(
         )
     except (KeyboardInterrupt, typer.Abort):
         display("[yellow]Auto scan interrompu au prompt -O.[/yellow]")
+        for ip in active_ips:
+            _record_deep(ip, "os_detection", _OC_CANCELLED)
         result.add("os_detection", "cancelled", "interrupted at -O prompt")
         _render_scan_summary(result, all_findings)
         raise typer.Exit(code=130) from None
@@ -1315,6 +1373,8 @@ def auto_scan(
             failed_hosts=os_failed_hosts,
         )
     else:
+        for ip in active_ips:
+            _record_deep(ip, "os_detection", _OC_CANCELLED)
         result.add("os_detection", "cancelled", "user declined")
 
     # Step 5 — final summary over the merged, re-scored Finding collection:
@@ -1519,7 +1579,8 @@ def _run_pipeline(
     target = validate_target(target)
 
     from core.database import (
-        SCAN_OUTCOME_CANCELLED, SCAN_OUTCOME_COMPLETED, SCAN_OUTCOME_FAILED,
+        SCAN_OUTCOME_CANCELLED, SCAN_OUTCOME_COMPLETED, SCAN_OUTCOME_EMPTY,
+        SCAN_OUTCOME_FAILED,
         close_session, init_db, save_findings, save_scan_outcome, save_session,
         update_finding_risk_score, get_findings,
     )
@@ -1566,37 +1627,8 @@ def _run_pipeline(
     result.add("session", "ok", f"Session {session_id}")
 
     def record_run_detail(ip: str, phase: str, phase_result) -> None:
-        """Persist the honest proof row of one real scanner execution (D-8).
-
-        No row is written when no phase result exists: an absent execution
-        stays UNKNOWN instead of being replaced by a fabricated proof.
-        """
-        if phase_result is None:
-            return
-        result.phase_results.append(phase_result)
-        try:
-            from core.database import save_scan_run_detail
-
-            save_scan_run_detail(
-                session_id,
-                target_ip=ip,
-                phase=phase,
-                protocol=phase_result.protocol.value,
-                run_ref=phase_result.run_ref,
-                completeness=phase_result.completeness.value,
-                argv_redacted=shlex.join(phase_result.invoked_argv),
-                returncode=phase_result.process_rc,
-                scope_signature=phase_result.scope_signature,
-                defect_reasons=",".join(defect_summary(phase_result.defects)),
-                timed_out=phase_result.timed_out,
-                cancelled=phase_result.cancelled,
-                launch_error=phase_result.launch_error,
-            )
-        except Exception as exc:
-            # Proof persistence must not turn a completed scan into a failure,
-            # but it must stay observable.
-            display(f"[yellow]Warning: scan proof could not be stored for "
-                    f"{escape(ip)} ({phase}): {escape(str(exc))}[/yellow]")
+        """Persist one real scanner execution proof for this session."""
+        _persist_scan_run_detail(session_id, result, ip, phase, phase_result)
 
     def record_outcome(ip: str, module: str, outcome: str, open_ports: int = 0) -> None:
         """Persist how one scan module ended for one machine (T20)."""
@@ -1812,6 +1844,11 @@ def _run_pipeline(
             svc_ok, svc_fail, svc_failed_hosts = 0, 0, []
             open_ports_by_ip = _extract_open_ports(all_tcp_findings)
             svc_targets = [ip for ip in active_ips if open_ports_by_ip.get(ip)]
+            # CL-08: a host with no open TCP port has nothing to rescan and is
+            # recorded as EMPTY, whether or not other hosts are probed.
+            for ip in active_ips:
+                if not open_ports_by_ip.get(ip):
+                    record_outcome(ip, "services_detection", SCAN_OUTCOME_EMPTY)
             if not svc_targets:
                 result.add("services_detection", "empty", "no open TCP ports to rescan")
             else:
@@ -1827,17 +1864,24 @@ def _run_pipeline(
                         record_outcome(ip, "services_detection", SCAN_OUTCOME_CANCELLED)
                     raise
                 if not svc_accepted:
+                    for ip in svc_targets:
+                        record_outcome(ip, "services_detection", SCAN_OUTCOME_CANCELLED)
                     result.add("services_detection", "cancelled", "user cancelled")
                 else:
                     svc_findings: List[Finding] = []
                     for ip in svc_targets:
                         try:
-                            svc_findings.extend(run_service_detection_pass(
+                            svc_host_findings = run_service_detection_pass(
                                 ip, session_id,
                                 open_ports=open_ports_by_ip[ip],
                                 profile=profile,
                                 auto_confirm=True,
-                            ))
+                            )
+                            svc_findings.extend(svc_host_findings)
+                            record_run_detail(
+                                ip, "services_detection",
+                                getattr(svc_host_findings, "phase_result", None),
+                            )
                             svc_ok += 1
                             record_outcome(ip, "services_detection", SCAN_OUTCOME_COMPLETED)
                         except _TcpScanFailed:
