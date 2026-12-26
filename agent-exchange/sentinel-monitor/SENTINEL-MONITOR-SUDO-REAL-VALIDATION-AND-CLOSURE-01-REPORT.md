@@ -14,7 +14,7 @@
 | Élément | Valeur |
 |---------|--------|
 | SHA initial (HEAD de la branche) | `14933b381ffeb004e0eead9fad6bb2ddccae5e2e` |
-| SHA final (après correction) | `14933b381ffeb004e0eead9fad6bb2ddccae5e2e` + commit de correction |
+| SHA final (après correction) | `5c00569` (commit de correction sur la branche) |
 | Commit d'implémentation validé | `480cccf94bc7d7766485f4a8bb8231d5f2f6cb10` |
 | Commit du rapport initial | `14933b381ffeb004e0eead9fad6bb2ddccae5e2e` |
 | Worktree cible | `/home/anonymous/sentinelX/.worktrees/sentinel-monitor-discovery-sudo-implementation-01` |
