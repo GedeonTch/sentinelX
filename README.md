@@ -124,7 +124,7 @@ netlab sentinel whitelist remove-port 192.168.1.10 8080
 - **Périmètre actuel** : FTP, SNMP, SSH par mot de passe (`--service ssh` uniquement ; aucune commande distante) et SMB 2/3 avec NTLM (`--service smb` uniquement, session seule, sans partage ni énumération). SMB exige `--dict` : aucun candidat n'est intégré, et sans dictionnaire la commande affiche un message explicite. Telnet, HTTP, HTTPS et RDP sont hors V1. Détails : `docs/T22-CREDENTIALS.md`.
 - **Cible** : une seule adresse IPv4 par exécution. Chaque service demande sa propre confirmation ; il n'existe pas d'option `--yes` pour cette commande.
 - **Budgets** : 3 tentatives par service, 2 par compte (1 pour SNMP), 10 au total. Intervalle de 2 secondes entre tentatives. Délai maximal de 10 secondes par tentative FTP et de 5 secondes par requête SNMP.
-- **Coffre chiffré** : `~/.netlab/credentials/vault.enc`, chiffrement AES-256-GCM, dérivation de clé scrypt. Seuls les identifiants acceptés y sont enregistrés. La phrase de passe doit faire au moins 20 caractères, et l'écriture du coffre est vérifiée avant tout trafic réseau.
+- **Coffre chiffré** : `~/.netlab/credentials/vault.enc`, chiffrement AES-256-GCM, dérivation de clé scrypt. Seuls les identifiants acceptés y sont enregistrés. La phrase de passe doit faire **4 à 1024 caractères** (politique assouplie, sans exigence de diversité), et l'écriture du coffre est vérifiée avant tout trafic réseau.
 - **Dictionnaire** : `--dict` remplace entièrement le catalogue intégré, sans fusion. Le fichier est validé en totalité avant tout test.
 - **Résultats** :
   - `SUCCESS` : identifiant accepté. Enregistré dans le coffre, et Finding seulement si le catalogue le qualifie.

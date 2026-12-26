@@ -79,7 +79,9 @@ Points d'entrée réellement présents dans le dépôt :
 | `.cursor/rules/sentinelX.mdc` | Cursor | Oui (note ajoutée) |
 | `.kiro/skills/impl-tracking.md` | Kiro (skill de suivi) | Oui (référence ajoutée) |
 
-Fichiers **absents** du dépôt au moment de la centralisation : `CLAUDE.md`, `GEMINI.md`, `ARENA.md` (hors dépôt), `opencode.json`, `.github/copilot-instructions.md`. Les outils correspondants nécessitent donc encore un **chargement explicite** de `docs/project-reference/README.md` par l'utilisateur ou par l'outil.
+Fichiers **absents** du dépôt : `GEMINI.md`, `ARENA.md` (hors dépôt), `opencode.json`, `.github/copilot-instructions.md`. Les outils correspondants nécessitent donc encore un **chargement explicite** de `docs/project-reference/README.md` par l'utilisateur ou par l'outil.
+
+**Présents dans le dépôt (point d'entrée automatique) :** `CLAUDE.md` (racine) — référence `AGENTS.md` et `docs/project-reference/README.md` ; `AGENTS.md` (racine) — ordre de lecture obligatoire (ce README, `docs/MASTER-REFERENCE.md`, `docs/IMPLEMENTATION-TRACKING.md`, `sxag/AGENT-ROUTING.md`) et politique de checkpoint ; `.kiro/steering/sentinelX.md`, `.cursor/rules/sentinelX.mdc`, `.kiro/skills/impl-tracking.md` — points d'entrée Kiro/Cursor.
 
 > La détection automatique par chaque outil n'est pas garantie. Seuls les points d'entrée listés ci-dessus sont configurés.
 
