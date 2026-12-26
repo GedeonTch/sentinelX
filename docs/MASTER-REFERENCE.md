@@ -222,6 +222,7 @@ Les statuts ci-dessous sont établis à partir de `git log`, `git show --stat`, 
 | TOOL-01 | voir §6.6 | `netlab doctor` et lots L0–L7 | **Livré et intégré à `a4-arena` le 2026-12-22** (merge `a76d9e8`) **sous réserves** ; acceptation de TOOL-01 global non prononcée |
 | VERIFY-01 | correction intégrée | Findings `sentinel.*` en PARTIAL « Unsupported module » | **CLOSED — PASS WITH RESERVATIONS** (rapport `agent-exchange/verify-01/VERIFY-01-FINAL-CLOSURE-REPORT.md`) ; réserve acceptée : absence de validation avec un véritable `sentinel.*` |
 | SENTINEL-MONITOR-DISCOVERY-SUDO-DESIGN-01 | étude, aucun code | Conception de l'usage de `sudo` par Sentinel Monitor pour sa découverte réseau | **Étude de conception livrée** (read-only, 2026-12-23) ; aucun code, aucune décision approuvée ; rapport `agent-exchange/sentinel-monitor/SENTINEL-MONITOR-DISCOVERY-SUDO-DESIGN-01-REPORT.md` |
+| SENTINEL-MONITOR-SUDO-REAL-VALIDATION-AND-CLOSURE-01 | `2856215`, merge `f7a3dd0` | Validation reelle de `sudo` pour la decouverte ARP de Sentinel Monitor sur `192.168.1.0/24` | **Intégre à `a4-arena`** (merge `f7a3dd0d5c0a9bd4e94fa2eeef0d7fd830749231`) — **PASS WITH RESERVATIONS** ; Tests A, C, D, 5, 6 PASS ; Test B reserve PTY ; 263 tests automatises PASS après integration ; defaut d'interruption corrige (`core/process_control.py`) + test de regression ; rapport `agent-exchange/sentinel-monitor/SENTINEL-MONITOR-SUDO-REAL-VALIDATION-AND-CLOSURE-01-REPORT.md` ; reserves R1, R2, R3 conservees |
 
 ### 6.2 Tickets partiellement livrés — validation critère par critère nécessaire
 

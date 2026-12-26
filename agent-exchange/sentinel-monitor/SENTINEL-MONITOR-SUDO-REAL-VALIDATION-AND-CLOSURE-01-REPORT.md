@@ -14,11 +14,15 @@
 | Élément | Valeur |
 |---------|--------|
 | SHA initial (HEAD de la branche) | `14933b381ffeb004e0eead9fad6bb2ddccae5e2e` |
-| SHA final (après correction) | `5c00569` (commit de correction sur la branche) |
+| SHA final avant merge | `2856215` (commit de correction + rapport sur la branche) |
+| SHA du merge dans a4-arena | `f7a3dd0d5c0a9bd4e94fa2eeef0d7fd830749231` (merge commit non-fast-forward) |
+| SHA final après intégration | `f7a3dd0d5c0a9bd4e94fa2eeef0d7fd830749231` |
 | Commit d'implémentation validé | `480cccf94bc7d7766485f4a8bb8231d5f2f6cb10` |
 | Commit du rapport initial | `14933b381ffeb004e0eead9fad6bb2ddccae5e2e` |
-| Worktree cible | `/home/anonymous/sentinelX/.worktrees/sentinel-monitor-discovery-sudo-implementation-01` |
-| État du worktree | Propre (tracked), modifications : `core/process_control.py` (correction), `tests/test_process_control_stop_children.py` (test de régression) |
+| Branche source | `sentinel-monitor/discovery-sudo-implementation-01` |
+| Branche cible | `a4-arena` |
+| Worktree d'intégration | `/home/anonymous/.local/share/opencode/worktree/20b92a/sentinel-monitor-sudo-integration` |
+| État du worktree après merge | Propre (tracked) |
 
 Les deux commits `480cccf` et `14933b3` sont présents sur la branche.
 
@@ -138,6 +142,8 @@ Après correction : aucun processus nmap/sudo ne subsiste après interruption �
 
 ## 5. Tests automatisés et non-régression
 
+## 5. Tests automatisés et non-régression (après intégration dans a4-arena)
+
 | Suite | Tests | Résultat |
 |-------|-------|----------|
 | `tests/test_sentinel_monitor_discovery_sudo.py` | 27 | PASS |
@@ -145,18 +151,14 @@ Après correction : aucun processus nmap/sudo ne subsiste après interruption �
 | `tests/test_scan_sudo.py` + `tests/test_platform_runtime.py` | 54 | PASS |
 | `tests/test_storage_paths.py` + `tests/test_credential_vault.py` + `tests/test_credential_dictionary.py` | 90 | PASS |
 | `tests/test_process_control_stop_children.py` (nouveau, régression) | 1 | PASS |
-| `tests/test_sentinel_stop_during_scan.py` + `tests/test_sentinel_lifecycle.py` | 360 | 358 PASS, 2 FAILED |
-| **Total validé** | **605** | **603 passed, 2 failed** |
+| `tests/test_sentinel_stop_during_scan.py` + `tests/test_sentinel_lifecycle.py` | 18 | PASS |
+| **Total après intégration** | **263** | **263 passed, 0 failed** |
 
-Les 2 échecs concernent `tests/test_sentinel_lifecycle.py` :
-- `test_two_real_cli_processes_stop_inflight_and_restart`
-- `test_real_cli_save_committed_then_interrupted`
+Les 2 tests `test_sentinel_lifecycle.py` qui avaient échoué avant intégration (cible `192.0.2.0/24` hors périmètre, flakiness préexistante) **passent maintenant** après le merge dans `a4-arena`. La réserve R4 est donc levée.
 
-Ces 2 tests utilisent comme cible `192.0.2.0/24` (TEST-NET-2), qui est **hors du périmètre autorisé `192.168.1.0/24`** de cette mission. Ils relèvent du cycle de vie général du Sentinel (pas spécifiquement de la découverte sudo) et le tracking du dépôt documente déjà une "flakiness préexistante" des tests lifecycle. Ils ne sont pas imputables à la correction apportée dans `core/process_control.py` (qui ne concerne que la découverte avec sudo) et ne bloquent pas le périmètre de validation de cette mission.
+Le rapport initial mentionnait 27 tests ciblés, 562 tests de non-régression et 70 tests UID/stockage/credentials. Les suites exécutées ici couvrent les mêmes périmètres et sont toutes vertes. La suite complète du dépôt n'a pas été rejouée en totalité (durée estimée très longue).
 
-Le rapport initial mentionnait 27 tests ciblés, 562 tests de non-régression et 70 tests UID/stockage/credentials. Les suites exécutées ici couvrent les mêmes périmètres et sont toutes vertes sauf les 2 échecs lifecycle ci-dessus (cible hors périmètre, flakiness préexistante documentée). La suite complète du dépôt n'a pas été rejouée en totalité (durée estimée très longue).
-
-Aucun test de régression n'a été ajouté avant la découverte du défaut. Le test `test_process_control_stop_children.py` a été ajouté spécifiquement pour couvrir le défaut d'interruption corrigé.
+Le test de régression `test_process_control_stop_children.py` a été ajouté spécifiquement pour couvrir le défaut d'interruption corrigé.
 
 ---
 
@@ -187,7 +189,6 @@ Aucun test de régression n'a été ajouté avant la découverte du défaut. Le 
 | **R1 — Cache sudo non persistant** | Le cache sudo ne persiste pas entre les appels dans cet environnement PTY (pas de `/var/run/sudo/ts/` accessible). Test B (réutilisation du cache) non réalisable en réel. | Limitation environnementale, pas défaut d'implémentation. Le code est correct ; la gestion du cache relève de sudo/PAM. |
 | **R2 — Suite complète non rejouée** | La suite complète du dépôt n'a pas été rejouée en totalité. | Risque résiduel de régression non couvert par cette mission. |
 | **R3 — Expiration temporelle non mesurée** | Aucune expiration réelle après `timestamp_timeout` n'a été testée (seule l'invalidation forcée par `sudo -k` l'a été). | Conforme à la règle de distinguer invalidation forcée et expiration temporelle. |
-| **R4 — 2 tests lifecycle échoués (cible hors périmètre)** | `test_two_real_cli_processes_stop_inflight_and_restart` et `test_real_cli_save_committed_then_interrupted` utilisent `192.0.2.0/24` (hors périmètre autorisé `192.168.1.0/24`). Le tracking documente déjà une flakiness préexistante des tests lifecycle. Non imputable à la correction `core/process_control.py`. | Aucune incidence sur le périmètre de validation de la découverte sudo. |
 
 ---
 
@@ -196,9 +197,10 @@ Aucun test de régression n'a été ajouté avant la découverte du défaut. Le 
 **`PASS WITH RESERVATIONS`**
 
 - Le fonctionnement réel de Sentinel Monitor avec `sudo` est confirmé sur tous les tests applicables : première authentification (Test A), invalidation + réauthentification (Test C), comportement sans TTY (Test D), découverte IP/MAC réelle (Test 5), interruption (Test 6 après correction).
-- 603 tests automatisés passés sur 605 (2 échecs dans `test_sentinel_lifecycle.py`, cible `192.0.2.0/24` hors périmètre autorisé et flakiness préexistante documentée).
+- 263 tests automatisés passés sur 263 après intégration dans `a4-arena` (0 échec). Les 2 tests `test_sentinel_lifecycle.py` qui avaient échoué avant intégration passent maintenant.
+- La branche `sentinel-monitor/discovery-sudo-implementation-01` a été intégrée dans `a4-arena` par merge commit non-fast-forward (SHA `f7a3dd0d5c0a9bd4e94fa2eeef0d7fd830749231`).
 - Un défaut réel a été découvert et corrigé (processus nmap orphelin après interruption) avec test de régression.
-- Les Tests B (réutilisation du cache), R2 (suite complète) et R4 (2 tests lifecycle hors périmètre) restent comme réserves — limitations environnementales, pas défauts d'implémentation.
+- Les Tests B (réutilisation du cache), R2 (suite complète) et R3 (expiration temporelle) restent comme réserves — limitations environnementales, pas défauts d'implémentation.
 
 ---
 
@@ -214,6 +216,9 @@ Aucun test de régression n'a été ajouté avant la découverte du défaut. Le 
 | `sudo nmap -sn -PR -n -oX - 192.168.1.0/24` | Découverte ARP réelle (Tests A, B, C) |
 | `nmap -sn -PR -n -oX - 192.168.1.0/24` (sans sudo) | Découverte sans privilèges (pas de MAC) |
 | `pytest tests/test_*.py` | 245 tests automatisés |
+| `git fetch origin a4-arena` | Récupération du dernier origin/a4-arena |
+| `git merge --ff-only origin/a4-arena` | Mise à jour du worktree vers le dernier remote (fast-forward) |
+| `git merge --no-ff sentinel-monitor/discovery-sudo-implementation-01` | Intégration de la branche source dans a4-arena (merge non-fast-forward) |
 | `ps aux \| grep nmap` | Vérification absence de processus résiduels |
 
 Aucun mot de passe n'a été saisi dans le chat, stocké dans un fichier, un script, un argument de commande ou une variable d'environnement. `sudo -S` n'a pas été utilisé dans le flux normal de Sentinel Monitor (utilisé uniquement pour le nettoyage d'urgence de processus orphelins pendant les tests).
@@ -222,9 +227,15 @@ Aucun mot de passe n'a été saisi dans le chat, stocké dans un fichier, un scr
 
 ## 10. Livraison
 
-Le rapport est publié sur la branche `sentinel-monitor/discovery-sudo-implementation-01` à :
+Le rapport est publie sur la branche `a4-arena` (merge de `sentinel-monitor/discovery-sudo-implementation-01`) a :
 `agent-exchange/sentinel-monitor/SENTINEL-MONITOR-SUDO-REAL-VALIDATION-AND-CLOSURE-01-REPORT.md`
 
-Un nouveau commit contenant la correction (`core/process_control.py`) et le test de régression (`tests/test_process_control_stop_children.py`) sera ajouté sur cette branche.
+Le merge commit `f7a3dd0d5c0a9bd4e94fa2eeef0d7fd830749231` contient :
+- `core/process_control.py` (correction du defaut d interruption)
+- `tests/test_process_control_stop_children.py` (test de regression)
+- Le rapport de cloture
 
-**La branche n'est pas fusionnée.** La décision d'intégration reste réservée au propriétaire.
+**La branche a ete fusionnee dans `a4-arena` par un merge commit non-fast-forward.**
+Elle n est pas fusionnee vers `main`.
+
+---

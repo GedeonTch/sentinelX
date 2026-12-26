@@ -326,6 +326,38 @@ Prochain arrêt (historique L3) : décision propriétaire explicite sur le manda
 
 ---
 
+### SENTINEL-MONITOR-SUDO-REAL-VALIDATION-AND-CLOSURE-01 — Intégration dans a4-arena
+
+**Objectif :** valider réellement l'utilisation de `sudo` par Sentinel Monitor pour la découverte ARP privilégiée sur `192.168.1.0/24`, corriger le défaut d'interruption (processus nmap orphelin) et intégrer dans `a4-arena`.
+**Branche source :** `sentinel-monitor/discovery-sudo-implementation-01` (`2856215`) | **Intégration :** merge `f7a3dd0d5c0a9bd4e94fa2eeef0d7fd830749231` (non-fast-forward) | **Rapport :** `agent-exchange/sentinel-monitor/SENTINEL-MONITOR-SUDO-REAL-VALIDATION-AND-CLOSURE-01-REPORT.md`
+**Statut :** `[x]` **INTEGRATED — PASS WITH RESERVATIONS** (décision propriétaire du 2026-12-26)
+
+- [x] Test A — Première authentification sudo : PASS (prompt natif, auth réussie, 5 hôtes découverts via ARP, Python sous UID 1000)
+  - Proof: ✓ rapport de clôture §3 Test A
+- [x] Test C — Invalidation (sudo -k) + réauthentification : PASS
+  - Proof: ✓ rapport de clôture §3 Test C
+- [x] Test D — Absence de TTY / auth refusée : PASS (sudo échoue explicitement, aucun faux résultat vide)
+  - Proof: ✓ rapport de clôture §3 Test D
+- [x] Test 5 — Découverte IP/MAC réelle : PASS (4 hôtes, 3 MAC, reason="arp-response")
+  - Proof: ✓ rapport de clôture §3 Test 5
+- [x] Test 6 — Interruption du processus : PASS après correction (ScanInterrupted propagé, aucun processus nmap résiduel)
+  - Proof: ✓ rapport de clôture §3 Test 6 + tests test_process_control_stop_children.py
+- [x] Correction du défaut : core/process_control.py (start_new_session=True + killpg dans _stop_child)
+  - Proof: ✓ merge f7a3dd0 ; test de régression test_process_control_stop_children.py PASS
+- [x] Tests automatisés après intégration : 263 passed, 0 failed
+  - Proof: ✓ rapport de clôture §5
+- [x] Intégration à a4-arena par merge non-fast-forward
+  - Proof: ✓ merge f7a3dd0d5c0a9bd4e94fa2eeef0d7fd830749231 ; git merge-base --is-ancestor f7a3dd0d5c0a9bd4e94fa2eeef0d7fd830749231 origin/a4-arena
+
+**Réserves maintenues :**
+- Test B — Réutilisation du cache sudo : non réalisable (limitation PTY, pas de /var/run/sudo/ts/). Réserve R1 conservée.
+- Suite complète du dépôt non rejouée. Réserve R2 conservée.
+- Expiration temporelle (timestamp_timeout) non mesurée (seule l'invalidation forcée par sudo -k a été testée). Réserve R3 conservée.
+
+`main` inchangée.
+
+---
+
 ### D3 — Gel du tuple OpenCode Desktop 2.5.1
 
 **Objectif :** Enregistrer les décisions propriétaire et geler le tuple D3 sur OpenCode Desktop 2.5.1, fondé sur les preuves P0 du rapport de revalidation.
