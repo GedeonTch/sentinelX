@@ -85,7 +85,13 @@ if TYPE_CHECKING:
 # Version
 # ---------------------------------------------------------------------------
 
-VERSION = "0.1.0-dev"
+from importlib.metadata import PackageNotFoundError as _PackageNotFoundError
+from importlib.metadata import version as _pkg_version
+
+try:
+    VERSION: str = _pkg_version("sentinelx")
+except _PackageNotFoundError:
+    VERSION = "0.1.0-dev"
 
 # ---------------------------------------------------------------------------
 # Pipeline result — in-memory scan status (no new DB table needed)
@@ -3731,7 +3737,15 @@ def config_set(
     value: str = typer.Argument(..., help="Config value."),
 ) -> None:
     """Set a configuration value."""
-    _write_config(key, value)
+    from core import storage_paths
+
+    try:
+        _write_config(key, value)
+    except (storage_paths.RootOperationRefused,
+            storage_paths.StoragePermissionError,
+            storage_paths.StoragePathError) as exc:
+        display(f"[red]Configuration refusée :[/red] {exc}")
+        raise typer.Exit(code=1) from None
     display(f"[green]Config updated:[/green] {key} = {value}")
 
 
@@ -4083,33 +4097,74 @@ def _render_explanation(finding: object) -> None:
 # ---------------------------------------------------------------------------
 
 def _read_config() -> dict:
-    from pathlib import Path
-    config_path = Path(__file__).parent / "config.yaml"
-    if not config_path.exists():
-        return {}
+    """Read the user lab section from ~/.netlab/lab_config.yaml (read-only)."""
+    from core import storage_paths
+
     try:
+        config_path = storage_paths.lab_config_path()
+        state = storage_paths.inspect_path(config_path)
+        if not state.exists:
+            return {}
+        if state.is_symlink or not state.is_file:
+            return {}
+        uid = storage_paths.effective_uid()
+        if uid is not None and state.uid is not None and state.uid != uid:
+            return {}
         import yaml
-        with open(config_path, "r") as f:
-            data = yaml.safe_load(f) or {}
-        return data.get("lab", {})
+        data = yaml.safe_load(config_path.read_text(encoding="utf-8")) or {}
+        if not isinstance(data, dict):
+            return {}
+        lab = data.get("lab", {})
+        return lab if isinstance(lab, dict) else {}
     except Exception:
         return {}
 
 
 def _write_config(key: str, value: str) -> None:
-    from pathlib import Path
+    """Persist one lab setting in ~/.netlab/lab_config.yaml, never site-packages."""
+    import os
+    import tempfile
     import yaml
-    config_path = Path(__file__).parent / "config.yaml"
+    from core import storage_paths
+
+    storage_paths.require_persistent_operation("configuration")
+    config_path = storage_paths.lab_config_path()
+    storage_paths.ensure_directory(storage_paths.netlab_home(), "configuration")
+    storage_paths.require_writable_target(
+        config_path, "configuration", create_target=True,
+    )
+
+    data: dict = {}
+    state = storage_paths.inspect_path(config_path)
+    if state.exists:
+        try:
+            loaded = yaml.safe_load(config_path.read_text(encoding="utf-8")) or {}
+            if isinstance(loaded, dict):
+                data = loaded
+        except Exception:
+            data = {}
+    lab = data.get("lab")
+    if not isinstance(lab, dict):
+        lab = {}
+    lab[key] = value
+    data["lab"] = lab
+    rendered = yaml.safe_dump(
+        data, default_flow_style=False, allow_unicode=True, sort_keys=False,
+    )
+
+    fd, tmp_name = tempfile.mkstemp(prefix=".lab_config.", dir=str(config_path.parent))
     try:
-        with open(config_path, "r") as f:
-            data = yaml.safe_load(f) or {}
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(rendered)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp_name, config_path)
     except Exception:
-        data = {}
-    if "lab" not in data:
-        data["lab"] = {}
-    data["lab"][key] = value
-    with open(config_path, "w") as f:
-        yaml.dump(data, f, default_flow_style=False, allow_unicode=True)
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
 
 
 # ---------------------------------------------------------------------------

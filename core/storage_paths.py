@@ -51,6 +51,8 @@ SENTINEL_DIR_NAME: str = "sentinel"
 CONTROL_DIR_NAME: str = "control"
 REPORTS_DIR_NAME: str = "reports"
 WHITELIST_FILE_NAME: str = "baseline_whitelist.yaml"
+LAB_CONFIG_FILE_NAME: str = "lab_config.yaml"
+CLI_HISTORY_FILE_NAME: str = "cli_history"
 
 ROOT_OPERATION_REFUSED_MESSAGE: str = (
     "Opération persistante SentinelX refusée avec les privilèges root. "
@@ -333,6 +335,16 @@ def reports_dir() -> Path:
 def whitelist_path() -> Path:
     """Return the Sentinel whitelist file path (resolved at call time)."""
     return netlab_home() / WHITELIST_FILE_NAME
+
+
+def lab_config_path() -> Path:
+    """Return the user NetLab configuration path (resolved at call time)."""
+    return netlab_home() / LAB_CONFIG_FILE_NAME
+
+
+def cli_history_path() -> Path:
+    """Return the interactive CLI history path (resolved at call time)."""
+    return netlab_home() / CLI_HISTORY_FILE_NAME
 
 
 def validate_component(value: str, label: str) -> str:

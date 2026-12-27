@@ -22,7 +22,7 @@ Exposure factor:
 
 Global network score = worst (highest) open Finding score — never an average.
 
-Coefficients are loaded from config.yaml (project root).
+Coefficients are loaded from the packaged knowledge/config.yaml resource.
 This formula always appears in every generated report.
 
 Inventory observations (INVENTORY_MODULES, e.g. device_fingerprint) describe
@@ -36,7 +36,7 @@ Rules enforced here:
 """
 
 import os
-from pathlib import Path
+from importlib.resources import files as _res_files
 from typing import List, Optional
 
 from core.finding import Finding, Severity, Confidence, Exposure, FindingStatus
@@ -46,9 +46,9 @@ from core.finding import Finding, Severity, Confidence, Exposure, FindingStatus
 # ---------------------------------------------------------------------------
 
 def _load_config() -> dict:
-    """Load scoring coefficients from config.yaml at the project root.
+    """Load scoring coefficients from the packaged knowledge/config.yaml.
 
-    Falls back to hardcoded defaults if the file is missing or unreadable,
+    Falls back to hardcoded defaults if the resource is missing or unreadable,
     so the scorer never crashes due to a missing config file.
 
     Returns:
@@ -74,14 +74,12 @@ def _load_config() -> dict:
         },
     }
 
-    config_path = Path(__file__).parent.parent / "config.yaml"
-    if not config_path.exists():
-        return _DEFAULTS
-
     try:
         import yaml  # type: ignore
-        with open(config_path, "r") as f:
-            data = yaml.safe_load(f)
+        config_text = _res_files("knowledge").joinpath("config.yaml").read_text(
+            encoding="utf-8"
+        )
+        data = yaml.safe_load(config_text) or {}
         return data.get("scoring", _DEFAULTS)
     except Exception:
         return _DEFAULTS
