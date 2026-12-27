@@ -6,6 +6,7 @@
 **Réconciliation documentaire du 2026-12-26 (mission NETLAB-DOCUMENTATION-RECONCILIATION-01) :** statuts des tickets et identifiants DEC-xx réconciliés avec `origin/a4-arena` HEAD `982a7fd` ; blocs obsolètes corrigés ; aucune suppression de preuve ni de réserve, aucune acceptation inventée.
 **Clôture T22 du 2026-12-26 (mission T22-CREDENTIALS-V1-INTEGRATION-CLOSURE-01) :** décision propriétaire APPROVED — INTEGRATE AND CLOSE ; correctif `54f475f` intégré par le merge `b46811d` ; verdict final `T22 — CLOSED — PASS`.
 **Intégration NETLAB-SCAN-VALIDATION-DEFECTS-FIX-01 du 2026-12-26 (mission NETLAB-SCAN-VALIDATION-DEFECTS-INTEGRATION-AND-CLOSURE-01) :** décision propriétaire APPROVED — INTEGRATE AND CLOSE ; correctifs D-01 à D-05 (`4e3a741`) et preuves de validation intégrés dans `origin/a4-arena` (base `dad635a0`) par le merge non-fast-forward `39b6df43cc6edbdb9e4cc6ecab6787da6cbc6497`, sans conflit ; verdict final `NETLAB-SCAN-VALIDATION-DEFECTS-FIX-01 — INTEGRATED — PASS WITH RESERVATIONS`.
+**Mise à jour du 2026-12-27 (mission OWNER-ACCEPTANCE-STATUS-CLEANUP-01) :** statuts de tickets normalisés selon les décisions explicites du propriétaire du 2026-12-27, sur la base `origin/a4-arena` HEAD `070e77856aa98dd2fd2858f93af58f606dc48597` ; huit tickets `ACCEPTÉ — EN ATTENTE DE VALIDATION FINALE GLOBALE`, trois tickets `IMPLÉMENTÉ — EN ATTENTE DE VALIDATION INDIVIDUELLE` ; réserves techniques conservées, décisions `DEC-XX` inchangées, aucune convergence de branches.
 
 ---
 
@@ -57,9 +58,10 @@ Ces règles s'appliquent à tout agent lisant ou modifiant ce fichier.
 ## État général du projet (branche `a4-arena`)
 
 ```
-Branche   : a4-arena — HEAD de référence : 982a7fd (origin/a4-arena, vérifié le 2026-12-26 ;
-            mission NETLAB-DOCUMENTATION-RECONCILIATION-01). Les mesures de tests historiques ci-dessous
-            sont conservées mais ne se sont pas re-exécutées lors de la réconciliation.
+Branche   : a4-arena — HEAD de référence : 070e778 (origin/a4-arena, vérifié le 2026-12-27 ;
+            base de la mission OWNER-ACCEPTANCE-STATUS-CLEANUP-01 ; réconciliation précédente
+            du 2026-12-26 sur 982a7fd conservée dans l'historique). Les mesures de tests historiques
+            ci-dessous sont conservées mais ne se sont pas re-exécutées lors de cette mission.
 Tests     : Mesures historiques (2026-12-06 et 2026-12-22, non re-exécutées) :
             L3 lot 3 : 122 passed (comparabilité) ; 257 passed (scan_context) ;
             285 passed (scan_context + verify) ; D5-B 150 ; présentation 47 ; WL-CLI 2443 ;
@@ -77,7 +79,7 @@ TOOL-01   : L0 43fea29 · L1 095f023 · L2 f0baff3 · L3 lot 1 db3c25a · L3 lot
             Lots L3 1, 2 et 3 acceptés individuellement par le propriétaire ; lot 1 ratifié le 2026-12-04,
             lot 2 accepté le 2026-12-05 (contre-revue Antigravity : PASS), lot 3 accepté le 2026-12-06
             (contre-revue Copilot : PASS_WITH_RESERVATIONS).
-            TOOL-01 global reste non accepté. L3 lots 4-5, L4, L5, L6 et L7 (79ef193, 528c95f, 449a635,
+            TOOL-01 global : ACCEPTÉ — EN ATTENTE DE VALIDATION FINALE GLOBALE (acceptation propriétaire 2026-12-27 ; les réserves ci-dessous restent maintenues). L3 lots 4-5, L4, L5, L6 et L7 (79ef193, 528c95f, 449a635,
             a3bf636 + 162173c, 23a772f, 9670041, ee59325) ont été livrés sur la branche tool-01/completion
             puis intégrés dans a4-arena par le merge a76d9e8 (2026-12-22) ; correction R-1 (commit 58db5e4)
             appliquée. Réserves maintenues : DTD lot 2 NON PROUVÉ, C26/C28 OWNER_DECISION_REQUIRED,
@@ -86,7 +88,7 @@ TOOL-01   : L0 43fea29 · L1 095f023 · L2 f0baff3 · L3 lot 1 db3c25a · L3 lot
 D1        : accepté par le propriétaire le 2026-11-26 (audit Arena 5 : PASS) ; commit 163a73c
 SENTINEL-WL-CLI : accepté avec réserves (Arena 5 : PASS WITH RESERVATIONS)
             réserve mineure : `return True` inatteignable dans `remove_mac()`
-SMB-01    : intégré et poussé (6274446) ; acceptation propriétaire non consignée (statut « acceptation à confirmer »)
+SMB-01    : intégré et poussé (6274446) ; ACCEPTÉ — EN ATTENTE DE VALIDATION FINALE GLOBALE (acceptation propriétaire 2026-12-27)
             SMB-02 clôturé ; SMB-03/04/05 commités et poussés
 Nettoyage : .vscode/settings.json supprimé dans 6af1f72 (poussé)
 
@@ -98,6 +100,31 @@ T24 (c7ed823) · CLI-UX-01-B (6d051a4) · SENTINEL-NETID-01 (c2f6f4b) · SCO-03 
 NETLAB-SCAN-MODES-01 (02666af) · D6-C3 (1a63663) · T23-B silent event state (d9509ab) ·
 A2-01/DEC-11 (02591f1) · T22 (b46811d, CLOSED — PASS, 2026-12-26) · SENTINEL-MONITOR-DISCOVERY-SUDO-DESIGN-01 (982a7fd, étude de conception uniquement) · NETLAB-SCAN-VALIDATION-DEFECTS-FIX-01 (39b6df4, INTEGRATED — PASS WITH RESERVATIONS, 2026-12-26)
 ```
+
+## Récapitulatif des statuts normalisés — décision propriétaire du 2026-12-27 (OWNER-ACCEPTANCE-STATUS-CLEANUP-01)
+
+Les statuts ci-dessous sont uniformisés selon la décision explicite du propriétaire du 2026-12-27. Base vérifiée : `origin/a4-arena` HEAD `070e77856aa98dd2fd2858f93af58f606dc48597`. Les réserves techniques restent consultables dans les rapports d'origine et dans ce fichier ; l'acceptation d'un ticket ne résout automatiquement ni ses décisions annexes (`DEC-XX`, C26/C28), ni ses réserves.
+
+**Groupe 1 — Huit tickets acceptés — statut uniforme : `ACCEPTÉ — EN ATTENTE DE VALIDATION FINALE GLOBALE`**
+
+| Ticket | Preuve / intégration | Réserves ou points annexes conservés |
+|---|---|---|
+| SMB-01 | Intégré et poussé `6274446` | Preuves et réserves ci-dessous (tableau SMB et bloc d'intégration) |
+| T20 | Implémentation `0f723a9`, merge `23a8d04` | Suite complète non relancée ; vérification visuelle Firefox limitée au rendu initial |
+| T24 | Code `cf5d821`, merge `c7ed823` ; `agent-exchange/t24/T24-VALIDATION-REPORT.md` | R1–R5 maintenues, dont `Exposure.UNKNOWN` à trancher ; DEC-16 non instruite |
+| CLI-01 | Intégration `5f21969` (source `38fa60d`) ; `agent-exchange/integration/A4-ARENA-PASS-BRANCHES-INTEGRATION-REPORT.md` | R1/R2 conservées ; option B conservée |
+| REP-01 | Intégration `8ea9ffb` (source `c04ed50`) | DEC-16 reste non instruite |
+| SCAN-SUDO-01 | Intégration `6c0b746` (source `faa31cd`) ; rapports `agent-exchange/scan-sudo/` | 3e passe Copilot non rejouée |
+| FINDINGS-LIST-ENRICHMENT-01 | Correction `e15a008`, `4cf6a80`, merge `70fcf95` ; revue finale `agent-exchange/findings-list-enrichment-01/FINDINGS-LIST-ENRICHMENT-01-FINAL-REVIEW.md` | Rendue en mémoire, pas en terminal réel |
+| TOOL-01 (acceptation globale du ticket) | Intégration `a76d9e8` ; `agent-exchange/integration/TOOL-01-FINAL-INTEGRATION-REPORT.md` | DTD lot 2 NON PROUVÉ ; C26/C28 `OWNER_DECISION_REQUIRED` ; D1/Windows `[LAB]/[DEFERRED]` ; écart B ; revue externe non réalisée ; aucun scan réseau réel |
+
+**Groupe 2 — Trois tickets implémentés en attente de validation individuelle — statut uniforme : `IMPLÉMENTÉ — EN ATTENTE DE VALIDATION INDIVIDUELLE`**
+
+| Ticket | Preuve / branche | Réserves et validation individuelle encore nécessaires |
+|---|---|---|
+| OS-01 | Branches `os-01/measurement-01` (`860494e`), `os-01/real-vm-measurement-02` (`f805554`), `os-01/timeout-handling-01` (`c700fba`, `30439f6`) ; rapports `agent-exchange/os-01/` | Branches non fusionnées ; validation individuelle du ticket requise ; clôture DEC-12 (timeout fixe 60 s) distincte de l'acceptation ; mesure réelle limitée à une VM |
+| NETLAB-DISCOVER-ARP-AND-OS-SEPARATION-01 | Branche isolée `netlab/discover-arp-os-separation-01` (`034adfb`, code `f2e10be`) ; rapport `agent-exchange/netlab-scan/NETLAB-DISCOVER-ARP-AND-OS-SEPARATION-01-REPORT.md` | Validation réelle sudo/ARP interactive sur réseau IPv4 directement connecté (`192.168.1.0/24`) NON EXÉCUTÉE (`NOT VERIFIED`) ; R-01 à R-04 conservées ; aucune intégration |
+| SENTINEL-NETID-PROVISIONAL-BASELINE-01 | Branche `sentinel/netid-provisional-baseline-01` (base `origin/a4.arena` `1305b78`) ; rapport `agent-exchange/sentinel-monitor/SENTINEL-NETID-PROVISIONAL-BASELINE-01-REPORT.md` (présent dans le workspace local, non suivi au HEAD de cette branche) | Validation réelle avec sudo interactif non exécutée (TTY indisponible) ; R1 cache sudo non persistant (PTY), R2 suite complète non rejouée, R3 expiration temporelle non mesurée, R4 validation réelle sudo non effectuée |
 
 ## Ticket actif
 
@@ -112,7 +139,7 @@ Réserve 2    : C26/C28 OWNER_DECISION_REQUIRED — décisions non prononcées
 Réserve 3    : D1 et Windows non validés en laboratoire [LAB]/[DEFERRED]
 Réserve 4    : Écart B — pas de migration défensive observation_json
 Réserve 5    : Revue indépendante externe non réalisée ; aucun scan réseau réel
-Prochaine étape : décisions propriétaires sur C26/C28 et le mandat L3 ; validation de TOOL-01 global
+Prochaine étape : décisions propriétaires sur C26/C28 et le mandat L3 ; acceptation globale de TOOL-01 acquise le 2026-12-27 (ACCEPTÉ — EN ATTENTE DE VALIDATION FINALE GLOBALE), réserves maintenues
 ```
 
 **TOOL-01 — L3 lot 1**
@@ -124,7 +151,7 @@ commité     : db3c25a — branche a4-arena (vérifié : git log --oneline -12)
 ratifié     : 2026-12-04 — propriétaire. Ratification postérieure à la réalisation ;
               aucune autorisation préalable n'est documentée et aucune n'est reconstituée
 accepté     : OUI — accepté individuellement par le propriétaire (ratification 2026-12-04) ;
-              cette acceptation limitée au lot 1 ne vaut pas acceptation de TOOL-01 global
+              cette acceptation limitée au lot 1 ne vaut pas acceptation de TOOL-01 global (constat à la date du lot ; acceptation globale du ticket TOOL-01 acquise le 2026-12-27 — statut ACCEPTÉ — EN ATTENTE DE VALIDATION FINALE GLOBALE)
 note        : tests généraux de TOOL-01 différés à l'achèvement de tous les lots
 ```
 
@@ -143,7 +170,7 @@ tests       : 257 passed (normal) — 257 passed (PYTHONINTMAXSTRDIGITS=0)
 contre-revue: Antigravity — 2026-12-05 — verdict : PASS
 commit      : 98f699269582f3d43a0611e58553b99fc2e53e8d — branche a4-arena, présent dans HEAD
 accepté     : OUI — accepté individuellement par le propriétaire le 2026-12-05 ;
-              cette acceptation limitée au lot 2 ne vaut pas acceptation de TOOL-01 global
+              cette acceptation limitée au lot 2 ne vaut pas acceptation de TOOL-01 global (constat à la date du lot ; acceptation globale du ticket TOOL-01 acquise le 2026-12-27 — statut ACCEPTÉ — EN ATTENTE DE VALIDATION FINALE GLOBALE)
 réserve     : DTD — NON PROUVÉ, acceptée par le propriétaire pour le lot 2 et maintenue ;
               elle ne rouvre pas rétroactivement cette acceptation
 SHA-256     : core/scan_context.py      a78b3fec83de2f7cb0806930ac622555152dcb53b884a8e024366d44180b7588
@@ -171,7 +198,7 @@ contre-revue: Copilot — 2026-12-06 — verdict : PASS_WITH_RESERVATIONS
 commit      : 22f6b7a005424ea004d811e32c46e6fe9fec912f — branche a4-arena,
               commit local non poussé
 accepté     : OUI — accepté individuellement par le propriétaire le 2026-12-06 ;
-              cette acceptation limitée au lot 3 ne vaut pas acceptation de TOOL-01 global
+              cette acceptation limitée au lot 3 ne vaut pas acceptation de TOOL-01 global (constat à la date du lot ; acceptation globale du ticket TOOL-01 acquise le 2026-12-27 — statut ACCEPTÉ — EN ATTENTE DE VALIDATION FINALE GLOBALE)
 réserve 1   : absence de producteur réel de ProducerSnapshot — les tests utilisent un
               snapshot fabriqué ; le producteur devra être fourni par le coordinateur
               de confiance lors de l'intégration future
@@ -263,7 +290,7 @@ réserves    : DTD lot 2 NON PROUVÉ maintenu ; C26/C28 OWNER_DECISION_REQUIRED 
 rapport     : agent-exchange/integration/TOOL-01-FINAL-INTEGRATION-REPORT.md
 ```
 
-Prochain arrêt : suivi des réserves ci-dessus et décisions propriétaires sur C26/C28 et le mandat L3. Revue externe indépendante toujours non réalisée ; TOOL-01 global non déclaré conforme. Le suivi opérationnel de ce point est repris dans le bloc « Ticket actif » au début de ce fichier (suivi des réserves, non ticket actif).
+Prochain arrêt : suivi des réserves ci-dessus et décisions propriétaires sur C26/C28 et le mandat L3. Revue externe indépendante toujours non réalisée ; TOOL-01 global : acceptation propriétaire globale acquise le 2026-12-27 (ACCEPTÉ — EN ATTENTE DE VALIDATION FINALE GLOBALE), réserves maintenues. Le suivi opérationnel de ce point est repris dans le bloc « Ticket actif » au début de ce fichier (suivi des réserves, non ticket actif).
 
 Prochain arrêt (historique L3) : décision propriétaire explicite sur le mandat L3 (R2.2 et six précisions de `TOOL-01-L3-IMPLEMENTATION-DECISIONS.md`, C26-C28, portée VERIFY et conditions de preuve DTD). Le NON PROUVÉ DTD accepté pour le lot 2 ne décide pas de l'exigence de preuve pour les lots suivants ; préciser si une preuve DTD ou une dérogation explicite est exigée avant leur autorisation.
 
@@ -324,7 +351,7 @@ Prochain arrêt (historique L3) : décision propriétaire explicite sur le manda
 
 **Objectif :** intégrer la branche `t24/final-validation` (corrections T24 + rapport de validation) dans `a4-arena`.
 **Branche source :** `t24/final-validation` (`64dda32`) | **Intégration :** merge `c7ed823` (2026-12-21) | **Rapport :** `agent-exchange/integration/T24-INTEGRATION-REPORT.md`
-**Statut :** `[x]` Intégré ; validation technique `PASS WITH RESERVATIONS` (177 tests ciblés — `agent-exchange/t24/T24-VALIDATION-REPORT.md`) ; acceptation propriétaire non prononcée (voir section T24 ci-dessous).
+**Statut :** `[x]` Intégré ; validation technique `PASS WITH RESERVATIONS` (177 tests ciblés — `agent-exchange/t24/T24-VALIDATION-REPORT.md`) ; **ACCEPTÉ — EN ATTENTE DE VALIDATION FINALE GLOBALE** (acceptation propriétaire 2026-12-27 ; voir section T24 ci-dessous).
 
 ---
 
@@ -776,7 +803,7 @@ Aucune tâche en cours (réconciliation du 2026-12-26). La dernière tâche clô
 **Branche :** `t20/html-report-redesign` | **Base commit :** `caf1078` (`origin/a4-arena`, CVE-SAFETY-01 intégré) | **Commit d'implémentation :** `0f723a91658ec583c1f428142e7e68b799c80b0b`
 **Fichiers :** `reports/generator.py`, `reports/templates/report.html`, `tests/test_reports.py`
 **Commit de merge :** `23a8d04` (merge T20 → `a4-arena`, 2026-12-20)
-**Statut :** `[x]` CLOSED — intégré dans `a4-arena` (merge `23a8d04`, 2026-12-20)
+**Statut :** `[x]` CLOSED — intégré dans `a4-arena` (merge `23a8d04`, 2026-12-20) ; **ACCEPTÉ — EN ATTENTE DE VALIDATION FINALE GLOBALE** (acceptation propriétaire 2026-12-27)
 
 #### Indicateurs Section 01
 
@@ -812,7 +839,7 @@ Aucune tâche en cours (réconciliation du 2026-12-26). La dernière tâche clô
 - [x] Checkpoints Shared Memory
   - Proof: ✓ START `d5962f00-f468-4bea-b695-5fa7394188ae`, STEP `b9b43543-ae1c-4fae-8255-054232a0721d`, END enregistré après push
 
-**Réserve :** suite complète du dépôt non relancée ; vérification visuelle Firefox limitée au rendu initial sombre/clair (interaction clic couverte par tests Node). **Fusion vers `a4-arena` réalisée** par le merge `23a8d04` (2026-12-20) ; l'acceptation propriétaire de T20 n'est pas consignée séparément dans le dépôt.
+**Réserve :** suite complète du dépôt non relancée ; vérification visuelle Firefox limitée au rendu initial sombre/clair (interaction clic couverte par tests Node). **Fusion vers `a4-arena` réalisée** par le merge `23a8d04` (2026-12-20) ; **ACCEPTÉ — EN ATTENTE DE VALIDATION FINALE GLOBALE** (acceptation propriétaire 2026-12-27) ; la réserve technique ci-dessus reste maintenue.
 
 ---
 
@@ -881,7 +908,7 @@ Aucune tâche non commencée dans ce périmètre.
 
 ### T24 — `dns_enum` + `passive_recon` corrections
 
-**Commit livré :** `cf5d821` | **Intégration dans `a4-arena` :** merge `c7ed823` (2026-12-21, rapport `agent-exchange/integration/T24-INTEGRATION-REPORT.md`) | **Validation :** `agent-exchange/t24/T24-VALIDATION-REPORT.md` (177 tests ciblés, verdict **PASS WITH RESERVATIONS**) | **Statut :** `[x]` Code livré, intégré, **validation technique effectuée — PASS WITH RESERVATIONS** ; acceptation propriétaire non prononcée
+**Commit livré :** `cf5d821` | **Intégration dans `a4-arena` :** merge `c7ed823` (2026-12-21, rapport `agent-exchange/integration/T24-INTEGRATION-REPORT.md`) | **Validation :** `agent-exchange/t24/T24-VALIDATION-REPORT.md` (177 tests ciblés, verdict **PASS WITH RESERVATIONS**) | **Statut :** `[x]` Code livré, intégré, **validation technique effectuée — PASS WITH RESERVATIONS** ; **ACCEPTÉ — EN ATTENTE DE VALIDATION FINALE GLOBALE** (acceptation propriétaire 2026-12-27)
 
 - [x] Code livré : `dns_enum.py`, `passive_recon.py`, `rdap.py`, `registration.py`, CLI, `dependencies.py`, `vulnerabilities.json`
   - Proof: ✓ commit `cf5d821`, git show --stat ; intégré par le merge `c7ed823`
@@ -898,7 +925,7 @@ Aucune tâche non commencée dans ce périmètre.
 - [x] Valider : `avahi-browse` documenté comme émettant du trafic mDNS
   - Proof: ✓ rapport de validation `T24-VALIDATION-REPORT.md`
 
-**Réserves maintenues (non bloquantes) :** R1 (délai `socket.getaddrinfo` sans borne explicite), R2 (ARP non validé sans `arp` ni `ip`), R3 (Windows non validé pour avahi/ARP), R4 (RDAP/WHOIS réels non testés, fake uniquement), R5 (**`Exposure.UNKNOWN` manquante** — le Finding d'enregistrement devrait idéalement être `UNKNOWN` mais cette valeur n'existe pas dans le contrat actuel — **décision propriétaire requise**). **Validation technique : `PASS WITH RESERVATIONS` (177 tests) ; acceptation propriétaire non prononcée.**
+**Réserves maintenues (non bloquantes) :** R1 (délai `socket.getaddrinfo` sans borne explicite), R2 (ARP non validé sans `arp` ni `ip`), R3 (Windows non validé pour avahi/ARP), R4 (RDAP/WHOIS réels non testés, fake uniquement), R5 (**`Exposure.UNKNOWN` manquante** — le Finding d'enregistrement devrait idéalement être `UNKNOWN` mais cette valeur n'existe pas dans le contrat actuel — **décision propriétaire requise**). **Validation technique : `PASS WITH RESERVATIONS` (177 tests) ; ACCEPTÉ — EN ATTENTE DE VALIDATION FINALE GLOBALE (acceptation propriétaire 2026-12-27).**
 
 ---
 
@@ -921,9 +948,39 @@ Aucune tâche non commencée dans ce périmètre.
 
 ---
 
+## Tickets implémentés en attente de validation individuelle — décision propriétaire du 2026-12-27
+
+Les trois tickets ci-dessous partagent le statut uniforme **`IMPLÉMENTÉ — EN ATTENTE DE VALIDATION INDIVIDUELLE`**. Ils ne sont pas acceptés et ne sont pas non implémentés ; leur validation individuelle reste nécessaire avant acceptation du propriétaire.
+
+### OS-01 — Timeouts OS Nmap et messages
+
+**Statut :** `IMPLÉMENTÉ — EN ATTENTE DE VALIDATION INDIVIDUELLE`.
+**Branches :** `os-01/measurement-01` (`860494e`) ; `os-01/real-vm-measurement-02` (`f805554`) ; `os-01/timeout-handling-01` (`c700fba`, `30439f6`, **non fusionnée**).
+**Rapports :** `agent-exchange/os-01/OS-01-MEASUREMENT-01-REPORT.md`, `agent-exchange/os-01/OS-01-REAL-VM-MEASUREMENT-02-REPORT.md`, `agent-exchange/os-01/OS-01-TIMEOUT-HANDLING-01-REPORT.md` (sur leurs branches respectives).
+**Preuves conservées :** diagnostic `OS-01-MEASUREMENT-01` (`BLOCKED` pour la mesure réseau réelle ; perte des sorties partielles démontrée hors réseau) ; mesure réelle `OS-01-REAL-VM-MEASUREMENT-02` sur une seule VM (`NOT REPRODUCED — 60s sufficient on tested VM`, 9,10 s, XML valide, `osmatch` 96, `os_detection_failures=0`) ; correctif ciblé `OS-01-TIMEOUT-HANDLING-01` (`PASS`, tests synthétiques `18 passed, 57 deselected` ciblés).
+**Réserves et validation individuelle :** timeout OS Nmap fixé à 60 s par DEC-12 (clôturée le 2026-12-24) — **la clôture de DEC-12 ne vaut pas acceptation d'OS-01** ; les branches OS-01 ne sont pas fusionnées ; mesure réelle limitée à une seule VM ; la validation individuelle du ticket reste nécessaire.
+
+### NETLAB-DISCOVER-ARP-AND-OS-SEPARATION-01 — Découverte ARP privilégiée locale et séparation DISCOVER / OS
+
+**Statut :** `IMPLÉMENTÉ — EN ATTENTE DE VALIDATION INDIVIDUELLE`.
+**Branche :** `netlab/discover-arp-os-separation-01` (`034adfb`, code `f2e10be`), base `origin/a4-arena` `070e778`, non intégrée.
+**Rapport :** `agent-exchange/netlab-scan/NETLAB-DISCOVER-ARP-AND-OS-SEPARATION-01-REPORT.md`.
+**Preuves conservées :** D1 (découverte ARP privilégiée uniquement pour une cible IPv4 directement connectée ; `sudo nmap -sn -PR -n -oX -`, extraction IP/MAC/hostname, échec explicite si `sudo` refusé) et D2 (séparation DISCOVER / OS, aucun `-O` automatique ; `netlab scan --os` et `auto_scan` explicites conservés) ; `661 passed, 0 failed` (dont 37 tests dédiés D1/D2 et 18 tests de non-régression D-01..D-05).
+**Réserves et validation individuelle :** **validation réelle sudo/ARP interactive sur un réseau IPv4 directement connecté (`192.168.1.0/24`) NON EXÉCUTÉE** (`NOT VERIFIED`, shell sans TTY, `sudo -n` refusé, route non directe depuis l'hôte de test) — à refaire dans un terminal interactif ; R-01 validation réelle sudo/ARP (`NOT VERIFIED`), R-02 validation réelle Nmap privilégié non exécutée, R-03 aucune campagne multi-plateforme, R-04 branche isolée non intégrée. Aucun merge vers `a4-arena`, `a4.arena` ou `main`.
+
+### SENTINEL-NETID-PROVISIONAL-BASELINE-01 — Modes PERSISTENT / PROVISIONAL / VOLATILE
+
+**Statut :** `IMPLÉMENTÉ — EN ATTENTE DE VALIDATION INDIVIDUELLE`.
+**Branche :** `sentinel/netid-provisional-baseline-01` (base `origin/a4.arena` `1305b78`), non intégrée ; livraison locale non commitée observée dans le workspace au 2026-12-27.
+**Rapport :** `agent-exchange/sentinel-monitor/SENTINEL-NETID-PROVISIONAL-BASELINE-01-REPORT.md` (présent dans le workspace local, non suivi au HEAD de la branche).
+**Preuves conservées :** 18 tests `tests/test_sentinel_netid_provisional.py` (18 passed), 38 `tests/test_sentinel_baseline.py`, 35 `tests/test_sentinel_monitor.py`, 54 `test_scan_sudo.py` + `test_platform_runtime.py`, 19 `test_storage_paths.py` (total 164 passed, 0 failed) ; modes PERSISTENT / PROVISIONAL / VOLATILE, `BASELINE_PENDING`, pas de refus de démarrage en cas d'identité `UNKNOWN` ; défaut d'interruption sudo corrigé (`core/process_control.py`) avec test de régression.
+**Réserves et validation individuelle :** R1 cache sudo non persistant (test B PTY non réalisable en réel), R2 suite complète du dépôt non rejouée, R3 expiration temporelle (`timestamp_timeout`) non mesurée, **R4 validation réelle avec sudo interactif non effectuée** (absence de TTY de saisie ; comportement réel sudo non observé sur `192.168.1.0/24`) ; validation individuelle du ticket requise ; aucun merge vers `a4-arena`, `a4.arena` ou `main`.
+
+---
+
 ## Tickets d'audit et compléments SMB — séquence V2.2 (DEC-02)
 
-> Source : `docs/project-reference/roadmap-v2.2-final/docs-proposees/PLAN-tickets-global.md` (version 2.2 ; copie centralisée du paquet V2.2-final). **L'ordre V2.2 est approuvé (DEC-02, 2026-11-13). Le plan porte encore la mention documentaire PROPOSITION, mais son ordre est approuvé dans `docs/MASTER-REFERENCE.md`. La présence d'un ticket dans ce tableau ne vaut pas autorisation implicite d'implémentation. Les statuts individuels font foi. SMB-01 est intégré et poussé (`6274446`), acceptation propriétaire à confirmer ; SMB-02 est clôturé selon les preuves du propriétaire ; SMB-03/04/05 sont commités et poussés ; A1 est commité (`187f3f5`) et accepté avec deux réserves ; D5 est commité (`3d17dd7`) et accepté avec réserves explicites (Arena : PASS WITH RESERVATIONS). Les autres tickets restent soumis à leur autorisation respective.** Aucune case `[x]` n'est ajoutée pour un ticket de correction. Le ticket suivant est désigné à la validation de chaque ticket. Ordre : plan §5. Les documents historiques sont conservés dans `docs/project-reference/historical-references/` sans autorité actuelle.
+> Source : `docs/project-reference/roadmap-v2.2-final/docs-proposees/PLAN-tickets-global.md` (version 2.2 ; copie centralisée du paquet V2.2-final). **L'ordre V2.2 est approuvé (DEC-02, 2026-11-13). Le plan porte encore la mention documentaire PROPOSITION, mais son ordre est approuvé dans `docs/MASTER-REFERENCE.md`. La présence d'un ticket dans ce tableau ne vaut pas autorisation implicite d'implémentation. Les statuts individuels font foi. SMB-01 est intégré et poussé (`6274446`), ACCEPTÉ — EN ATTENTE DE VALIDATION FINALE GLOBALE (acceptation propriétaire 2026-12-27) ; SMB-02 est clôturé selon les preuves du propriétaire ; SMB-03/04/05 sont commités et poussés ; A1 est commité (`187f3f5`) et accepté avec deux réserves ; D5 est commité (`3d17dd7`) et accepté avec réserves explicites (Arena : PASS WITH RESERVATIONS). Les autres tickets restent soumis à leur autorisation respective.** Aucune case `[x]` n'est ajoutée pour un ticket de correction. Le ticket suivant est désigné à la validation de chaque ticket. Ordre : plan §5. Les documents historiques sont conservés dans `docs/project-reference/historical-references/` sans autorité actuelle.
 
 > **Décisions non résolues (ne pas trancher dans ce suivi)** : DEC-04 (instruite de fait par la clôture D6-C3, entérinement formel non consigné), DEC-08, DEC-14, DEC-16, DEC-17 ; **DEC-05 : décisions propriétaires partiellement enregistrées** (refus des commandes creds sous root, absence de migration automatique, `NETLAB_HOME` hors V1, aucun changement de schéma/format/KDF/verrou) ; **questions opérationnelles encore ouvertes** (voir bloc DEC-05 ci-dessous).
 >
@@ -935,7 +992,7 @@ Aucune tâche non commencée dans ce périmètre.
 
 | Ticket | Anomalie | Priorité | Statut | Dépend de |
 |---|---|---|---|---|
-| SMB-01 | `smb_enum` : échec d'outil lu comme « aucun résultat » (code retour ignoré ; repli texte) | P1 | **Intégré et poussé : `6274446`** (V2 ; `cli.py`, `detect/smb_enum.py`, `tests/test_cli.py`, `tests/test_smb_enum.py` ; +542/−75) ; tests ciblés 189 passed (rapport d'origine) ; suite complète 2112 passed / 1 failed (échec commun d'environnement `test_installed_standalone_command_exact_session`) ; revue Kiro CONFORME (rapportée, non reproduite par Arena) ; avis Nova favorable sur la base des rapports transmis ; **acceptation propriétaire à confirmer** (aucune acceptation explicite retrouvée) | Étape 0 |
+| SMB-01 | `smb_enum` : échec d'outil lu comme « aucun résultat » (code retour ignoré ; repli texte) | P1 | **Intégré et poussé : `6274446`** (V2 ; `cli.py`, `detect/smb_enum.py`, `tests/test_cli.py`, `tests/test_smb_enum.py` ; +542/−75) ; tests ciblés 189 passed (rapport d'origine) ; suite complète 2112 passed / 1 failed (échec commun d'environnement `test_installed_standalone_command_exact_session`) ; revue Kiro CONFORME (rapportée, non reproduite par Arena) ; avis Nova favorable sur la base des rapports transmis ; **ACCEPTÉ — EN ATTENTE DE VALIDATION FINALE GLOBALE** (acceptation propriétaire 2026-12-27 ; preuves et réserves conservées) | Étape 0 |
 | SMB-02 | Vérification de compatibilité `enum4linux-ng` (version et options), intégrée à SMB-01 | P2 | **Clôturé** selon les preuves disponibles (voir bloc de clôture sous le tableau) | SMB-01 |
 | SMB-03 | Reconnaissance SMBv1 dans le JSON `enum4linux-ng` : `smb_dialects: true` (marqueur d'imposition SMBv1) et dict de dialectes booléens (clés `SMB 1.0`, …) | P2 | **Accepté le 2026-11-14 ; commité `1641eec` et poussé** ; revue indépendante Antigravity CONFORME ; tests SMB 145 passed ; tests CLI 7 passed (SMB-related) | SMB-01 (intégré), SMB-02 |
 | SMB-04 | Politique de mot de passe : `"None"` / `"none"` (zéro) et `"not set"` (non configuré) font perdre toute la politique (`_extract_password_policy`, `int("None")`) | P2 | **Accepté le 2026-11-15 ; commit distinct `ed646fc`, poussé** ; revue indépendante Antigravity CONFORME (2026-11-15) ; tests ciblés : 175 passed (SMB), 7 passed (CLI SMB) ; suite générale : 2 196 passed, 2 failed (échecs d'environnement préexistants) | SMB-01, SMB-02, SMB-03 |
@@ -944,9 +1001,9 @@ Aucune tâche non commencée dans ce périmètre.
 | D5 | Preuve de fermeture dans `events.details` (D5-B) | P3 | **Implémenté, accepté avec réserves explicites (Arena : PASS WITH RESERVATIONS) ; commit `3d17dd7` (non poussé)** ; preuve `{observed, consecutive, scan, run}` sur fermeture `CLOSED` explicite uniquement, legacy et autres types sans preuve ; aucun schéma, aucune réécriture ; tests ciblés 150 passed + 47 présentation ; **réserves** : test whitelist non représentatif de la production, couverture partielle des lecteurs de `proof`, `consecutive: 2` codé en dur, sémantique `CLOSED` explicite à entériner ; lifecycle non imputable (flaky reproduit au HEAD de référence) | A1 |
 | D1 | Présentation : distinction preuve / historique | P2 | **Accepté par le propriétaire le 2026-11-26 (audit Arena 5 : PASS) ; commit `163a73c` (`feat(sentinel): add D1 proof-aware port labels`, non poussé) ; DEC-03 Option A ; tests ciblés 145 passed, suite complète 2462 passed ; dépendances D5 + DEC-03 résolues ; TCP-05 historique absorbé par D5** | D5, DEC-03 |
 | D6 | Politique des ports filtrés à l'apprentissage baseline (hors A1, indépendant) | P2 | **CLOSED — PASS (intégré à `a4-arena` le 2026-12-25, merge `1a63663060ecfa39107c3f8739a55fd87ed4ee7a`, acceptation propriétaire approuvée le 2026-12-25)** : option C3 initialement livrée sur la branche isolée `d6/c3-implementation-01` (implémentation `c035f20`, tête source `d514574`) puis intégrée à `a4-arena` par merge non-fast-forward sans conflit. Implémentation terminée : conservation des états TCP explicites dans `baseline.port_states` (migration additive), transitions `new_port` contextualisées ; C2 non implémenté ; type `new_port` et sévérité HIGH inchangés ; contrats NETLAB-SCAN-MODES préservés. Tests sur l'arbre intégré : `tests/test_c3_port_states.py` 36 passed ; suites ciblées baseline/manager/monitor/alerting/tcp/evidence 473 passed ; Scan Modes 429 passed ; VERIFY-01 128 passed ; SCO-03 39 passed. Rapports : `agent-exchange/d6/D6-C3-IMPLEMENTATION-01-REPORT.md`, `agent-exchange/d6/D6-C3-FINAL-CLOSURE-01-REPORT.md` et `agent-exchange/d6/D6-C3-FINAL-INTEGRATION-REPORT.md`. Base `b7add939ec5583292e8a87c4f56a82bb651ba794` ; détail ci-dessous | DEC-04 |
-| TOOL-01 | `netlab doctor` ne vérifie que `--help` | P2 | **Intégré à `a4-arena` le 2026-12-22** (merge `a76d9e8`, source `tool-01/completion` `9f3e411` + candidate `29adbb7` ; correction R-1 `58db5e4`) — **TOOL-01 global non accepté** : L0 `43fea29`, L1 `095f023`, L2 `f0baff3`, L3 lots 1 `db3c25a`, 2 `98f6992`, 3 `22f6b7a` acceptés individuellement (2026-12-04/05/06), puis L3 lots 4-5 `528c95f`, L4 `449a635`, L5 `a3bf636`+`162173c`, L6 `23a772f`, L7 `9670041`, portabilité `79ef193`, docs `ee59325` intégrés avec les ratifications A/B/C acceptées par le propriétaire le 2026-12-22. Réserves maintenues après intégration : DTD lot 2 **NON PROUVÉ** ; C26/C28 `OWNER_DECISION_REQUIRED` ; D1/Windows `[LAB]`/`[DEFERRED]` ; écart B (pas de migration défensive `observation_json`) ; revue indépendante externe non réalisée ; aucun scan réseau réel. Rapports : `agent-exchange/tool-01/TOOL-01-COMPLETION-REPORT.md`, `agent-exchange/tool-01/TOOL-01-INTEGRATION-PREPARATION-REPORT.md`, `agent-exchange/integration/TOOL-01-FINAL-INTEGRATION-REPORT.md`. | SMB-02 |
-| REP-01 | « 0 » du rapport = quota de notification 60 min | P2 | **Intégré à `a4-arena` le 2026-12-20** (merge `8ea9ffb`, source `c04ed50`) — verdict `PASS` ; **acceptation propriétaire non prononcée** ; DEC-16 reste non instruite ; rapport de référence : `agent-exchange/rep-01/REP-01-REPORT.md` (référencé par le rapport d'intégration, chemin non suivi par le dépôt `a4-arena` au moment de cette réconciliation) | DEC-16 |
-| OS-01 | Timeouts OS Nmap et messages | P2 | **Partiellement livré — validation propriétaire requise** : diagnostic `OS-01-MEASUREMENT-01` (`BLOCKED` pour la mesure réseau réelle ; perte des sorties partielles démontrée hors réseau, branche `os-01/measurement-01` @ `860494e`) ; mesure réelle `OS-01-REAL-VM-MEASUREMENT-02` sur une seule VM (`NOT REPRODUCED — 60s sufficient on tested VM`, 9,10 s, XML valide, `osmatch` 96, `os_detection_failures=0`, branche `os-01/real-vm-measurement-02` @ `f805554`) ; correctif ciblé `OS-01-TIMEOUT-HANDLING-01` (`PASS`, tests synthétiques `18 passed, 57 deselected` ciblés, branche `os-01/timeout-handling-01` @ `c700fba` + `30439f6`, **non fusionné**) ; **DEC-12 clôturée le 2026-12-24** (timeout OS Nmap fixe à 60 s ; ne pas porter à 120 s ; non configurable pour le moment — décision propriétaire enregistrée sur la branche `docs/dec-12-closure`, commit `6bd97d3`) ; OS-01 non accepté, aucune fusion | DEC-12 (clôturée) |
+| TOOL-01 | `netlab doctor` ne vérifie que `--help` | P2 | **Intégré à `a4-arena` le 2026-12-22** (merge `a76d9e8`, source `tool-01/completion` `9f3e411` + candidate `29adbb7` ; correction R-1 `58db5e4`) — **ACCEPTÉ — EN ATTENTE DE VALIDATION FINALE GLOBALE** (acceptation propriétaire globale 2026-12-27) ; réserves maintenues : L0 `43fea29`, L1 `095f023`, L2 `f0baff3`, L3 lots 1 `db3c25a`, 2 `98f6992`, 3 `22f6b7a` acceptés individuellement (2026-12-04/05/06), puis L3 lots 4-5 `528c95f`, L4 `449a635`, L5 `a3bf636`+`162173c`, L6 `23a772f`, L7 `9670041`, portabilité `79ef193`, docs `ee59325` intégrés avec les ratifications A/B/C acceptées par le propriétaire le 2026-12-22. Réserves maintenues après intégration : DTD lot 2 **NON PROUVÉ** ; C26/C28 `OWNER_DECISION_REQUIRED` ; D1/Windows `[LAB]`/`[DEFERRED]` ; écart B (pas de migration défensive `observation_json`) ; revue indépendante externe non réalisée ; aucun scan réseau réel. Rapports : `agent-exchange/tool-01/TOOL-01-COMPLETION-REPORT.md`, `agent-exchange/tool-01/TOOL-01-INTEGRATION-PREPARATION-REPORT.md`, `agent-exchange/integration/TOOL-01-FINAL-INTEGRATION-REPORT.md`. | SMB-02 |
+| REP-01 | « 0 » du rapport = quota de notification 60 min | P2 | **Intégré à `a4-arena` le 2026-12-20** (merge `8ea9ffb`, source `c04ed50`) — verdict `PASS` ; **ACCEPTÉ — EN ATTENTE DE VALIDATION FINALE GLOBALE** (acceptation propriétaire 2026-12-27) ; DEC-16 reste non instruite ; rapport de référence : `agent-exchange/rep-01/REP-01-REPORT.md` (référencé par le rapport d'intégration, chemin non suivi par le dépôt `a4-arena` au moment de cette réconciliation) | DEC-16 |
+| OS-01 | Timeouts OS Nmap et messages | P2 | **IMPLÉMENTÉ — EN ATTENTE DE VALIDATION INDIVIDUELLE** : diagnostic `OS-01-MEASUREMENT-01` (`BLOCKED` pour la mesure réseau réelle ; perte des sorties partielles démontrée hors réseau, branche `os-01/measurement-01` @ `860494e`) ; mesure réelle `OS-01-REAL-VM-MEASUREMENT-02` sur une seule VM (`NOT REPRODUCED — 60s sufficient on tested VM`, 9,10 s, XML valide, `osmatch` 96, `os_detection_failures=0`, branche `os-01/real-vm-measurement-02` @ `f805554`) ; correctif ciblé `OS-01-TIMEOUT-HANDLING-01` (`PASS`, tests synthétiques `18 passed, 57 deselected` ciblés, branche `os-01/timeout-handling-01` @ `c700fba` + `30439f6`, **non fusionné**) ; **DEC-12 clôturée le 2026-12-24** (timeout OS Nmap fixe à 60 s ; ne pas porter à 120 s ; non configurable pour le moment — décision propriétaire enregistrée sur la branche `docs/dec-12-closure`, commit `6bd97d3`) ; OS-01 non accepté à ce stade (validation individuelle requise) ; aucune fusion ; la clôture de DEC-12 ne vaut pas acceptation d'OS-01 | DEC-12 (clôturée) |
 | SCO-01 | Libellé « CVSS » | P2 | **CLOSED — NOT REPRODUCED — DEC-09 APPROVED** (aucun correctif de code requis ; la distinction `cvss_score` (label `CVSS`, données CVE) / `risk_score` (label `Current risk`, clé JSON `current_risk_score`) est déjà correcte dans l'état actuel) ; décision propriétaire DEC-09 approuvée le 2026-12-25 (branche `sco-01/dec-09-final-closure-01` @ `32cc5b6`) ; rapports : `agent-exchange/sco-01/SCO-01-CVSS-LABEL-VALIDATION-01-REPORT.md` et `agent-exchange/sco-01/SCO-01-DEC-09-FINAL-CLOSURE-01-REPORT.md` (chemins non suivis par le dépôt `a4-arena` au moment de cette réconciliation) | DEC-09 |
 | SCO-02 | Port `info` CONFIRMÉ dans le score global | P2 | **CLOSED — OWNER DECISION : OPTION A** (statu quo maintenu, aucun correctif de code) ; décision propriétaire DEC-07 approuvée le 2026-12-25 (branche `sco-02/dec-07-closure-01` @ `89cd894`) ; diagnostic : les Findings `INFO + CONFIRMED + OPEN` restent inclus dans le global risk score (`core/risk_scorer.py::get_global_score()`, filtre OPEN + confidence ≥ 0.7) ; rapport : `agent-exchange/sco-02/SCO-02-DEC-07-CLOSURE-01-REPORT.md` (chemin non suivi par le dépôt `a4-arena` au moment de cette réconciliation) | DEC-07 |
 | A2-01 | Résolution d'identifiants incohérente | P2 | **CLOSED — PASS WITH RESERVATIONS** : décision propriétaire DEC-11 Option 1 approuvée le 2026-12-25 ; implémentation `9c8953b` (branches `a2-01/dec-11-implementation-01`), revue indépendante `7fab22a` (branche `a2-01/dec-11-review-01`), clôture documentaire `ec10707` (branche `a2-01/dec-11-final-closure-01`, **non intégrée**) ; **code intégré à `a4-arena` par le merge `02591f1` (2026-12-26)** ; réserve conservée : collision de préfixe `FD-XXXXXXXX` statistiquement improbable (erreur d'ambiguïté forçant l'UUID complet en cas de collision) ; rapport présent dans le dépôt : `agent-exchange/a2-01/A2-01-DEC-11-IMPLEMENTATION-01-REPORT.md` | DEC-11 |
@@ -957,7 +1014,7 @@ Aucune tâche non commencée dans ce périmètre.
 | DOC-02 | Chemins et casse (`.cursor/rules/sentinelX.mdc`) | P3 | **ALREADY SATISFIED** selon le rapport de mission `DOC-02` (branche `doc-02/impl` @ `1741413`, **non intégrée à `a4-arena`**) ; les chemins et la casse attendus dans `.cursor/rules/sentinelX.mdc` sont déjà conformes à `a4-arena` ; aucune modification de code requise | — |
 | A2-02 | Nom de commande « rescan findings » (documentation) | P3 | Proposition | — |
 | SCAN-01 | Fiabilité des scans TCP/UDP et service/version detection — gestion des timeouts et résultats partiels | Haute / prioritaire (demande propriétaire) ; pas de niveau P1 attribué | **LIVRÉ — ACCEPTÉ PAR LE PROPRIÉTAIRE AVEC RÉSERVES (2026-12-17)** : Lots 1 (`98179fb`, `c7489e6`), 2 (`98132c2`) et 3 (`aaad4a6`, rapport `0171226`) sur `scan-01/lot3` ; contre-revue indépendante GLM-5.3 : `PASS WITH RESERVATIONS`, aucune anomalie CRITICAL ; rapports : `agent-exchange/scan-01/SCAN-01-LOT-3-IMPLEMENTATION-REPORT.md` et `agent-exchange/scan-01/SCAN-01-GLOBAL-INDEPENDENT-REVIEW-GLM53.md` ; **réserves maintenues** : C26/C28 non tranchées, gate UDP indisponible (couverture UDP non certifiée), divergence Monitor R2 (1 observation VERIFY vs 2 Monitor), R-3/B09 dépend de la KB locale, `fcntl` POSIX uniquement (Linux-first) ; tests : 839 annoncés par l'implémenteur, 74 réexécutés par GLM-5.3 (tous PASS) ; détail : §« SCAN-01 — Livraison Lots 1–3 et acceptation propriétaire » | A2-02 (position de séquence historique ; livraison autonome sur `scan-01/lot3`) |
-| CLI-01 | Annulation confondue avec « aucun résultat » : après « SMB enumeration cancelled », la CLI affiche « No SMB findings » (`run_smb_enum` retourne `[]` dans les deux cas) | P3 | **Intégré à `a4-arena` le 2026-12-20** (merge `5f21969`, source `38fa60d`) — **PASS WITH RESERVATIONS** ; contrat retenu : **option B** (confirmation déplacée hors `run_smb_enum`, confirmation unique SMB côté CLI) ; réserves R1/R2 conservées (session créée avant le prompt puis fermée `cancelled` ; nom de test trompeur) ; rapport : `agent-exchange/cli-01/CLI-01-REPORT.md` (chemin non suivi par le dépôt `a4-arena` au moment de cette réconciliation) ; **acceptation propriétaire non prononcée** | SMB-01 (intégré `6274446`) ; décision de contrat |
+| CLI-01 | Annulation confondue avec « aucun résultat » : après « SMB enumeration cancelled », la CLI affiche « No SMB findings » (`run_smb_enum` retourne `[]` dans les deux cas) | P3 | **Intégré à `a4-arena` le 2026-12-20** (merge `5f21969`, source `38fa60d`) — **PASS WITH RESERVATIONS** ; contrat retenu : **option B** (confirmation déplacée hors `run_smb_enum`, confirmation unique SMB côté CLI) ; réserves R1/R2 conservées (session créée avant le prompt puis fermée `cancelled` ; nom de test trompeur) ; rapport : `agent-exchange/cli-01/CLI-01-REPORT.md` (chemin non suivi par le dépôt `a4-arena` au moment de cette réconciliation) ; **ACCEPTÉ — EN ATTENTE DE VALIDATION FINALE GLOBALE** (acceptation propriétaire 2026-12-27) | SMB-01 (intégré `6274446`) ; décision de contrat |
 | CRED-02 | `--service ssh` sans candidat SSH | — | **Conforme à T22, sans ticket** | — |
 | NET-01 | Réseau `192.168.57.0/24` | — | **Non reproduite, sans ticket de code** | — |
 | SMB-05 | Alignement JSON enum4linux-ng 1.3.10, persistance et restitution SMB standalone (C1-C5, D-SMB-01, D-SMB-02, scoring, tests) | P2 | **Accepté le 2026-11-15 ; commité `ac2d6bd` et poussé** : tests SMB 203 passed, CLI 108 passed, scoring 9 passed, `git diff --check` conforme ; test terrain propriétaire sur Metasploitable2 (35 utilisateurs, 10 résultats, 3 Security Findings scorés 45/70/70, session SQLite persistante) | SMB-01, SMB-02, SMB-03, SMB-04 |
@@ -975,7 +1032,7 @@ Aucune tâche non commencée dans ce périmètre.
 - **Sorties partielles :** traitées séparément par les tests synthétiques et le correctif ciblé OS-01 (`os-01/timeout-handling-01`, commits `c700fba` + `30439f6`, **non fusionnés**) ; aucun XML tronqué n'est promu en empreinte ; timeout de 60 s inchangé.
 - **Condition de réouverture :** disponibilité d'un autre réseau de test autorisé et mesure réelle démontrant qu'un timeout de 60 s est insuffisant ou régulièrement atteint.
 - **Rapports (sur leurs branches respectives, non intégrées à `a4-arena`) :** `agent-exchange/os-01/OS-01-MEASUREMENT-01-REPORT.md` (`os-01/measurement-01` @ `860494e`) ; `agent-exchange/os-01/OS-01-REAL-VM-MEASUREMENT-02-REPORT.md` (`os-01/real-vm-measurement-02` @ `f805554`) ; `agent-exchange/os-01/OS-01-TIMEOUT-HANDLING-01-REPORT.md` (`os-01/timeout-handling-01` @ `30439f6`).
-- **OS-01 :** reste partiellement livré ; les branches OS-01 ne sont pas fusionnées ; la clôture de DEC-12 ne vaut pas acceptation d'OS-01.
+- **OS-01 :** statut `IMPLÉMENTÉ — EN ATTENTE DE VALIDATION INDIVIDUELLE` ; les branches OS-01 ne sont pas fusionnées ; la validation individuelle reste requise ; la clôture de DEC-12 (timeout fixe à 60 s) ne vaut pas acceptation d'OS-01.
 
 **D6 — Intégration finale (D6-C3-INTEGRATION-AND-FINAL-CLOSURE-01, 2026-12-25)** : D6-C3 est **intégré à `a4-arena`** par le merge non-fast-forward `1a63663060ecfa39107c3f8739a55fd87ed4ee7a` (parents `f3a2966e1b626a0e581de74ccffb4e4de15f1fe4` et `d5145745b389d455eba9e6a9f16db628da75b536`). Les deux commits source postérieurs à la tête du rapport de clôture (`60c5e3d`, `d514574`) sont documentaires (rapport de clôture, entrée de suivi D6, handoffs SXAG) et conservés. `detect/tcp_scan.py` et `docs/IMPLEMENTATION-TRACKING.md` étaient modifiés des deux côtés et fusionnés automatiquement sans conflit ; les contrats NETLAB-SCAN-MODES (`PROFILE_FLAGS` sans `-sV`, `SERVICE_DETECTION_FLAGS`, `--services`/`--os`, `run_service_detection_pass()`, `run_os_detection()` avec timeout 60 s) et C3 (colonne `baseline.port_states`, migration additive, parsing XML explicite, `new_port` contextualisé) coexistent. Validation sur l'arbre intégré : `tests/test_c3_port_states.py` 36 passed ; suites ciblées C3 473 passed ; Scan Modes 429 passed ; VERIFY-01 128 passed ; SCO-03 39 passed ; SMB/doctor 213 passed ; SCAN-SUDO/confirmations 52 passed ; `git diff --check` propre. Rapport final d'intégration : `agent-exchange/d6/D6-C3-FINAL-INTEGRATION-REPORT.md`. `main` inchangée ; branche source et `feature/scan-modes-01` inchangées.
 
@@ -991,11 +1048,11 @@ Aucune tâche non commencée dans ce périmètre.
 - Proof: ✓ rapport du propriétaire (2026-11-13) ; **non reproduit par Arena** ; sortie JSON complète non archivée dans le workspace.
 - Constats de la même sortie, transférés à SMB-03 (`"smb_dialects": true`) et SMB-04 (`"None"`, `"none"`, `"not set"`).
 
-**SMB-01 — intégration** : intégré et poussé (`6274446`), acceptation propriétaire non retrouvée ; statut « acceptation à confirmer ». Le conflit potentiel avec CONFIDENCE-CLI (`cli.py`, `tests/test_cli.py`) est résolu : `85870ac` est antérieur à l'intégration.
+**SMB-01 — intégration** : intégré et poussé (`6274446`) ; **ACCEPTÉ — EN ATTENTE DE VALIDATION FINALE GLOBALE** (acceptation propriétaire 2026-12-27). Le conflit potentiel avec CONFIDENCE-CLI (`cli.py`, `tests/test_cli.py`) est résolu : `85870ac` est antérieur à l'intégration.
 
 **Spécification A1** : `docs/SENTINEL-TCP-STATES.md` (canonique, commité `187f3f5`) ; copie de travail du paquet V2.2 dans `docs/project-reference/roadmap-v2.2-final/docs-proposees/`.
 
-**État de SMB Enumeration** : **non déclarée terminée**. SMB-01 (acceptation propriétaire non consignée — statut « acceptation à confirmer »), SMB-02 clôturé, SMB-03/04/05 acceptés et poussés ; **CLI-01 intégrée à `a4-arena` le 2026-12-20 (merge `5f21969`, PASS WITH RESERVATIONS, acceptation propriétaire non prononcée)** ; **TOOL-01 intégré à `a4-arena` le 2026-12-22 (merge `a76d9e8`), sous réserves ; TOOL-01 global non accepté**.
+**État de SMB Enumeration** : **non déclarée terminée**. SMB-01 (`ACCEPTÉ — EN ATTENTE DE VALIDATION FINALE GLOBALE`, acceptation propriétaire 2026-12-27), SMB-02 clôturé, SMB-03/04/05 acceptés et poussés ; **CLI-01 intégrée à `a4-arena` le 2026-12-20 (merge `5f21969`, PASS WITH RESERVATIONS, `ACCEPTÉ — EN ATTENTE DE VALIDATION FINALE GLOBALE`, acceptation propriétaire 2026-12-27)** ; **TOOL-01 intégré à `a4-arena` le 2026-12-22 (merge `a76d9e8`), sous réserves ; acceptation globale du ticket acquise le 2026-12-27 — `ACCEPTÉ — EN ATTENTE DE VALIDATION FINALE GLOBALE` ; réserves maintenues**.
 
 ### SCAN-01 — Livraison Lots 1–3 et acceptation propriétaire
 
