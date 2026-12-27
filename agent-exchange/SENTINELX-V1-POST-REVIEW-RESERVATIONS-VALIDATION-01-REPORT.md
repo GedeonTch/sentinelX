@@ -123,7 +123,7 @@ L'absence de callback `should_stop` **ne contourne pas** la terminaison des proc
 |---|---|
 | `sudo -n true` | rc 1 (mot de passe requis) |
 | `sudo -n -l` | rc 0 : `(ALL : ALL) ALL` (mot de passe requis) ; règles NOPASSWD uniquement pour `mintdrivers-*`, `mintUpdate/…`, `/usr/local/sbin/sxag-c06-run` — **aucune pour `sentinelx-netlab`** |
-| Mot de passe temporaire `ciban5826` | Jamais placé dans une commande, un script, une variable d'environnement, un fichier ou un rapport (respect de la restriction) |
+| Mot de passe temporaire | Valeur communiquee par le proprietaire, non reproduite ici ; jamais placee dans une commande, un script, une variable d'environnement, un fichier ou un rapport (respect de la restriction) |
 
 ### 4.2 Conséquence
 
