@@ -75,7 +75,7 @@ Détail des tickets et statuts : `docs/IMPLEMENTATION-TRACKING.md`. Documentatio
 
 ## Commandes principales (V1)
 
-Les commandes ci-dessous utilisent le préfixe `netlab`, nom de la CLI principale. Le script `netlab` n'est pas encore déclaré dans `pyproject.toml` ; seul le point d'entrée `sentinel` l'est.
+Les commandes ci-dessous utilisent le préfixe `netlab`, nom de la CLI principale. Le point d'entrée installé est `sentinelx-netlab` : avec des arguments il exécute la commande directement, sans argument sur un terminal complet (stdin et stdout TTY) il ouvre le shell interactif. Le point d'entrée `sentinel` et `python3 cli.py` restent disponibles.
 
 | Commande | Rôle |
 |---|---|
@@ -199,6 +199,49 @@ La configuration utilisateur est stockée dans `~/.netlab/lab_config.yaml`
 sont une ressource packagée (`knowledge/config.yaml`) et ne sont jamais
 modifiés dans `site-packages`. Le répertoire `~/.netlab/` contient aussi les
 sessions, rapports, baseline Sentinel, coffre de credentials et historique CLI.
+
+### Mode interactif (`sentinelx-netlab`)
+
+Lancé sans argument sur un terminal complet, `sentinelx-netlab` affiche une
+bannière locale en lecture seule (version, plateforme, privilèges, Nmap, scope
+et lignes `Storage Mode` / `Storage Access` / `Data Directory`) puis invite avec
+`sentinelX > `. Si Nmap est absent, le shell démarre quand même avec
+l'avertissement `absent — scan indisponible` ; les commandes locales restent
+accessibles et `netlab scan` échoue avec son message habituel. En redirection,
+en pipe ou hors TTY, le REPL ne démarre jamais : l'aide est affichée et la
+commande se termine sans bloquer.
+
+```text
+sentinelX > help
+sentinelX > help scan
+sentinelX > netlab doctor
+sentinelX > config show
+sentinelX > exit
+```
+
+- Les commandes s'acceptent avec ou sans préfixe `netlab` ; `help`, `help <commande>`,
+  `exit`/`quit` et Ctrl+D quittent proprement. Ctrl+C annule la ligne ou la
+  commande en cours et rend la main au prompt. Les erreurs inattendues
+  n'affichent que le type d'exception, jamais son message brut.
+- La complétion Tab (stdlib `readline`) propose commandes, sous-commandes et
+  options dérivées de l'application Typer ; le préfixe `netlab` est normalisé
+  et `netlab <Tab>` propose les commandes de premier niveau.
+- L'historique est conservé dans `~/.netlab/cli_history` (mode `0600`, 500
+  dernières entrées, jamais créé sous root). Les réponses aux prompts ne sont
+  pas enregistrées ; les lignes commençant par un espace et les lignes
+  contenant une option sensible (`--password`, `--passwd`, `--passphrase`,
+  `--secret`, `--token`, `--api-key`/`--api_key`, `--community`) sont ignorées
+  par un filtre best-effort. L'historique reste en clair : n'y saisissez pas de
+  secret. Un fichier symbolique ou appartenant à un autre utilisateur est refusé.
+- Le pager `less -R` (`LESSSECURE=1`, sans shell) n'est utilisé que sur un TTY
+  complet, si `less` est présent et si la sortie dépasse la hauteur du terminal,
+  pour les seules commandes de consultation : `findings list|show|explain`,
+  `sentinel findings list|show`, `sentinel notifications list`,
+  `sentinel whitelist list`, `sentinel status` et `config show`. Tous les autres
+  cas (redirection, sortie courte, `less` absent, commande hors liste blanche)
+  affichent directement le résultat.
+- `NO_COLOR=1` (ou `TERM=dumb`/vide) supprime le rouge du prompt et les styles
+  ANSI de la bannière.
 
 ### Désinstallation sans perte de données
 
