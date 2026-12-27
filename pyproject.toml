@@ -9,11 +9,15 @@ description = "SentinelX network audit and Sentinel monitoring CLI"
 requires-python = ">=3.11"
 dynamic = ["dependencies"]
 
+[project.optional-dependencies]
+dev = ["pytest>=8.0"]
+
 [project.scripts]
 sentinel = "sentinel.command:main"
+sentinelx-netlab = "netlab_command:main"
 
 [tool.setuptools]
-py-modules = ["cli"]
+py-modules = ["cli", "netlab_command", "netlab_interactive"]
 
 [tool.setuptools.packages.find]
 include = ["core*", "sentinel*", "detect*", "recon*", "reports*", "knowledge*", "cleanup*"]
@@ -24,5 +28,5 @@ namespaces = false
 dependencies = {file = ["requirements.txt"]}
 
 [tool.setuptools.package-data]
-knowledge = ["*.json"]
+knowledge = ["*.json", "config.yaml"]
 reports = ["templates/*.html", "assets/*.png"]

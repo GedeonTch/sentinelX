@@ -153,7 +153,84 @@ netlab sentinel whitelist remove-port 192.168.1.10 8080
 
 ## Installation
 
-> 🚧 Procédure d'installation non finalisée. Prérequis : Python 3.11+ et les dépendances listées dans `requirements.txt`.
+Prérequis : Python 3.11+ (3.11 ou 3.12 recommandé), `pipx` pour une installation
+utilisateur isolée, et `nmap` installé par le gestionnaire de paquets du système.
+`nmap` n'est jamais installé automatiquement par SentinelX.
+
+### Installation utilisateur avec pipx
+
+Depuis la racine du dépôt, construire le wheel puis l'installer :
+
+```bash
+python3 -m pip install --user build
+python3 -m build --wheel --no-isolation
+pipx install ./dist/sentinelx-*.whl --python python3.12
+sentinelx-netlab --help
+```
+
+Sur Ubuntu 22.04, remplacer `python3.12` par `python3.11`. Depuis PyPI, quand
+le paquet sera publié, utiliser `pipx install sentinelx`.
+
+Mise à jour d'une installation locale (pipx ne suit pas un wheel local avec
+`pipx upgrade`) :
+
+```bash
+python3 -m build --wheel --no-isolation
+pipx install ./dist/sentinelx-*.whl --python python3.12 --force
+# ou : pipx reinstall sentinelx --python python3.12
+```
+
+Installation hors ligne (exemple pour Python 3.11 sur manylinux x86_64) :
+construire le wheel et télécharger les dépendances sur une machine connectée,
+puis installer sur la cible avec :
+
+```bash
+pipx install ./dist/sentinelx-*.whl --python python3.11 \
+  --pip-args="--no-index --find-links ./offline-wheels/"
+```
+
+Les dépendances système (`nmap`, `enum4linux-ng` si nécessaire) ne sont pas
+gérées par pip et doivent être installées séparément.
+
+### Configuration et données utilisateur
+
+La configuration utilisateur est stockée dans `~/.netlab/lab_config.yaml`
+(`netlab config set ...` / `netlab config show`). Les coefficients de scoring
+sont une ressource packagée (`knowledge/config.yaml`) et ne sont jamais
+modifiés dans `site-packages`. Le répertoire `~/.netlab/` contient aussi les
+sessions, rapports, baseline Sentinel, coffre de credentials et historique CLI.
+
+### Désinstallation sans perte de données
+
+```bash
+pipx uninstall sentinelx
+```
+
+La désinstallation retire uniquement l'environnement pipx et le binaire
+`sentinelx-netlab`. Le répertoire `~/.netlab/` est conservé.
+
+### Privilèges Nmap (optionnel, action administrateur externe)
+
+`core/nmap_privileges.py` gère uniquement l'usage de `sudo` pour les commandes
+Nmap privilégiées et ne pose jamais aucune capability. Donner des capabilities
+à Nmap est une action d'administration système optionnelle, externe à
+SentinelX, à exécuter manuellement si vous le souhaitez :
+
+```bash
+sudo setcap cap_net_raw,cap_net_admin+eip "$(command -v nmap)"
+```
+
+SentinelX ne lance jamais `setcap`, ne demande jamais de mot de passe sudo et
+n'active aucun scan automatique.
+
+### Développement
+
+```bash
+python3 -m venv venv
+source venv/bin/activate
+pip install -e ".[dev]"
+pytest
+```
 
 ## VERIFY
 

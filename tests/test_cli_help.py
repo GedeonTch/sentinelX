@@ -154,6 +154,9 @@ def test_documented_examples_parse_and_dispatch(app, program, help_path, line, m
     elif business_args[0] == "scan":
         assert pipeline.call_count == 1
         assert pipeline.call_args.args[:4] == (args[args.index("--target") + 1], "normal", None, False)
+    elif business_args[0] == "auto_scan":
+        assert pipeline.call_count == 1
+        assert pipeline.call_args.args[:4] == (args[args.index("--target") + 1], "normal", None, False)
     elif business_args[:2] == ["findings", "list"]:
         findings.assert_called_once_with("help-scan")
     elif business_args[0] == "auto_scan":
