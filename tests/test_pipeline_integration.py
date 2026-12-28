@@ -89,12 +89,20 @@ def real_pipeline_db(tmp_path: Path, monkeypatch):
 def test_a4_pipeline_persists_real_findings_and_closes_session(
     real_pipeline_db, monkeypatch
 ):
-    """Run the production pipeline against a real temporary SQLite database."""
-    nmap_outputs = iter([PING_XML, OS_XML, TCP_XML, UDP_XML])
+    """Run the production pipeline against a real temporary SQLite database.
+
+    Standard DISCOVER no longer performs an implicit OS pass: the three Nmap
+    outputs expected here are discovery, TCP and UDP. OS detection remains an
+    explicit, separately tested pass.
+    """
+    nmap_outputs = iter([PING_XML, TCP_XML, UDP_XML])
+    calls = []
 
     def fake_nmap(*args, **kwargs):
+        cmd = args[0] if args else kwargs.get("cmd", [])
+        calls.append(list(cmd))
         return CompletedProcess(
-            args=args,
+            args=cmd,
             returncode=0,
             stdout=next(nmap_outputs),
             stderr="",
@@ -146,3 +154,69 @@ def test_a4_pipeline_persists_real_findings_and_closes_session(
     assert any(step.name == "explanation" for step in result.steps)
     assert any(step.name == "risk_scoring" for step in result.steps)
     assert any(step.name == "persist" for step in result.steps)
+
+    # The standard scan executes exactly discovery + TCP + UDP, never OS.
+    assert len(calls) == 3
+    assert not any("-O" in cmd for cmd in calls)
+    host_findings = [
+        finding for finding in stored_findings
+        if finding.module == "device_fingerprint"
+    ]
+    assert len(host_findings) == 1
+    assert host_findings[0].service_version == ""
+
+
+def test_a4_explicit_os_pass_enriches_host_without_breaking_pipeline_closure(
+    real_pipeline_db, monkeypatch
+):
+    """The opt-in OS pass remains a separate, working step after DISCOVER."""
+    nmap_outputs = iter([PING_XML, TCP_XML, UDP_XML, OS_XML])
+    calls = []
+
+    def fake_nmap(*args, **kwargs):
+        cmd = args[0] if args else kwargs.get("cmd", [])
+        calls.append(list(cmd))
+        return CompletedProcess(
+            args=cmd,
+            returncode=0,
+            stdout=next(nmap_outputs),
+            stderr="",
+        )
+
+    monkeypatch.setattr("recon.device_fingerprint.subprocess.run", fake_nmap)
+    monkeypatch.setattr("detect.tcp_scan.subprocess.run", fake_nmap)
+    monkeypatch.setattr("detect.udp_scan.subprocess.run", fake_nmap)
+
+    result = PipelineResult()
+    findings = _run_pipeline(
+        target="192.0.2.0/24",
+        profile="normal",
+        session="integration-a4-explicit-os",
+        auto_confirm=True,
+        result=result,
+        enable_os_detection=True,
+    )
+
+    assert findings
+    assert result.overall_status == "SUCCESS"
+    assert len(calls) == 4
+    os_calls = [cmd for cmd in calls if "-O" in cmd]
+    assert len(os_calls) == 1
+    assert os_calls[0][-1] == "192.0.2.10"
+    assert not any("-O" in cmd for cmd in calls if "-sn" in cmd)
+
+    os_step = next(step for step in result.steps if step.name == "os_detection")
+    assert os_step.status == "ok"
+
+    stored_findings = db.get_findings("integration-a4-explicit-os")
+    host_findings = [
+        finding for finding in stored_findings
+        if finding.module == "device_fingerprint"
+    ]
+    assert len(host_findings) == 1
+    assert host_findings[0].service_version == "Linux 5.x"
+    assert "[os]" in host_findings[0].evidence.raw
+    assert host_findings[0].confidence.name == "CONFIRMED"
+    session = db.get_session("integration-a4-explicit-os")
+    assert session["status"] == "completed"
+    assert session["discover_status"] == "OK"
