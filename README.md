@@ -79,7 +79,7 @@ Les commandes ci-dessous utilisent le préfixe `netlab`, nom de la CLI principal
 
 | Commande | Rôle |
 |---|---|
-| `netlab doctor` | Vérifie l'environnement : Python, `nmap`, `enum4linux-ng` (requis) ; `arp`, `ip`, `avahi-browse` (optionnels, effet affiché si absents) |
+| `netlab doctor` | Vérifie l'environnement : Python, `nmap`, `enum4linux-ng` ; `arp`, `ip`, `avahi-browse` (optionnels, effet affiché si absents). Affiche la source et le chemin effectif d'`enum4linux-ng` (configuration utilisateur, override, PATH) |
 | `netlab scan` | Lance le scan d'une cible autorisée, avec confirmation avant trafic actif |
 | `netlab whois <ip ou domaine>` | Enregistrements DNS (A, MX, NS, TXT, CNAME), PTR, et données d'enregistrement RDAP + WHOIS : titulaire, serveurs de noms, contacts administratif, technique, facturation et abus (nom, organisation, adresse, téléphone, e-mail), identifiants du registre ; données publiques affichées, aucune donnée brute, rien n'est sauvegardé |
 | `netlab passive-recon [--network <CIDR, ip ou 192.168.1>]` | Sources locales : cache ARP (`arp -n`, repli `ip neigh`) et `/etc/hosts`. mDNS (`avahi-browse`) seulement après confirmation, refus par défaut. Aucun scan actif |
@@ -91,6 +91,7 @@ Les commandes ci-dessous utilisent le préfixe `netlab`, nom de la CLI principal
 | `netlab sentinel start\|status\|stop\|report\|findings` | Surveillance et consultation des Findings Sentinel |
 | `netlab sentinel whitelist list\|add-host\|remove-host\|add-mac\|remove-mac\|add-port\|remove-port` | Administration de la whitelist Sentinel (hôtes, MAC, ports) ; fichier local `~/.netlab/baseline_whitelist.yaml` |
 | `netlab config show\|set`, `netlab cleanup` | Configuration et nettoyage des artefacts de labo |
+| `netlab tools show` / `netlab tools set-path enum4linux-ng <chemin>` | Affiche ou enregistre le chemin d'une installation existante d'`enum4linux-ng` (validation par `--help`, sans installation ni modification des permissions) |
 
 ## Whitelist Sentinel (V1)
 
@@ -195,7 +196,13 @@ gérées par pip et doivent être installées séparément.
 ### Configuration et données utilisateur
 
 La configuration utilisateur est stockée dans `~/.netlab/lab_config.yaml`
-(`netlab config set ...` / `netlab config show`). Les coefficients de scoring
+(`netlab config set ...` / `netlab config show`). Le chemin d'une installation
+existante d'`enum4linux-ng` se configure avec
+`netlab tools set-path enum4linux-ng ~/enum4linux-ng/enum4linux-ng.py` et se
+consulte avec `netlab tools show`. La validation exécute seulement `--help` et
+n'installe rien. La résolution utilise, dans l'ordre : configuration utilisateur,
+variable d'environnement `ENUM4LINUX_NG_PYTHON`/`ENUM4LINUX_NG_SCRIPT`, puis
+`PATH`. Les coefficients de scoring
 sont une ressource packagée (`knowledge/config.yaml`) et ne sont jamais
 modifiés dans `site-packages`. Le répertoire `~/.netlab/` contient aussi les
 sessions, rapports, baseline Sentinel, coffre de credentials et historique CLI.

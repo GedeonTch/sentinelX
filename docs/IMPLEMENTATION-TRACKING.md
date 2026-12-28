@@ -103,6 +103,23 @@ A2-01/DEC-11 (02591f1) · T22 (b46811d, CLOSED — PASS, 2026-12-26) · SENTINEL
 
 *À la date de cette réconciliation (2026-12-26), il n'y a plus de ticket en cours de revue dans `a4-arena` : la PR #6 (TOOL-01) a été intégrée par le merge `a76d9e8` (2026-12-22), rendant obsolète le bloc d'attente ci-dessous, conservé pour l'historique.*
 
+**TOOL-01-ENUM4LINUX-NG-USER-PATH-CONFIG-01 — correction ciblée (2026-12-28)**
+```
+branche     : feature/tool-01-enum4linux-user-path-01 (worktree dédié)
+base        : origin/a4-arena = 48e78c39b5df1e7e9b30d72e00fdb53dfdb9bb91
+statut      : IMPLÉMENTÉ — EN ATTENTE DE REVUE KIRO ET DE VALIDATION DU PROPRIÉTAIRE
+fichiers    : core/dependencies.py, cli.py, tests/test_tool_enum4linux_path.py,
+              README.md, docs/IMPLEMENTATION-TRACKING.md, docs/MASTER-REFERENCE.md,
+              agent-exchange/TOOL-01-ENUM4LINUX-NG-USER-PATH-01-REPORT.md
+contenu     : netlab tools set-path enum4linux-ng <chemin> ; netlab tools show ;
+              résolveur unique étendu (configuration utilisateur > override env > PATH) ;
+              doctor et smb_enum partagent le même résultat
+preuve      : tests ciblés 294 passed (HOME isolé, umask 022) ; scénario réel
+              ~/enum4linux-ng/enum4linux-ng.py validé via venv frère (HOME isolé)
+limites     : revue Kiro à effectuer ; aucune énumération SMB réelle exécutée ;
+              non fusionnée dans a4-arena
+```
+
 **Suivi des réserves et décisions propriétaires (non ticket actif) :**
 
 ```

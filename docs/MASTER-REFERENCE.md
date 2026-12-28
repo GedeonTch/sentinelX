@@ -306,6 +306,8 @@ Ordre approuvé (plan v2.2, `docs-proposees/PLAN-tickets-global.md` §5, DEC-02)
 
 **Intégration finale (2026-12-22) :** TOOL-01 complet (lots L0–L7 + portabilité enum4linux-ng `79ef193`) et la correction R-1 (`58db5e4`) ont été **intégrés à `a4-arena`** par le merge `a76d9e8` (parents `ea1d2ae` et `29adbb7`) — rapport `agent-exchange/integration/TOOL-01-FINAL-INTEGRATION-REPORT.md`. Les ratifications A, B et C (écarts des lots 4-5, colonne additive `observation_json`, renommage de tests legacy) ont été acceptées par le propriétaire le 2026-12-22.
 
+**Correction ciblée TOOL-01 — chemin utilisateur enum4linux-ng (2026-12-28) :** mission `TOOL-01-ENUM4LINUX-NG-USER-PATH-CONFIG-01` sur la branche dédiée `feature/tool-01-enum4linux-user-path-01` (worktree, base `origin/a4-arena` = `48e78c3`). Ajoute `netlab tools set-path enum4linux-ng <chemin>` et `netlab tools show`, stockés dans `~/.netlab/lab_config.yaml` (`tools.enum4linux-ng.path`), et étend le résolveur unique TOOL-01 (`core/dependencies.py`) partagé par `doctor` et `smb_enum`. Statut : `IMPLÉMENTÉ — EN ATTENTE DE REVUE KIRO ET DE VALIDATION DU PROPRIÉTAIRE` ; non intégrée à `a4-arena` ; rapport `agent-exchange/TOOL-01-ENUM4LINUX-NG-USER-PATH-01-REPORT.md`. Aucune décision propriétaire nouvelle n'est créée par cette note.
+
 **Réserves maintenues (non levées par l'intégration) :**
 - Réserve DTD du lot 2 : **NON PROUVÉ** (maintenue).
 - **C26/C28 : `OWNER_DECISION_REQUIRED`** — décisions non prononcées.

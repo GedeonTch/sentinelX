@@ -34,6 +34,7 @@ from rich.table import Table
 from rich.text import Text
 
 from core.dependencies import (
+    ENUM4LINUX_NG_TOOL_NAME,
     DependencyCheck,
     FunctionCheck,
     check_environment,
@@ -41,6 +42,9 @@ from core.dependencies import (
     check_optional_tools,
     check_status,
     environment_ready,
+    inspect_enum4linux_ng,
+    save_enum4linux_ng_user_path,
+    validate_enum4linux_ng_user_path,
 )
 from core.finding import (
     Category,
@@ -300,12 +304,14 @@ sentinel_app = typer.Typer(
 report_app   = typer.Typer(help="Generate reports from a session.")
 cleanup_app  = typer.Typer(help="Clean up lab artifacts and old sessions.")
 config_app   = typer.Typer(help="Read and write NetLab configuration.")
+tools_app    = typer.Typer(help="Manage external tool locations (user configuration).")
 
 app.add_typer(findings_app, name="findings")
 app.add_typer(sentinel_app, name="sentinel")
 app.add_typer(report_app,   name="report")
 app.add_typer(cleanup_app,  name="cleanup")
 app.add_typer(config_app,   name="config")
+app.add_typer(tools_app,    name="tools")
 
 
 # ---------------------------------------------------------------------------
@@ -339,6 +345,7 @@ def doctor() -> None:
     checks = check_environment()
     _render_doctor_report(checks)
     _render_function_report(check_functions())
+    _render_managed_external_tools(inspect_enum4linux_ng())
     _render_optional_tools(check_optional_tools())
     if not environment_ready(checks):
         display(
@@ -390,6 +397,21 @@ def _function_status_markup(status: str) -> str:
         "INDÉTERMINÉ": "[cyan]INDÉTERMINÉ[/cyan]",
     }
     return mapping.get(status, "[red]INDISPONIBLE[/red]")
+
+
+def _render_managed_external_tools(resolution) -> None:
+    """Render the enum4linux-ng resolution state used by doctor and smb_enum."""
+    mark = "OK" if resolution.available else "KO"
+    display(Text(f"[{mark}] {ENUM4LINUX_NG_TOOL_NAME}"))
+    if resolution.configured_path:
+        display(Text(f"    Configured Path : {resolution.configured_path}"))
+    display(Text(f"    Source : {resolution.source_label}"))
+    display(Text(f"    Path   : {resolution.effective_path or '—'}"))
+    if resolution.interpreter:
+        display(Text(f"    Interpreter : {resolution.interpreter}"))
+    display(Text(f"    Status : {resolution.status_label}"))
+    if resolution.detail:
+        display(Text(f"    Detail : {resolution.detail}"))
 
 
 def _render_optional_tools(items) -> None:
@@ -3806,6 +3828,61 @@ def config_show() -> None:
     for key, value in config.items():
         table.add_row(str(key), str(value))
     display(table)
+
+
+# ---------------------------------------------------------------------------
+# netlab tools
+# ---------------------------------------------------------------------------
+
+@tools_app.command("show")
+def tools_show() -> None:
+    """Display the configured and effective location of managed tools."""
+    resolution = inspect_enum4linux_ng()
+    display(Text("Managed External Tools"))
+    display(Text(""))
+    display(Text(ENUM4LINUX_NG_TOOL_NAME))
+    display(Text(f"  Configured Path : {resolution.configured_path or '—'}"))
+    display(Text(f"  Effective Path  : {resolution.effective_path or '—'}"))
+    if resolution.interpreter:
+        display(Text(f"  Interpreter     : {resolution.interpreter}"))
+    display(Text(f"  Source          : {resolution.source_label}"))
+    display(Text(f"  Status          : {resolution.status_label}"))
+    if resolution.detail:
+        display(Text(f"  Detail          : {resolution.detail}"))
+
+
+@tools_app.command("set-path")
+def tools_set_path(
+    tool: str = typer.Argument(..., help="Managed tool name (enum4linux-ng)."),
+    path: str = typer.Argument(..., help="Path to the existing tool installation."),
+) -> None:
+    """Validate and persist the user path of a managed external tool."""
+    if tool != ENUM4LINUX_NG_TOOL_NAME:
+        display(Text(
+            f"Unknown managed tool: {tool}. Supported: {ENUM4LINUX_NG_TOOL_NAME}",
+            style="red",
+        ))
+        raise typer.Exit(code=1)
+    resolution = validate_enum4linux_ng_user_path(path)
+    if not resolution.available or resolution.effective_path is None:
+        display(Text(f"Cannot configure {tool}: {resolution.status_label}", style="red"))
+        if resolution.effective_path:
+            display(Text(f"  Checked Path : {resolution.effective_path}"))
+        if resolution.detail:
+            display(Text(f"  Detail : {resolution.detail}"))
+        display(Text("Configuration not modified.", style="yellow"))
+        raise typer.Exit(code=1)
+    try:
+        save_enum4linux_ng_user_path(resolution.effective_path)
+    except Exception as exc:
+        display(Text(f"Could not save configuration: {exc}", style="red"))
+        raise typer.Exit(code=1) from None
+    display(Text(f"Path saved for {tool}"))
+    display(Text(f"  Configured Path : {resolution.effective_path}"))
+    if resolution.interpreter:
+        display(Text(f"  Interpreter     : {resolution.interpreter}"))
+    display(Text("  Source          : USER CONFIGURATION"))
+    display(Text("  Status          : AVAILABLE"))
 
 
 # ---------------------------------------------------------------------------
