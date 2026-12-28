@@ -179,7 +179,44 @@ L'outil démarre réellement avec le `venv` frère (dépendances présentes), sa
 - La branche locale `a4-arena` du workspace principal contient des modifications préexistantes non liées (ARP / Nmap / autres missions), non touchées.
 - Tests ciblés uniquement (294 passed) ; suite complète du dépôt non exécutée.
 
-## 9. Skills, spécialistes et Shared Memory
+## 10. Mission complémentaire TOOL-01-DOCTOR-MISSING-TOOL-GUIDANCE-01
+
+**Commit complémentaire :** `3ddeed7` — `feat(cli): show missing tool path setup guidance`
+**Périmètre :** messages d'aide de `netlab doctor` uniquement (`cli.py`) ; aucun changement du résolveur (`core/dependencies.py`), de `smb_enum`, du scoring ou du pipeline.
+**Fichiers ajoutés/modifiés :** `cli.py`, `tests/test_tool_doctor_guidance.py`, `docs/IMPLEMENTATION-TRACKING.md`, ce rapport.
+
+### 10.1 Comportement
+
+- En-tête du bloc outil : `[OK] enum4linux-ng` si `AVAILABLE`, sinon `[KO] enum4linux-ng — <STATUT>` (`NOT FOUND`, `NOT EXECUTABLE`, `INVALID`, `DEPENDENCIES MISSING`).
+- `NOT FOUND` : affiche la commande directamente utilisable `netlab tools set-path enum4linux-ng /chemin/vers/enum4linux-ng.py`, l'exemple `netlab tools set-path enum4linux-ng ~/enum4linux-ng/enum4linux-ng.py`, la précision « Cette commande déclare un outil déjà installé ; elle ne l'installe pas. » puis `Puis relance : netlab doctor`.
+- `NOT EXECUTABLE` : indique le problème de permission, précise que SentinelX ne modifie pas les permissions et propose un autre launcher exécutable (script Python `.py`) sans réutiliser le fichier rejeté.
+- `INVALID` : indique que le chemin configuré est invalide et montre la commande `set-path` de remplacement.
+- `DEPENDENCIES MISSING` : affiche la dépendance Python manquante (détail du résolveur) et précise que `netlab tools set-path` ne télécharge ni n'installe aucune dépendance.
+- `AVAILABLE` : aucun message correctif, aucune commande `set-path`.
+- Le REPL `sentinelX > netlab doctor` délègue à `cli.app` : le message est identique au CLI direct.
+- Aucune installation, aucun téléchargement, aucun `chmod` ; le résolveur n'est pas modifié.
+
+### 10.2 Tests et preuves
+
+- Nouveaux tests : `tests/test_tool_doctor_guidance.py` (11 tests) couvrant les 10 exigences : contenu exact des messages, commande et exemple `~`, états `NOT EXECUTABLE` / `INVALID` / `DEPENDENCIES MISSING`, absence de guidance en `AVAILABLE`, cohérence CLI/REPL, largeurs 80/120/160 colonnes, sortie redirigée sans séquence ANSI. Tous les tests sont `[MOCK]` (résolution injectée), plus un smoke test réel `[LAB]` en HOME isolé.
+- Commande exécutée (HOME isolé, umask 022) :
+
+```bash
+HOME=$THOME SENTINEL_TEST_EXECUTABLE=/home/anonymous/sentinelX/venv/bin/sentinel \
+  bash -c "umask 022 && /home/anonymous/sentinelX/venv/bin/python -m pytest --tb=short -q \
+  tests/test_tool_doctor_guidance.py tests/test_tool_enum4linux_path.py tests/test_cli_doctor.py \
+  tests/test_dependencies.py tests/test_smb_enum.py tests/test_netlab_interactive.py"
+```
+
+Résultat observé : **347 passed**, exit 0.
+- Smoke réel `COLUMNS=80 HOME=$THOME python cli.py doctor` : bloc `[KO] enum4linux-ng — NOT FOUND` et guidage affichés sans coupure des lignes de commande ; exit 0.
+
+### 10.3 Limites
+
+- Revue Kiro non encore réalisée ; merge non autorisé.
+- Aucune installation automatique ni gestion d'autres outils (hors périmètre).
+
+## 11. Skills, spécialistes et Shared Memory
 
 - Skills chargés : `security-review` (chemins, permissions, sous-processus), `tdd-workflow` (tests avant/avec implémentation), `verification-loop` (vérification finale).
 - Spécialistes : `NOT SOLICITED` (revue indépendante déléguée à Kiro par la mission).
