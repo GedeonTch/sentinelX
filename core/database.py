@@ -264,9 +264,17 @@ def init_db(session_id: str) -> None:
                 target_service  TEXT,
                 service_version TEXT,
                 created_at      TEXT NOT NULL,
+                service_product     TEXT NOT NULL DEFAULT '',
+                service_raw_version TEXT NOT NULL DEFAULT '',
+                service_extrainfo   TEXT NOT NULL DEFAULT '',
+                service_tunnel      TEXT NOT NULL DEFAULT '',
+                service_method      TEXT NOT NULL DEFAULT '',
+                service_conf        TEXT NOT NULL DEFAULT '',
+                service_cpes        TEXT NOT NULL DEFAULT '[]',
                 FOREIGN KEY (session_id) REFERENCES sessions(id)
             )
         """)
+        _ensure_findings_service_columns(conn)
 
         # baseline — Sentinel normal state per asset
         # ports and services stored as JSON arrays/objects
@@ -310,6 +318,46 @@ def init_db(session_id: str) -> None:
         conn.commit()
     finally:
         conn.close()
+
+
+_FINDINGS_SERVICE_COLUMNS = (
+    ("service_product", "TEXT NOT NULL DEFAULT ''"),
+    ("service_raw_version", "TEXT NOT NULL DEFAULT ''"),
+    ("service_extrainfo", "TEXT NOT NULL DEFAULT ''"),
+    ("service_tunnel", "TEXT NOT NULL DEFAULT ''"),
+    ("service_method", "TEXT NOT NULL DEFAULT ''"),
+    ("service_conf", "TEXT NOT NULL DEFAULT ''"),
+    ("service_cpes", "TEXT NOT NULL DEFAULT '[]'"),
+)
+
+
+def _ensure_findings_service_columns(conn: sqlite3.Connection) -> None:
+    """Add the Nmap service-attribute columns to an existing findings table.
+
+    Additive and idempotent: existing rows keep their data and receive empty
+    defaults for the new columns. When the findings table does not exist yet,
+    nothing is done here (the caller's CREATE TABLE or INSERT handles it).
+    """
+    existing = {
+        row[1] for row in conn.execute("PRAGMA table_info(findings)").fetchall()
+    }
+    if not existing:
+        return
+    for name, definition in _FINDINGS_SERVICE_COLUMNS:
+        if name in existing:
+            continue
+        try:
+            conn.execute(f"ALTER TABLE findings ADD COLUMN {name} {definition}")
+        except sqlite3.OperationalError:
+            # A concurrent writer may have added the column between the
+            # inspection and the ALTER; only swallow that duplicate-column case.
+            refreshed = {
+                row[1]
+                for row in conn.execute("PRAGMA table_info(findings)").fetchall()
+            }
+            if name not in refreshed:
+                raise
+        existing.add(name)
 
 
 def _create_scan_contexts_table(cursor: sqlite3.Cursor) -> None:
@@ -614,6 +662,13 @@ def _finding_to_row(finding: Finding) -> tuple:
         finding.target_service,
         finding.service_version,
         finding.created_at,
+        finding.service_product,
+        finding.service_raw_version,
+        finding.service_extrainfo,
+        finding.service_tunnel,
+        finding.service_method,
+        finding.service_conf,
+        json.dumps(list(finding.service_cpes or [])),
     )
 
 
@@ -628,6 +683,21 @@ def _row_to_finding(row: sqlite3.Row) -> Finding:
     """
     evidence_data = json.loads(row["evidence"]) if row["evidence"] else {}
     explanation_data = json.loads(row["explanation"]) if row["explanation"] else None
+    keys = set(row.keys()) if hasattr(row, "keys") else set()
+
+    def optional(column: str):
+        return row[column] if column in keys else None
+
+    raw_cpes = optional("service_cpes")
+    try:
+        parsed_cpes = json.loads(raw_cpes) if raw_cpes else []
+    except (TypeError, ValueError):
+        parsed_cpes = []
+    service_cpes = (
+        [str(cpe) for cpe in parsed_cpes if cpe]
+        if isinstance(parsed_cpes, list)
+        else []
+    )
 
     return Finding(
         id=row["id"],
@@ -657,6 +727,13 @@ def _row_to_finding(row: sqlite3.Row) -> Finding:
         risk_score=row["score"],
         status=FindingStatus(row["status"]),
         remediation_cmd=row["remediation_cmd"] or "",
+        service_product=optional("service_product") or "",
+        service_raw_version=optional("service_raw_version") or "",
+        service_extrainfo=optional("service_extrainfo") or "",
+        service_tunnel=optional("service_tunnel") or "",
+        service_method=optional("service_method") or "",
+        service_conf=optional("service_conf") or "",
+        service_cpes=service_cpes,
     )
 
 
@@ -677,14 +754,18 @@ def save_finding(finding: Finding) -> None:
 
     conn = get_connection(finding.session_id)
     try:
+        _ensure_findings_service_columns(conn)
         conn.execute(
             """
             INSERT OR REPLACE INTO findings (
                 id, session_id, asset_id, module, category, severity,
                 cvss, confidence, exposure, score, status,
                 evidence, explanation, remediation_cmd, cve_refs,
-                target_ip, target_port, target_service, service_version, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                target_ip, target_port, target_service, service_version,
+                created_at, service_product, service_raw_version,
+                service_extrainfo, service_tunnel, service_method,
+                service_conf, service_cpes
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             _finding_to_row(finding),
         )
@@ -719,14 +800,18 @@ def save_findings(findings: List[Finding]) -> None:
 
     conn = get_connection(session_id)
     try:
+        _ensure_findings_service_columns(conn)
         conn.executemany(
             """
             INSERT OR REPLACE INTO findings (
                 id, session_id, asset_id, module, category, severity,
                 cvss, confidence, exposure, score, status,
                 evidence, explanation, remediation_cmd, cve_refs,
-                target_ip, target_port, target_service, service_version, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                target_ip, target_port, target_service, service_version,
+                created_at, service_product, service_raw_version,
+                service_extrainfo, service_tunnel, service_method,
+                service_conf, service_cpes
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             [_finding_to_row(f) for f in findings],
         )

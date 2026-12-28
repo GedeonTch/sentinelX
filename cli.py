@@ -1464,13 +1464,25 @@ def _merge_service_versions(
         svc = svc_map.get((f.target_ip, f.target_port))
         if svc is None:
             continue
-        new_version = svc.service_version or ""
+        new_version = svc.service_version or f.service_version
         new_name = svc.target_service or f.target_service
         new_confidence = max(f.confidence, svc.confidence)
+        merged_attrs = {
+            "service_product": svc.service_product or f.service_product,
+            "service_raw_version": svc.service_raw_version or f.service_raw_version,
+            "service_extrainfo": svc.service_extrainfo or f.service_extrainfo,
+            "service_tunnel": svc.service_tunnel or f.service_tunnel,
+            "service_method": svc.service_method or f.service_method,
+            "service_conf": svc.service_conf or f.service_conf,
+            "service_cpes": (
+                list(svc.service_cpes) if svc.service_cpes else list(f.service_cpes)
+            ),
+        }
         if (
             new_version == f.service_version
             and new_name == f.target_service
             and new_confidence == f.confidence
+            and all(getattr(f, key) == value for key, value in merged_attrs.items())
         ):
             continue
         replacement = dataclasses.replace(
@@ -1478,6 +1490,7 @@ def _merge_service_versions(
             target_service=new_name,
             service_version=new_version,
             confidence=new_confidence,
+            **merged_attrs,
         )
         base_findings[i] = replacement
         updated.append(replacement)
@@ -3808,6 +3821,54 @@ def _format_sentinelx_score(value: Optional[float]) -> str:
     return f"{value:.1f}" if value is not None else "—"
 
 
+def _structured_service_attributes(finding: object) -> list[tuple[str, str]]:
+    """Return the observed Nmap service attributes as ordered (label, value).
+
+    Missing attributes are returned as empty strings so callers can decide
+    whether to render an em-dash or omit the cell; no value is ever invented.
+    """
+    cpes = [
+        str(cpe) for cpe in (getattr(finding, "service_cpes", None) or [])
+        if str(cpe).strip()
+    ]
+    return [
+        ("product", getattr(finding, "service_product", "") or ""),
+        ("version", getattr(finding, "service_raw_version", "") or ""),
+        ("extrainfo", getattr(finding, "service_extrainfo", "") or ""),
+        ("tunnel", getattr(finding, "service_tunnel", "") or ""),
+        ("method", getattr(finding, "service_method", "") or ""),
+        ("conf", getattr(finding, "service_conf", "") or ""),
+        ("CPE", ", ".join(cpes)),
+    ]
+
+
+def _has_structured_service_attributes(finding: object) -> bool:
+    return any(value for _, value in _structured_service_attributes(finding))
+
+
+def _structured_service_label(label: str) -> str:
+    """Human label for one structured Nmap attribute (canonical keys kept)."""
+    return {
+        "version": "Raw version",
+        "extrainfo": "Extrainfo",
+        "conf": "Conf",
+        "CPE": "CPE",
+    }.get(label, label.capitalize())
+
+
+def _format_service_version_cell(finding: object) -> str:
+    """Format the wide-table Version cell without truncating long values."""
+    base = escape(getattr(finding, "service_version", "") or "—")
+    extras = [
+        f"{_structured_service_label(label)}: {escape(value)}"
+        for label, value in _structured_service_attributes(finding)
+        if value
+    ]
+    if not extras:
+        return base
+    return base + "\n" + "\n".join(extras)
+
+
 def _render_findings_table(findings: list) -> None:
     from core.finding import format_finding_id
 
@@ -3840,7 +3901,7 @@ def _render_findings_table(findings: list) -> None:
             escape(f.module),
             escape(f"{f.target_ip}:{f.target_port}" if f.target_port else f.target_ip),
             escape(f.target_service or "—"),
-            escape(f.service_version or "—"),
+            _format_service_version_cell(f),
             escape(", ".join(f.cve_refs)) if f.cve_refs else "—",
             _format_cvss_max(f.cvss_score),
             f.status.value,
@@ -3965,6 +4026,18 @@ def _render_findings_compact(findings: List[Finding], *, include_target: bool,
             f"    Version: {escape(f.service_version or '—')}  |  "
             f"CVE(s): {cves}"
         )
+        if _has_structured_service_attributes(f):
+            attrs = _structured_service_attributes(f)
+            first_line = "  |  ".join(
+                f"{_structured_service_label(label)}: {escape(value or '—')}"
+                for label, value in attrs[:4]
+            )
+            second_line = "  |  ".join(
+                f"{_structured_service_label(label)}: {escape(value or '—')}"
+                for label, value in attrs[4:]
+            )
+            display(f"    {first_line}")
+            display(f"    {second_line}")
         display(
             f"    CVSS max (external): {_format_cvss_max(f.cvss_score)}  |  "
             f"Score (SentinelX): {_format_sentinelx_score(f.risk_score)}"
@@ -4016,7 +4089,7 @@ def _render_security_findings_table(findings: List[Finding]) -> None:
             escape(f.module),
             str(f.target_port) if f.target_port is not None else "—",
             escape(f.target_service or "—"),
-            escape(f.service_version or "—"),
+            _format_service_version_cell(f),
             escape(", ".join(f.cve_refs)) if f.cve_refs else "—",
             _format_cvss_max(f.cvss_score),
             f.status.value,
@@ -4075,11 +4148,20 @@ def _format_evidence_raw(raw: Optional[str]) -> str:
 def _render_finding_detail(finding: object) -> None:
     from core.finding import Finding, format_finding_id
     f: Finding = finding  # type: ignore
+    service_attrs = dict(_structured_service_attributes(f))
     lines = [
         f"[bold]ID:[/bold]         {format_finding_id(f.id)}",
         f"[bold]Module:[/bold]     {f.module}",
         f"[bold]Target:[/bold]     {f.target_ip}" + (f":{f.target_port}" if f.target_port else ""),
-        f"[bold]Service:[/bold]    {f.target_service or '—'} {f.service_version or ''}".strip(),
+        f"[bold]Service:[/bold]    {escape(f.target_service or '—')}",
+        f"[bold]Version:[/bold]    {escape(f.service_version or '—')}",
+        f"[bold]Product:[/bold]    {escape(service_attrs['product'] or '—')}",
+        f"[bold]Raw version:[/bold] {escape(service_attrs['version'] or '—')}",
+        f"[bold]Extrainfo:[/bold]  {escape(service_attrs['extrainfo'] or '—')}",
+        f"[bold]Tunnel:[/bold]     {escape(service_attrs['tunnel'] or '—')}",
+        f"[bold]Method:[/bold]     {escape(service_attrs['method'] or '—')}",
+        f"[bold]Conf:[/bold]       {escape(service_attrs['conf'] or '—')}",
+        f"[bold]CPE:[/bold]        {escape(service_attrs['CPE'] or '—')}",
         f"[bold]Severity:[/bold]   {f.severity.value}",
         f"[bold]Confidence:[/bold] {f.confidence.name} ({float(f.confidence):.2f})",
         f"[bold]Exposure:[/bold]   {f.exposure.value}",

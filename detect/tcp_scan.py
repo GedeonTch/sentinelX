@@ -1071,6 +1071,7 @@ def _parse_tcp_xml_with_states(
 
             service_elem = port_elem.find("service")
             service_name, service_version, confidence = _extract_service(service_elem)
+            service_attrs = _extract_service_attributes(service_elem)
 
             findings.append(Finding(
                 session_id=session_id,
@@ -1091,6 +1092,13 @@ def _parse_tcp_xml_with_states(
                 explanation=None,
                 cve_refs=[],
                 risk_score=None,
+                service_product=service_attrs["product"],
+                service_raw_version=service_attrs["version"],
+                service_extrainfo=service_attrs["extrainfo"],
+                service_tunnel=service_attrs["tunnel"],
+                service_method=service_attrs["method"],
+                service_conf=service_attrs["conf"],
+                service_cpes=service_attrs["cpes"],
             ))
 
     return findings, states
@@ -1200,6 +1208,53 @@ def parse_sentinel_open_ports(
     return observation.ports if observation is not None else None
 
 
+def _extract_service_attributes(
+    service_elem: Optional[ET.Element],
+) -> Dict[str, object]:
+    """Extract every observed Nmap <service> attribute without inventing values.
+
+    Missing attributes stay empty strings, absent <cpe> children stay an empty
+    list, and only non-empty <cpe> text is preserved in XML order. The raw
+    ``method`` is kept as observed (no default), unlike the legacy confidence
+    mapping which treats a missing method as a table guess.
+
+    Args:
+        service_elem: The <service> XML element, may be None.
+
+    Returns:
+        dict with keys name, product, version, extrainfo, tunnel, method,
+        conf and cpes.
+    """
+    if service_elem is None:
+        return {
+            "name": "",
+            "product": "",
+            "version": "",
+            "extrainfo": "",
+            "tunnel": "",
+            "method": "",
+            "conf": "",
+            "cpes": [],
+        }
+
+    cpes = []
+    for cpe_elem in service_elem.findall("cpe"):
+        cpe = (cpe_elem.text or "").strip()
+        if cpe:
+            cpes.append(cpe)
+
+    return {
+        "name": service_elem.get("name", ""),
+        "product": service_elem.get("product", ""),
+        "version": service_elem.get("version", ""),
+        "extrainfo": service_elem.get("extrainfo", ""),
+        "tunnel": service_elem.get("tunnel", ""),
+        "method": service_elem.get("method", ""),
+        "conf": service_elem.get("conf", ""),
+        "cpes": cpes,
+    }
+
+
 def _extract_service(
     service_elem: Optional[ET.Element],
 ) -> tuple[str, str, Confidence]:
@@ -1219,10 +1274,11 @@ def _extract_service(
     if service_elem is None:
         return "", "", Confidence.CONFIRMED  # port is open — that's certain
 
-    name = service_elem.get("name", "")
-    product = service_elem.get("product", "")
-    version = service_elem.get("version", "")
-    extrainfo = service_elem.get("extrainfo", "")
+    attrs = _extract_service_attributes(service_elem)
+    name = attrs["name"]
+    product = attrs["product"]
+    version = attrs["version"]
+    extrainfo = attrs["extrainfo"]
     method = service_elem.get("method", "table")
 
     # Build a readable version string
