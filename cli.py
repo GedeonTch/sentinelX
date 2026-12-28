@@ -35,6 +35,11 @@ from rich.text import Text
 
 from core.dependencies import (
     ENUM4LINUX_NG_TOOL_NAME,
+    STATUS_AVAILABLE,
+    STATUS_DEPENDENCIES_MISSING,
+    STATUS_INVALID,
+    STATUS_NOT_EXECUTABLE,
+    STATUS_NOT_FOUND,
     DependencyCheck,
     FunctionCheck,
     check_environment,
@@ -399,10 +404,83 @@ def _function_status_markup(status: str) -> str:
     return mapping.get(status, "[red]INDISPONIBLE[/red]")
 
 
+def _managed_tool_example_path(resolution) -> str:
+    """Return a safe example launcher path for the guidance message."""
+    default = "~/enum4linux-ng/enum4linux-ng.py"
+    effective = resolution.effective_path or resolution.configured_path or ""
+    if effective.endswith(".py"):
+        # Never suggest a Python file that the diagnostic already rejected.
+        return "/chemin/vers/enum4linux-ng.py"
+    return default
+
+
+def _render_tool_guidance(resolution) -> None:
+    """Show a short, status-specific remediation message (no auto-install)."""
+    if resolution.status == STATUS_AVAILABLE:
+        return
+    example = _managed_tool_example_path(resolution)
+    if resolution.status == STATUS_NOT_FOUND:
+        lines = [
+            "",
+            "Pour indiquer à SentinelX où se trouve cet outil déjà installé :",
+            "",
+            "  netlab tools set-path enum4linux-ng /chemin/vers/enum4linux-ng.py",
+            "",
+            "Cette commande déclare un outil déjà installé ; elle ne l'installe pas.",
+            "",
+            "Exemple :",
+            f"  netlab tools set-path enum4linux-ng {example}",
+            "",
+            "Puis relance :",
+            "  netlab doctor",
+        ]
+    elif resolution.status == STATUS_NOT_EXECUTABLE:
+        lines = [
+            "",
+            "Le fichier trouvé n'est pas exécutable ; SentinelX ne modifie pas les permissions.",
+            "",
+            "Déclarez un autre launcher exécutable, par exemple le script Python .py :",
+            "",
+            f"  netlab tools set-path enum4linux-ng {example}",
+            "",
+            "Puis relance :",
+            "  netlab doctor",
+        ]
+    elif resolution.status == STATUS_INVALID:
+        lines = [
+            "",
+            "Chemin configuré invalide. Indiquez un chemin valide vers l'outil :",
+            "",
+            "  netlab tools set-path enum4linux-ng /chemin/vers/enum4linux-ng.py",
+            "",
+            "Cette commande déclare un outil déjà installé ; elle ne l'installe pas.",
+            "",
+            "Puis relance :",
+            "  netlab doctor",
+        ]
+    elif resolution.status == STATUS_DEPENDENCIES_MISSING:
+        detail = resolution.detail or "module Python requis introuvable"
+        lines = [
+            "",
+            f"Dépendances Python manquantes : {detail}.",
+            "",
+            "netlab tools set-path ne télécharge ni n'installe aucune dépendance.",
+            "",
+            "Installez ces dépendances dans l'environnement de l'outil, puis relance :",
+            "  netlab doctor",
+        ]
+    else:
+        lines = []
+    for line in lines:
+        display(Text(line))
+
+
 def _render_managed_external_tools(resolution) -> None:
     """Render the enum4linux-ng resolution state used by doctor and smb_enum."""
-    mark = "OK" if resolution.available else "KO"
-    display(Text(f"[{mark}] {ENUM4LINUX_NG_TOOL_NAME}"))
+    if resolution.available:
+        display(Text(f"[OK] {ENUM4LINUX_NG_TOOL_NAME}"))
+    else:
+        display(Text(f"[KO] {ENUM4LINUX_NG_TOOL_NAME} — {resolution.status_label}"))
     if resolution.configured_path:
         display(Text(f"    Configured Path : {resolution.configured_path}"))
     display(Text(f"    Source : {resolution.source_label}"))
@@ -412,6 +490,7 @@ def _render_managed_external_tools(resolution) -> None:
     display(Text(f"    Status : {resolution.status_label}"))
     if resolution.detail:
         display(Text(f"    Detail : {resolution.detail}"))
+    _render_tool_guidance(resolution)
 
 
 def _render_optional_tools(items) -> None:

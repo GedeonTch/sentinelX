@@ -113,7 +113,9 @@ fichiers    : core/dependencies.py, cli.py, tests/test_tool_enum4linux_path.py,
               agent-exchange/TOOL-01-ENUM4LINUX-NG-USER-PATH-01-REPORT.md
 contenu     : netlab tools set-path enum4linux-ng <chemin> ; netlab tools show ;
               résolveur unique étendu (configuration utilisateur > override env > PATH) ;
-              doctor et smb_enum partagent le même résultat
+              doctor et smb_enum partagent le même résultat ;
+              guidage doctor adapté au statut (NOT FOUND / NOT EXECUTABLE / INVALID /
+              DEPENDENCIES MISSING), sans promesse d'installation automatique
 preuve      : tests ciblés 294 passed (HOME isolé, umask 022) ; scénario réel
               ~/enum4linux-ng/enum4linux-ng.py validé via venv frère (HOME isolé)
 limites     : revue Kiro à effectuer ; aucune énumération SMB réelle exécutée ;
