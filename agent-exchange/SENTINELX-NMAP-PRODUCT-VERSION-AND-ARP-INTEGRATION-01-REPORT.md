@@ -18,8 +18,9 @@
 | Merge-base source / cible | `070e77856aa98dd2fd2858f93af58f606dc48597` |
 | Commit de fusion `--no-ff` | `9a65168fff3dda647ba83750ba441fe704a63620` (parents `2a32d83` et `7136ff6`) |
 | Commit rapports/preuves XML | `75485bc29321918f1f956b8aa096a41f01e0476e` |
-| Commit initial du présent rapport | ajouté après les tests ; SHA et vérification de publication consignés au §8 et dans le checkpoint END |
-| HEAD distant vérifié après publication | voir §8 (et checkpoint END) |
+| Commit initial du présent rapport | `64c081e2ee3b56ed492291c73212228049999fb4` |
+| HEAD distant vérifié après le push initial du rapport | `64c081e2ee3b56ed492291c73212228049999fb4` (`origin/a4-arena`, `git ls-remote`) |
+| Commit de clarification documentaire (HEAD courant, sans changement de code) | ce commit ; SHA consigné dans le checkpoint END et la réponse finale (un fichier ne peut pas contenir le SHA de son propre commit) |
 
 ### Commits source intégrés (7)
 
@@ -139,9 +140,13 @@ Notes d'exécution :
 
 - **Commit de fusion (code intégré)** : `9a65168fff3dda647ba83750ba441fe704a63620`.
 - **Commit rapports/preuves XML** : `75485bc29321918f1f956b8aa096a41f01e0476e`.
-- **Commit initial du rapport** : ajouté après les tests ; le push initial du rapport et la vérification distante sont consignés dans la mise à jour factuelle qui suit (sans changement de code).
-- **Push prévu** : `git push origin integration/nmap-product-version-arp-01:a4-arena`, push normal en fast-forward, sans force, sans rebase, sans suppression de branche. Avant push, `origin/a4-arena` vérifié à `2a32d837d005f7ec77129724536fa37a683280b8`.
-- **Confirmation du push et HEAD distant** : à compléter par la mise à jour factuelle post-publication (SHA du commit de rapport et `git ls-remote origin refs/heads/a4-arena`), puis consignés dans le checkpoint END.
+- **Commit initial du rapport (incluant ce rapport et vérifié à distance)** : `64c081e2ee3b56ed492291c73212228049999fb4`.
+- **Push** : `git push origin HEAD:a4-arena` — push normal en fast-forward, sans force, sans rebase, sans suppression de branche. `origin/a4-arena` avant push : `2a32d837d005f7ec77129724536fa37a683280b8`.
+- **Confirmation du push** : `2a32d83..64c081e  HEAD -> a4-arena`.
+- **HEAD distant vérifié après le push initial** : `git ls-remote origin refs/heads/a4-arena` = `64c081e2ee3b56ed492291c73212228049999fb4` ; `git rev-parse origin/a4-arena` = `64c081e2ee3b56ed492291c73212228049999fb4`.
+- **Commits ajoutés sur `origin/a4-arena`** : les 7 commits source (`f2e10be`..`7136ff6`), le merge `9a65168`, `75485bc`, puis `64c081e`.
+- **Vérification des fichiers** : `git ls-tree -r origin/a4-arena` confirme la présence de `agent-exchange/SENTINELX-NMAP-PRODUCT-VERSION-AND-ARP-INTEGRATION-01-REPORT.md`, `agent-exchange/SENTINELX-NMAP-PRODUCT-VERSION-DISPLAY-FIX-01-REPORT.md`, `agent-exchange/lotB-evidence/std-110.xml`, `agent-exchange/lotB-evidence/svc-110.xml`, du rapport ARP/OS et des rapports/handoffs source ; `git merge-base --is-ancestor 2a32d83 origin/a4-arena` OK.
+- **Mise à jour factuelle** : le présent commit de clarification documentaire (sans changement de code) est le HEAD distant courant après son push ; son SHA est consigné dans le checkpoint END et la réponse finale (un fichier ne peut pas contenir le SHA de son propre commit). Aucune modification de code n'a lieu après `9a65168`/`75485bc`.
 
 ## 9. Réserves et limites
 
