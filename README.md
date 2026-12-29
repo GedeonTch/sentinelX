@@ -75,11 +75,11 @@ Détail des tickets et statuts : `docs/IMPLEMENTATION-TRACKING.md`. Documentatio
 
 ## Commandes principales (V1)
 
-Les commandes ci-dessous utilisent le préfixe `netlab`, nom de la CLI principale. Le script `netlab` n'est pas encore déclaré dans `pyproject.toml` ; seul le point d'entrée `sentinel` l'est.
+Les commandes ci-dessous utilisent le préfixe `netlab`, nom de la CLI principale. Le point d'entrée installé est `sentinelx-netlab` : avec des arguments il exécute la commande directement, sans argument sur un terminal complet (stdin et stdout TTY) il ouvre le shell interactif. Le point d'entrée `sentinel` et `python3 cli.py` restent disponibles.
 
 | Commande | Rôle |
 |---|---|
-| `netlab doctor` | Vérifie l'environnement : Python, `nmap`, `enum4linux-ng` (requis) ; `arp`, `ip`, `avahi-browse` (optionnels, effet affiché si absents) |
+| `netlab doctor` | Vérifie l'environnement : Python, `nmap`, `enum4linux-ng` ; `arp`, `ip`, `avahi-browse` (optionnels, effet affiché si absents). Affiche la source et le chemin effectif d'`enum4linux-ng` (configuration utilisateur, override, PATH) |
 | `netlab scan` | Lance le scan d'une cible autorisée, avec confirmation avant trafic actif |
 | `netlab whois <ip ou domaine>` | Enregistrements DNS (A, MX, NS, TXT, CNAME), PTR, et données d'enregistrement RDAP + WHOIS : titulaire, serveurs de noms, contacts administratif, technique, facturation et abus (nom, organisation, adresse, téléphone, e-mail), identifiants du registre ; données publiques affichées, aucune donnée brute, rien n'est sauvegardé |
 | `netlab passive-recon [--network <CIDR, ip ou 192.168.1>]` | Sources locales : cache ARP (`arp -n`, repli `ip neigh`) et `/etc/hosts`. mDNS (`avahi-browse`) seulement après confirmation, refus par défaut. Aucun scan actif |
@@ -91,6 +91,7 @@ Les commandes ci-dessous utilisent le préfixe `netlab`, nom de la CLI principal
 | `netlab sentinel start\|status\|stop\|report\|findings` | Surveillance et consultation des Findings Sentinel |
 | `netlab sentinel whitelist list\|add-host\|remove-host\|add-mac\|remove-mac\|add-port\|remove-port` | Administration de la whitelist Sentinel (hôtes, MAC, ports) ; fichier local `~/.netlab/baseline_whitelist.yaml` |
 | `netlab config show\|set`, `netlab cleanup` | Configuration et nettoyage des artefacts de labo |
+| `netlab tools show` / `netlab tools set-path enum4linux-ng <chemin>` | Affiche ou enregistre le chemin d'une installation existante d'`enum4linux-ng` (validation par `--help`, sans installation ni modification des permissions) |
 
 ## Whitelist Sentinel (V1)
 
@@ -153,7 +154,133 @@ netlab sentinel whitelist remove-port 192.168.1.10 8080
 
 ## Installation
 
-> 🚧 Procédure d'installation non finalisée. Prérequis : Python 3.11+ et les dépendances listées dans `requirements.txt`.
+Prérequis : Python 3.11+ (3.11 ou 3.12 recommandé), `pipx` pour une installation
+utilisateur isolée, et `nmap` installé par le gestionnaire de paquets du système.
+`nmap` n'est jamais installé automatiquement par SentinelX.
+
+### Installation utilisateur avec pipx
+
+Depuis la racine du dépôt, construire le wheel puis l'installer :
+
+```bash
+python3 -m pip install --user build
+python3 -m build --wheel --no-isolation
+pipx install ./dist/sentinelx-*.whl --python python3.12
+sentinelx-netlab --help
+```
+
+Sur Ubuntu 22.04, remplacer `python3.12` par `python3.11`. Depuis PyPI, quand
+le paquet sera publié, utiliser `pipx install sentinelx`.
+
+Mise à jour d'une installation locale (pipx ne suit pas un wheel local avec
+`pipx upgrade`) :
+
+```bash
+python3 -m build --wheel --no-isolation
+pipx install ./dist/sentinelx-*.whl --python python3.12 --force
+# ou : pipx reinstall sentinelx --python python3.12
+```
+
+Installation hors ligne (exemple pour Python 3.11 sur manylinux x86_64) :
+construire le wheel et télécharger les dépendances sur une machine connectée,
+puis installer sur la cible avec :
+
+```bash
+pipx install ./dist/sentinelx-*.whl --python python3.11 \
+  --pip-args="--no-index --find-links ./offline-wheels/"
+```
+
+Les dépendances système (`nmap`, `enum4linux-ng` si nécessaire) ne sont pas
+gérées par pip et doivent être installées séparément.
+
+### Configuration et données utilisateur
+
+La configuration utilisateur est stockée dans `~/.netlab/lab_config.yaml`
+(`netlab config set ...` / `netlab config show`). Le chemin d'une installation
+existante d'`enum4linux-ng` se configure avec
+`netlab tools set-path enum4linux-ng ~/enum4linux-ng/enum4linux-ng.py` et se
+consulte avec `netlab tools show`. La validation exécute seulement `--help` et
+n'installe rien. La résolution utilise, dans l'ordre : configuration utilisateur,
+variable d'environnement `ENUM4LINUX_NG_PYTHON`/`ENUM4LINUX_NG_SCRIPT`, puis
+`PATH`. Les coefficients de scoring
+sont une ressource packagée (`knowledge/config.yaml`) et ne sont jamais
+modifiés dans `site-packages`. Le répertoire `~/.netlab/` contient aussi les
+sessions, rapports, baseline Sentinel, coffre de credentials et historique CLI.
+
+### Mode interactif (`sentinelx-netlab`)
+
+Lancé sans argument sur un terminal complet, `sentinelx-netlab` affiche une
+bannière locale en lecture seule (version, plateforme, privilèges, Nmap, scope
+et lignes `Storage Mode` / `Storage Access` / `Data Directory`) puis invite avec
+`sentinelX > `. Si Nmap est absent, le shell démarre quand même avec
+l'avertissement `absent — scan indisponible` ; les commandes locales restent
+accessibles et `netlab scan` échoue avec son message habituel. En redirection,
+en pipe ou hors TTY, le REPL ne démarre jamais : l'aide est affichée et la
+commande se termine sans bloquer.
+
+```text
+sentinelX > help
+sentinelX > help scan
+sentinelX > netlab doctor
+sentinelX > config show
+sentinelX > exit
+```
+
+- Les commandes s'acceptent avec ou sans préfixe `netlab` ; `help`, `help <commande>`,
+  `exit`/`quit` et Ctrl+D quittent proprement. Ctrl+C annule la ligne ou la
+  commande en cours et rend la main au prompt. Les erreurs inattendues
+  n'affichent que le type d'exception, jamais son message brut.
+- La complétion Tab (stdlib `readline`) propose commandes, sous-commandes et
+  options dérivées de l'application Typer ; le préfixe `netlab` est normalisé
+  et `netlab <Tab>` propose les commandes de premier niveau.
+- L'historique est conservé dans `~/.netlab/cli_history` (mode `0600`, 500
+  dernières entrées, jamais créé sous root). Les réponses aux prompts ne sont
+  pas enregistrées ; les lignes commençant par un espace et les lignes
+  contenant une option sensible (`--password`, `--passwd`, `--passphrase`,
+  `--secret`, `--token`, `--api-key`/`--api_key`, `--community`) sont ignorées
+  par un filtre best-effort. L'historique reste en clair : n'y saisissez pas de
+  secret. Un fichier symbolique ou appartenant à un autre utilisateur est refusé.
+- Le pager `less -R` (`LESSSECURE=1`, sans shell) n'est utilisé que sur un TTY
+  complet, si `less` est présent et si la sortie dépasse la hauteur du terminal,
+  pour les seules commandes de consultation : `findings list|show|explain`,
+  `sentinel findings list|show`, `sentinel notifications list`,
+  `sentinel whitelist list`, `sentinel status` et `config show`. Tous les autres
+  cas (redirection, sortie courte, `less` absent, commande hors liste blanche)
+  affichent directement le résultat.
+- `NO_COLOR=1` (ou `TERM=dumb`/vide) supprime le rouge du prompt et les styles
+  ANSI de la bannière.
+
+### Désinstallation sans perte de données
+
+```bash
+pipx uninstall sentinelx
+```
+
+La désinstallation retire uniquement l'environnement pipx et le binaire
+`sentinelx-netlab`. Le répertoire `~/.netlab/` est conservé.
+
+### Privilèges Nmap (optionnel, action administrateur externe)
+
+`core/nmap_privileges.py` gère uniquement l'usage de `sudo` pour les commandes
+Nmap privilégiées et ne pose jamais aucune capability. Donner des capabilities
+à Nmap est une action d'administration système optionnelle, externe à
+SentinelX, à exécuter manuellement si vous le souhaitez :
+
+```bash
+sudo setcap cap_net_raw,cap_net_admin+eip "$(command -v nmap)"
+```
+
+SentinelX ne lance jamais `setcap`, ne demande jamais de mot de passe sudo et
+n'active aucun scan automatique.
+
+### Développement
+
+```bash
+python3 -m venv venv
+source venv/bin/activate
+pip install -e ".[dev]"
+pytest
+```
 
 ## VERIFY
 

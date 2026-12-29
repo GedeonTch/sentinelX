@@ -2,7 +2,8 @@
 01_recon/device_fingerprint.py — Device discovery and OS fingerprinting
 
 Pipeline step: DISCOVER
-Role: Identify active hosts on a network (IP, MAC, hostname, OS estimate).
+Role: Identify active hosts on a network (IP, MAC, hostname). OS detection
+      is a separate explicit pass.
 
 This module answers: "Who is on this network?"
 It does NOT scan ports — that is tcp_scan.py (#009).
@@ -17,11 +18,16 @@ Rules enforced here:
 - explanation = None (knowledge base populated in ticket #015)
 
 Nmap calls:
-    Pass 1 — ping scan    : nmap -sn -oX - <target>
-    Pass 2 — OS detection : nmap -O --osscan-guess -oX - <ip>  (per active host)
+    DISCOVER — host discovery : nmap -sn -oX - <target>
+        On IPv4 directly connected to a local interface:
+        nmap -sn -PR -n -oX - <target> (privileged ARP pass; MAC addresses
+        are read from the same XML).
+    OS detection (explicit --os / auto_scan opt-in only):
+        nmap -O --osscan-guess -oX - <ip>  (per active host, 60 s timeout)
 
-    On Linux, only the OS detection process is launched through sudo when
-    SentinelX is not root. The ping scan stays unprivileged.
+    On Linux, only the Nmap processes that need raw packets are launched
+    through sudo when SentinelX is not root. The Python process stays under
+    the invoking user.
 
 Confidence rules:
     CONFIRMED — host responded to ping AND MAC address confirmed
@@ -29,7 +35,9 @@ Confidence rules:
     POSSIBLE  — OS guessed by nmap with low accuracy, or inferred from TTL
 """
 
+import ipaddress
 import subprocess
+import sys
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from typing import List, Optional, Tuple
@@ -46,9 +54,9 @@ from core.finding import (
 )
 from core.logger import display
 from core.nmap_privileges import SudoUnavailable, build_nmap_command
-from core.process_control import run_process
-from core.target_validation import validate_target
-from rich.progress import Progress, SpinnerColumn, TextColumn, BarColumn, TaskProgressColumn
+from core.process_control import RawNmapResult, run_process, run_process_raw
+from core.target_validation import TargetValidationError, validate_target
+from rich.progress import Progress, SpinnerColumn, TextColumn
 
 
 # ---------------------------------------------------------------------------
@@ -64,18 +72,13 @@ class DiscoveryFailed(Exception):
 
 
 class FingerprintFindings(list):
-    """Host Findings plus the number of hosts whose OS scan failed.
+    """Host Findings returned by DISCOVER.
 
     Subclasses ``list`` so every existing caller keeps receiving the historic
-    ``List[Finding]`` contract. The pipeline reads
-    ``os_detection_failures`` to mark DISCOVER partial when an OS scan could
-    not run (for example when sudo is unavailable), while host discovery
-    itself remains valid.
+    ``List[Finding]`` contract. DISCOVER only reports discovered hosts;
+    optional OS detection is a separate explicit pass and never changes the
+    status of discovery.
     """
-
-    def __init__(self, findings=(), os_detection_failures: int = 0) -> None:
-        super().__init__(findings)
-        self.os_detection_failures = os_detection_failures
 
 
 def confirm_discovery(target: str) -> bool:
@@ -95,11 +98,13 @@ def confirm_discovery(target: str) -> bool:
 def fingerprint(
     target: str, session_id: str, auto_confirm: bool = False,
 ) -> FingerprintFindings:
-    """Discover active hosts on a target and fingerprint their OS.
+    """Discover active hosts on a target and build inventory Findings.
 
-    Performs two nmap passes:
-      1. Ping scan to find active hosts
-      2. OS detection on each active host
+    Runs the single DISCOVER pass (host discovery, with ARP when the IPv4
+    target is directly connected). Extracts IP, MAC address and hostname from
+    the discovery XML. OS detection is never started here: it belongs to the
+    explicit ``--os`` / auto_scan opt-in pass and keeps discovered hosts
+    without an OS guess.
 
     Asks for (y/n) confirmation before sending any network traffic,
     unless auto_confirm=True (used by netlab scan --yes pipeline).
@@ -110,10 +115,9 @@ def fingerprint(
         auto_confirm: If True, skip the (y/n) prompt. Default False.
 
     Returns:
-        FingerprintFindings: One Finding per active host, plus
-        ``os_detection_failures`` — the number of hosts whose OS scan could
-        not run. The object is a ``List[Finding]``. Empty when discovery
-        succeeds but no active hosts are found.
+        FingerprintFindings: One Finding per active host. The object is a
+        ``List[Finding]``. Empty when discovery succeeds but no active hosts
+        are found.
 
     Raises:
         DiscoveryCancelled: If the user refuses the discovery confirmation.
@@ -129,13 +133,13 @@ def fingerprint(
 
     display(f"[cyan]Découverte des hôtes en cours sur {target}...[/cyan]")
 
-    # Pass 1 — ping scan avec spinner
     with Progress(
         SpinnerColumn(),
-        TextColumn("[cyan]Pass 1/2 — Découverte des hôtes sur {task.description}...[/cyan]"),
+        TextColumn("[cyan]Découverte des hôtes sur {task.description}...[/cyan]"),
         transient=True,
     ) as progress:
         progress.add_task(target, total=None)
+        progress.refresh()
         ping_xml = _run_nmap_ping(target)
 
     if ping_xml is None:
@@ -147,53 +151,169 @@ def fingerprint(
         display(f"[yellow]Aucun hôte actif détecté sur {target}.[/yellow]")
         return FingerprintFindings()
 
-    display(f"[green]✓ Découverte terminée — {len(active_ips)} hôte(s) actif(s) trouvé(s).[/green]")
+    display(
+        f"[green]✓ Découverte terminée — {len(active_ips)} hôte(s) actif(s) trouvé(s).[/green]"
+    )
 
-    # Pass 2 — OS detection avec barre de progression
+    discovery_command = " ".join(_base_discovery_command(target))
     findings: List[Finding] = []
-    os_detection_failures = 0
-    with Progress(
-        SpinnerColumn(),
-        TextColumn("[cyan]{task.description}[/cyan]"),
-        BarColumn(),
-        TaskProgressColumn(),
-        transient=False,
-    ) as progress:
-        task = progress.add_task(
-            f"Pass 2/2 — Identification du système ({len(active_ips)} hôtes)",
-            total=len(active_ips),
+    for ip in active_ips:
+        host_findings = _parse_host(
+            ip=ip,
+            ping_xml=ping_xml,
+            os_xml=None,
+            session_id=session_id,
         )
-        for ip in active_ips:
-            progress.update(task, description=f"Pass 2/2 — Identification du système → {ip}")
-            try:
-                os_xml = _run_nmap_os(ip)
-            except DiscoveryFailed:
-                # Operational OS failure only: ping discovery remains valid.
-                os_xml = None
-            if os_xml is None:
-                os_detection_failures += 1
-                display(
-                    f"[yellow]Identification du système indisponible pour {ip} ; "
-                    "hôte conservé sans empreinte du système (aucun système déduit).[/yellow]"
-                )
-            elif not _has_os_match(os_xml):
-                display(
-                    f"[yellow]Aucune empreinte du système exploitable obtenue pour {ip} ; "
-                    "aucun système déduit.[/yellow]"
-                )
-            host_findings = _parse_host(
-                ip=ip,
-                ping_xml=ping_xml,
-                os_xml=os_xml,
-                session_id=session_id,
-            )
-            findings.extend(host_findings)
-            progress.advance(task)
+        for finding in host_findings:
+            finding.evidence.command = discovery_command
+        findings.extend(host_findings)
 
     display(f"[green]Identification des hôtes terminée — {len(findings)} résultat(s).[/green]")
-    return FingerprintFindings(
-        findings, os_detection_failures=os_detection_failures,
-    )
+    return FingerprintFindings(findings)
+
+
+# ---------------------------------------------------------------------------
+# Directly connected IPv4 detection (scope of ARP discovery)
+# ---------------------------------------------------------------------------
+
+_PROC_NET_ROUTE = "/proc/net/route"
+_SYS_CLASS_NET = "/sys/class/net"
+
+
+def _read_direct_ipv4_routes(
+    proc_route_path: str = _PROC_NET_ROUTE,
+    sys_class_net: str = _SYS_CLASS_NET,
+) -> List[ipaddress.IPv4Network]:
+    """Read directly connected IPv4 routes from Linux procfs/sysfs.
+
+    Only routes without a gateway on a non-loopback interface whose
+    operstate is not ``down`` are considered directly connected. Parsing is
+    deliberately pure file I/O: no subprocess is spawned, so a test replacing
+    the subprocess boundary cannot alter route classification.
+    """
+    try:
+        with open(proc_route_path, encoding="utf-8") as handle:
+            lines = handle.readlines()
+    except OSError:
+        return []
+
+    routes: List[ipaddress.IPv4Network] = []
+    for line in lines[1:]:
+        fields = line.split()
+        if len(fields) < 8:
+            continue
+        iface, dest_hex, gw_hex, flags_hex = fields[0], fields[1], fields[2], fields[3]
+        mask_hex = fields[7]
+        if not iface or iface == "lo" or iface == "lo0":
+            continue
+        if gw_hex != "00000000":
+            continue
+        try:
+            flags = int(flags_hex, 16)
+        except ValueError:
+            continue
+        # RTF_UP (0x1) without RTF_GATEWAY (0x2).
+        if not (flags & 0x1) or (flags & 0x2):
+            continue
+        if dest_hex == "00000000" and mask_hex == "00000000":
+            continue
+        try:
+            state_path = f"{sys_class_net}/{iface}/operstate"
+            with open(state_path, encoding="utf-8") as state_file:
+                state = state_file.read().strip().lower()
+            if state == "down":
+                continue
+        except OSError:
+            continue
+        try:
+            dest_bytes = int(dest_hex, 16).to_bytes(4, "little")
+            mask_bytes = int(mask_hex, 16).to_bytes(4, "little")
+            destination = ipaddress.IPv4Address(dest_bytes)
+            netmask = ipaddress.IPv4Address(mask_bytes)
+            network = ipaddress.IPv4Network(
+                (str(destination), str(netmask)), strict=False
+            )
+        except (ValueError, OverflowError):
+            continue
+        if network.network_address.is_loopback or network.prefixlen == 0:
+            continue
+        routes.append(network)
+    return routes
+
+
+def _direct_ipv4_routes() -> List[ipaddress.IPv4Network]:
+    """Return directly connected IPv4 networks of the local interfaces."""
+    if not sys.platform.startswith("linux"):
+        return []
+    return _read_direct_ipv4_routes()
+
+
+def _ipv4_scope_endpoints(
+    target: str,
+) -> Optional[Tuple[ipaddress.IPv4Address, ipaddress.IPv4Address]]:
+    """Return (first, last) IPv4 addresses covered by a validated target.
+
+    Returns None for IPv6, hostnames and anything that is not an IPv4 single
+    address, CIDR network or IPv4 range.
+    """
+    try:
+        canonical = validate_target(target)
+    except TargetValidationError:
+        return None
+    try:
+        address = ipaddress.ip_address(canonical)
+    except ValueError:
+        address = None
+    if isinstance(address, ipaddress.IPv4Address):
+        return address, address
+    if address is not None:
+        return None
+    try:
+        network = ipaddress.ip_network(canonical, strict=False)
+    except ValueError:
+        network = None
+    if isinstance(network, ipaddress.IPv4Network):
+        return network.network_address, network.broadcast_address
+    if "-" not in canonical:
+        return None
+    first, _, second = canonical.partition("-")
+    try:
+        start = ipaddress.IPv4Address(first)
+    except ValueError:
+        return None
+    try:
+        end = ipaddress.IPv4Address(second)
+    except ValueError:
+        if not second.isdigit():
+            return None
+        prefix = first.rsplit(".", 1)[0]
+        try:
+            end = ipaddress.IPv4Address(f"{prefix}.{int(second)}")
+        except ValueError:
+            return None
+    return start, end
+
+
+def _is_directly_connected_ipv4(target: str) -> bool:
+    """Return whether target is IPv4 on a directly connected local network.
+
+    RFC1918 private addresses alone never force ARP: the decision follows the
+    real local route table. A CIDR network must fit entirely inside a direct
+    route (a supernet spanning beyond the interface network is not local).
+    IPv6, hostnames and routed/remote targets keep the unprivileged method.
+    """
+    scope = _ipv4_scope_endpoints(target)
+    if scope is None:
+        return False
+    start, end = scope
+    for route in _direct_ipv4_routes():
+        if not isinstance(route, ipaddress.IPv4Network):
+            route = ipaddress.ip_network(str(route), strict=False)
+        if not isinstance(route, ipaddress.IPv4Network):
+            continue
+        if start in route and end in route:
+            return True
+    return False
 
 
 # ---------------------------------------------------------------------------
@@ -201,9 +321,22 @@ def fingerprint(
 # ---------------------------------------------------------------------------
 
 
-def build_discovery_command(target: str) -> List[str]:
-    """Build the exact nmap argv of the ping/discovery pass (``-sn``)."""
+def _base_discovery_command(target: str) -> List[str]:
+    """Return the intended Nmap argv before any sudo prefix decision."""
+    if _is_directly_connected_ipv4(target):
+        return ["nmap", "-sn", "-PR", "-n", "-oX", "-", target]
     return ["nmap", "-sn", "-oX", "-", target]
+
+
+def build_discovery_command(target: str) -> List[str]:
+    """Build the exact nmap argv of the host discovery pass (``-sn``).
+
+    On a directly connected IPv4 target, ARP discovery (``-PR``) needs raw
+    privileges: only this Nmap process is prefixed with ``sudo`` when needed.
+    Raises ``SudoUnavailable`` when sudo is required but cannot be found.
+    """
+    privileged = _is_directly_connected_ipv4(target)
+    return build_nmap_command(_base_discovery_command(target), privileged=privileged)
 
 
 def build_os_command(ip: str) -> List[str]:
@@ -278,7 +411,6 @@ def discovery_with_context(
     """
     from datetime import datetime, timezone
 
-    from core.process_control import run_process_raw
     from core.scan_adapters import (
         ContextIdentity,
         ScanRun,
@@ -294,10 +426,31 @@ def discovery_with_context(
             display("[yellow]Découverte des hôtes annulée.[/yellow]")
             raise DiscoveryCancelled("User cancelled host discovery")
 
-    argv = build_discovery_command(target)
+    try:
+        argv = build_discovery_command(target)
+        raw_launch_error = None
+    except SudoUnavailable as exc:
+        display(
+            "[red]Découverte ARP privilégiée impossible : sudo est requis mais "
+            f"indisponible ({exc}).[/red]"
+        )
+        argv = _base_discovery_command(target)
+        raw_launch_error = "SudoUnavailable"
     invocation = invocation_from_argv(argv, targets=(target,))
     started_at = datetime.now(timezone.utc)
-    raw = run_process_raw(argv, timeout, should_stop=should_stop)
+    if raw_launch_error is not None:
+        raw = RawNmapResult(
+            argv_redacted=tuple(argv),
+            returncode=None,
+            stdout="",
+            stderr_redacted="",
+            timed_out=False,
+            cancelled=False,
+            launch_error=raw_launch_error,
+            duration=0.0,
+        )
+    else:
+        raw = run_process_raw(argv, timeout, should_stop=should_stop)
     finished_at = datetime.now(timezone.utc)
     run = ScanRun(invocation=invocation, raw=raw)
     certificate = certify_host_run(raw, invocation)
@@ -359,7 +512,6 @@ def os_with_context(
     """
     from datetime import datetime, timezone
 
-    from core.process_control import run_process_raw
     from core.scan_adapters import (
         ContextIdentity,
         ScanRun,
@@ -478,11 +630,13 @@ def run_os_detection(ip: str) -> Optional[str]:
 # ---------------------------------------------------------------------------
 
 def _run_nmap_ping(target: str, should_stop=None) -> Optional[str]:
-    """Run a ping scan on a target and return raw XML output.
+    """Run the host discovery scan on a target and return raw XML output.
 
-    Command: nmap -sn -oX - <target>
-
-    The ping scan needs no raw-packet privilege: it is never run through sudo.
+    Command on a routed/remote or IPv6 target: nmap -sn -oX - <target>
+    Command on a directly connected IPv4 target:
+        nmap -sn -PR -n -oX - <target> (through sudo on Linux non-root).
+    ARP discovery returns IP, MAC and hostname in the same XML pass. A missing
+    sudo is an explicit failure: never an empty successful discovery.
 
     Args:
         target: IP or CIDR range.
@@ -492,7 +646,14 @@ def _run_nmap_ping(target: str, should_stop=None) -> Optional[str]:
     Returns:
         str: Raw XML string from nmap, or None on error.
     """
-    cmd = ["nmap", "-sn", "-oX", "-", target]
+    try:
+        cmd = build_discovery_command(target)
+    except SudoUnavailable as exc:
+        display(
+            "[red]Découverte ARP privilégiée impossible : sudo est requis mais "
+            f"indisponible ({exc}).[/red]"
+        )
+        return None
     return _run_nmap(cmd, should_stop=should_stop)
 
 
@@ -587,22 +748,7 @@ def _parse_active_hosts(xml_output: str) -> List[str]:
     Returns:
         List[str]: IP addresses of active hosts.
     """
-    try:
-        root = ET.fromstring(xml_output)
-    except ET.ParseError as exc:
-        display("[red]Failed to parse nmap XML output.[/red]")
-        raise DiscoveryFailed("Invalid nmap XML output") from exc
-
-    active = []
-    for host in root.findall("host"):
-        status = host.find("status")
-        if status is not None and status.get("state") == "up":
-            addr = host.find("address[@addrtype='ipv4']")
-            if addr is not None:
-                ip = addr.get("addr", "")
-                if ip:
-                    active.append(ip)
-    return active
+    return [ip for ip, _mac, _hostname in _parse_active_hosts_detailed(xml_output)]
 
 
 def _host_address_details(host: ET.Element) -> Tuple[str, str, str]:
@@ -706,9 +852,12 @@ def _parse_host(
         # exposed in the evidence instead of overwriting Finding.confidence.
         raw_evidence += f"\n[os-confidence]\n{os_confidence.name.lower()}"
 
+    evidence_command = f"nmap -sn -oX - {ip}"
+    if os_xml:
+        evidence_command += f" && nmap -O --osscan-guess -oX - {ip}"
     evidence = Evidence(
         raw=raw_evidence,
-        command=f"nmap -sn -oX - {ip} && nmap -O --osscan-guess -oX - {ip}",
+        command=evidence_command,
     )
 
     # Finding.confidence describes the observed subject: the host answered the

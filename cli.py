@@ -34,6 +34,12 @@ from rich.table import Table
 from rich.text import Text
 
 from core.dependencies import (
+    ENUM4LINUX_NG_TOOL_NAME,
+    STATUS_AVAILABLE,
+    STATUS_DEPENDENCIES_MISSING,
+    STATUS_INVALID,
+    STATUS_NOT_EXECUTABLE,
+    STATUS_NOT_FOUND,
     DependencyCheck,
     FunctionCheck,
     check_environment,
@@ -41,6 +47,9 @@ from core.dependencies import (
     check_optional_tools,
     check_status,
     environment_ready,
+    inspect_enum4linux_ng,
+    save_enum4linux_ng_user_path,
+    validate_enum4linux_ng_user_path,
 )
 from core.finding import (
     Category,
@@ -85,7 +94,13 @@ if TYPE_CHECKING:
 # Version
 # ---------------------------------------------------------------------------
 
-VERSION = "0.1.0-dev"
+from importlib.metadata import PackageNotFoundError as _PackageNotFoundError
+from importlib.metadata import version as _pkg_version
+
+try:
+    VERSION: str = _pkg_version("sentinelx")
+except _PackageNotFoundError:
+    VERSION = "0.1.0-dev"
 
 # ---------------------------------------------------------------------------
 # Pipeline result — in-memory scan status (no new DB table needed)
@@ -171,6 +186,46 @@ class PipelineResult:
         return 0
 
 
+def _persist_scan_run_detail(
+    session_id: str,
+    result: PipelineResult,
+    ip: str,
+    phase: str,
+    phase_result,
+) -> None:
+    """Persist the honest proof row of one real scanner execution (D-8).
+
+    No row is written when no phase result exists: an absent execution stays
+    UNKNOWN instead of being replaced by a fabricated proof.
+    """
+    if phase_result is None:
+        return
+    result.phase_results.append(phase_result)
+    try:
+        from core.database import save_scan_run_detail
+
+        save_scan_run_detail(
+            session_id,
+            target_ip=ip,
+            phase=phase,
+            protocol=phase_result.protocol.value,
+            run_ref=phase_result.run_ref,
+            completeness=phase_result.completeness.value,
+            argv_redacted=shlex.join(phase_result.invoked_argv),
+            returncode=phase_result.process_rc,
+            scope_signature=phase_result.scope_signature,
+            defect_reasons=",".join(defect_summary(phase_result.defects)),
+            timed_out=phase_result.timed_out,
+            cancelled=phase_result.cancelled,
+            launch_error=phase_result.launch_error,
+        )
+    except Exception as exc:
+        # Proof persistence must not turn a completed scan into a failure,
+        # but it must stay observable.
+        display(f"[yellow]Warning: scan proof could not be stored for "
+                f"{escape(ip)} ({phase}): {escape(str(exc))}[/yellow]")
+
+
 # ---------------------------------------------------------------------------
 # App + sub-apps
 # ---------------------------------------------------------------------------
@@ -254,12 +309,14 @@ sentinel_app = typer.Typer(
 report_app   = typer.Typer(help="Generate reports from a session.")
 cleanup_app  = typer.Typer(help="Clean up lab artifacts and old sessions.")
 config_app   = typer.Typer(help="Read and write NetLab configuration.")
+tools_app    = typer.Typer(help="Manage external tool locations (user configuration).")
 
 app.add_typer(findings_app, name="findings")
 app.add_typer(sentinel_app, name="sentinel")
 app.add_typer(report_app,   name="report")
 app.add_typer(cleanup_app,  name="cleanup")
 app.add_typer(config_app,   name="config")
+app.add_typer(tools_app,    name="tools")
 
 
 # ---------------------------------------------------------------------------
@@ -293,6 +350,7 @@ def doctor() -> None:
     checks = check_environment()
     _render_doctor_report(checks)
     _render_function_report(check_functions())
+    _render_managed_external_tools(inspect_enum4linux_ng())
     _render_optional_tools(check_optional_tools())
     if not environment_ready(checks):
         display(
@@ -344,6 +402,95 @@ def _function_status_markup(status: str) -> str:
         "INDÉTERMINÉ": "[cyan]INDÉTERMINÉ[/cyan]",
     }
     return mapping.get(status, "[red]INDISPONIBLE[/red]")
+
+
+def _managed_tool_example_path(resolution) -> str:
+    """Return a safe example launcher path for the guidance message."""
+    default = "~/enum4linux-ng/enum4linux-ng.py"
+    effective = resolution.effective_path or resolution.configured_path or ""
+    if effective.endswith(".py"):
+        # Never suggest a Python file that the diagnostic already rejected.
+        return "/chemin/vers/enum4linux-ng.py"
+    return default
+
+
+def _render_tool_guidance(resolution) -> None:
+    """Show a short, status-specific remediation message (no auto-install)."""
+    if resolution.status == STATUS_AVAILABLE:
+        return
+    example = _managed_tool_example_path(resolution)
+    if resolution.status == STATUS_NOT_FOUND:
+        lines = [
+            "",
+            "Pour indiquer à SentinelX où se trouve cet outil déjà installé :",
+            "",
+            "  netlab tools set-path enum4linux-ng /chemin/vers/enum4linux-ng.py",
+            "",
+            "Cette commande déclare un outil déjà installé ; elle ne l'installe pas.",
+            "",
+            "Exemple :",
+            f"  netlab tools set-path enum4linux-ng {example}",
+            "",
+            "Puis relance :",
+            "  netlab doctor",
+        ]
+    elif resolution.status == STATUS_NOT_EXECUTABLE:
+        lines = [
+            "",
+            "Le fichier trouvé n'est pas exécutable ; SentinelX ne modifie pas les permissions.",
+            "",
+            "Déclarez un autre launcher exécutable, par exemple le script Python .py :",
+            "",
+            f"  netlab tools set-path enum4linux-ng {example}",
+            "",
+            "Puis relance :",
+            "  netlab doctor",
+        ]
+    elif resolution.status == STATUS_INVALID:
+        lines = [
+            "",
+            "Chemin configuré invalide. Indiquez un chemin valide vers l'outil :",
+            "",
+            "  netlab tools set-path enum4linux-ng /chemin/vers/enum4linux-ng.py",
+            "",
+            "Cette commande déclare un outil déjà installé ; elle ne l'installe pas.",
+            "",
+            "Puis relance :",
+            "  netlab doctor",
+        ]
+    elif resolution.status == STATUS_DEPENDENCIES_MISSING:
+        detail = resolution.detail or "module Python requis introuvable"
+        lines = [
+            "",
+            f"Dépendances Python manquantes : {detail}.",
+            "",
+            "netlab tools set-path ne télécharge ni n'installe aucune dépendance.",
+            "",
+            "Installez ces dépendances dans l'environnement de l'outil, puis relance :",
+            "  netlab doctor",
+        ]
+    else:
+        lines = []
+    for line in lines:
+        display(Text(line))
+
+
+def _render_managed_external_tools(resolution) -> None:
+    """Render the enum4linux-ng resolution state used by doctor and smb_enum."""
+    if resolution.available:
+        display(Text(f"[OK] {ENUM4LINUX_NG_TOOL_NAME}"))
+    else:
+        display(Text(f"[KO] {ENUM4LINUX_NG_TOOL_NAME} — {resolution.status_label}"))
+    if resolution.configured_path:
+        display(Text(f"    Configured Path : {resolution.configured_path}"))
+    display(Text(f"    Source : {resolution.source_label}"))
+    display(Text(f"    Path   : {resolution.effective_path or '—'}"))
+    if resolution.interpreter:
+        display(Text(f"    Interpreter : {resolution.interpreter}"))
+    display(Text(f"    Status : {resolution.status_label}"))
+    if resolution.detail:
+        display(Text(f"    Detail : {resolution.detail}"))
+    _render_tool_guidance(resolution)
 
 
 def _render_optional_tools(items) -> None:
@@ -1172,6 +1319,7 @@ def auto_scan(
     from core.database import (
         SCAN_OUTCOME_CANCELLED as _OC_CANCELLED,
         SCAN_OUTCOME_COMPLETED as _OC_COMPLETED,
+        SCAN_OUTCOME_EMPTY as _OC_EMPTY,
         SCAN_OUTCOME_FAILED as _OC_FAILED,
         save_findings as _save_deep,
         save_scan_outcome as _save_outcome,
@@ -1201,6 +1349,14 @@ def auto_scan(
             if all(getattr(g, "id", None) != f.id for g in all_findings):
                 all_findings.append(f)
 
+    # Hosts without open TCP ports have nothing to rescan: CL-08 records an
+    # explicit EMPTY outcome independently of the consent given for other hosts.
+    open_ports_by_ip = _extract_open_ports(all_findings)
+    svc_targets = [ip for ip in active_ips if open_ports_by_ip.get(ip)]
+    for ip in active_ips:
+        if not open_ports_by_ip.get(ip):
+            _record_deep(ip, "services_detection", _OC_EMPTY)
+
     # Step 3 — propose service detection (-sV). typer.confirm() raises
     # typer.Abort on Ctrl-C and when stdin is not a TTY: the non-interactive
     # mode therefore stops here with exit 130 unless --yes was given.
@@ -1211,12 +1367,12 @@ def auto_scan(
         )
     except (KeyboardInterrupt, typer.Abort):
         display("[yellow]Auto scan interrompu au prompt -sV.[/yellow]")
+        for ip in svc_targets:
+            _record_deep(ip, "services_detection", _OC_CANCELLED)
         result.add("services_detection", "cancelled", "interrupted at -sV prompt")
         _render_scan_summary(result, all_findings)
         raise typer.Exit(code=130) from None
 
-    open_ports_by_ip = _extract_open_ports(all_findings)
-    svc_targets = [ip for ip in active_ips if open_ports_by_ip.get(ip)]
     if svc_accepted and not svc_targets:
         result.add("services_detection", "empty", "no open TCP ports to rescan")
     elif svc_accepted:
@@ -1227,12 +1383,17 @@ def auto_scan(
         svc_findings: List[Finding] = []
         for ip in svc_targets:
             try:
-                svc_findings.extend(run_service_detection_pass(
+                svc_host_findings = run_service_detection_pass(
                     ip, result.session_id,
                     open_ports=open_ports_by_ip[ip],
                     profile=profile,
                     auto_confirm=True,
-                ))
+                )
+                svc_findings.extend(svc_host_findings)
+                _persist_scan_run_detail(
+                    result.session_id, result, ip, "services_detection",
+                    getattr(svc_host_findings, "phase_result", None),
+                )
                 svc_ok += 1
                 _record_deep(ip, "services_detection", _OC_COMPLETED)
             except _SvcFailed:
@@ -1273,6 +1434,8 @@ def auto_scan(
             failed_hosts=svc_failed_hosts,
         )
     else:
+        for ip in svc_targets:
+            _record_deep(ip, "services_detection", _OC_CANCELLED)
         result.add("services_detection", "cancelled", "user declined")
 
     # Step 4 — propose OS detection (-O), always independently of step 3.
@@ -1283,6 +1446,8 @@ def auto_scan(
         )
     except (KeyboardInterrupt, typer.Abort):
         display("[yellow]Auto scan interrompu au prompt -O.[/yellow]")
+        for ip in active_ips:
+            _record_deep(ip, "os_detection", _OC_CANCELLED)
         result.add("os_detection", "cancelled", "interrupted at -O prompt")
         _render_scan_summary(result, all_findings)
         raise typer.Exit(code=130) from None
@@ -1315,6 +1480,8 @@ def auto_scan(
             failed_hosts=os_failed_hosts,
         )
     else:
+        for ip in active_ips:
+            _record_deep(ip, "os_detection", _OC_CANCELLED)
         result.add("os_detection", "cancelled", "user declined")
 
     # Step 5 — final summary over the merged, re-scored Finding collection:
@@ -1404,13 +1571,25 @@ def _merge_service_versions(
         svc = svc_map.get((f.target_ip, f.target_port))
         if svc is None:
             continue
-        new_version = svc.service_version or ""
+        new_version = svc.service_version or f.service_version
         new_name = svc.target_service or f.target_service
         new_confidence = max(f.confidence, svc.confidence)
+        merged_attrs = {
+            "service_product": svc.service_product or f.service_product,
+            "service_raw_version": svc.service_raw_version or f.service_raw_version,
+            "service_extrainfo": svc.service_extrainfo or f.service_extrainfo,
+            "service_tunnel": svc.service_tunnel or f.service_tunnel,
+            "service_method": svc.service_method or f.service_method,
+            "service_conf": svc.service_conf or f.service_conf,
+            "service_cpes": (
+                list(svc.service_cpes) if svc.service_cpes else list(f.service_cpes)
+            ),
+        }
         if (
             new_version == f.service_version
             and new_name == f.target_service
             and new_confidence == f.confidence
+            and all(getattr(f, key) == value for key, value in merged_attrs.items())
         ):
             continue
         replacement = dataclasses.replace(
@@ -1418,6 +1597,7 @@ def _merge_service_versions(
             target_service=new_name,
             service_version=new_version,
             confidence=new_confidence,
+            **merged_attrs,
         )
         base_findings[i] = replacement
         updated.append(replacement)
@@ -1519,7 +1699,8 @@ def _run_pipeline(
     target = validate_target(target)
 
     from core.database import (
-        SCAN_OUTCOME_CANCELLED, SCAN_OUTCOME_COMPLETED, SCAN_OUTCOME_FAILED,
+        SCAN_OUTCOME_CANCELLED, SCAN_OUTCOME_COMPLETED, SCAN_OUTCOME_EMPTY,
+        SCAN_OUTCOME_FAILED,
         close_session, init_db, save_findings, save_scan_outcome, save_session,
         update_finding_risk_score, get_findings,
     )
@@ -1566,37 +1747,8 @@ def _run_pipeline(
     result.add("session", "ok", f"Session {session_id}")
 
     def record_run_detail(ip: str, phase: str, phase_result) -> None:
-        """Persist the honest proof row of one real scanner execution (D-8).
-
-        No row is written when no phase result exists: an absent execution
-        stays UNKNOWN instead of being replaced by a fabricated proof.
-        """
-        if phase_result is None:
-            return
-        result.phase_results.append(phase_result)
-        try:
-            from core.database import save_scan_run_detail
-
-            save_scan_run_detail(
-                session_id,
-                target_ip=ip,
-                phase=phase,
-                protocol=phase_result.protocol.value,
-                run_ref=phase_result.run_ref,
-                completeness=phase_result.completeness.value,
-                argv_redacted=shlex.join(phase_result.invoked_argv),
-                returncode=phase_result.process_rc,
-                scope_signature=phase_result.scope_signature,
-                defect_reasons=",".join(defect_summary(phase_result.defects)),
-                timed_out=phase_result.timed_out,
-                cancelled=phase_result.cancelled,
-                launch_error=phase_result.launch_error,
-            )
-        except Exception as exc:
-            # Proof persistence must not turn a completed scan into a failure,
-            # but it must stay observable.
-            display(f"[yellow]Warning: scan proof could not be stored for "
-                    f"{escape(ip)} ({phase}): {escape(str(exc))}[/yellow]")
+        """Persist one real scanner execution proof for this session."""
+        _persist_scan_run_detail(session_id, result, ip, phase, phase_result)
 
     def record_outcome(ip: str, module: str, outcome: str, open_ports: int = 0) -> None:
         """Persist how one scan module ended for one machine (T20)."""
@@ -1625,20 +1777,7 @@ def _run_pipeline(
                     key=_host_sort_key,
                 )
                 result.active_ips = active_ips
-                os_detection_failures = int(
-                    getattr(host_findings, "os_detection_failures", 0) or 0
-                )
-                if os_detection_failures:
-                    # The machine list is complete (discover_status stays OK),
-                    # but missing OS fingerprints make the step partial: the
-                    # scan must not be presented as fully successful.
-                    result.add(
-                        "discover", "partial",
-                        f"{len(active_ips)} host(s) found; OS detection "
-                        f"unavailable for {os_detection_failures} host(s)",
-                    )
-                else:
-                    result.add("discover", "ok", f"{len(active_ips)} host(s) found")
+                result.add("discover", "ok", f"{len(active_ips)} host(s) found")
             else:
                 discover_status = "EMPTY"
                 result.add("discover", "empty", "EMPTY: discovery succeeded with 0 hosts")
@@ -1812,6 +1951,11 @@ def _run_pipeline(
             svc_ok, svc_fail, svc_failed_hosts = 0, 0, []
             open_ports_by_ip = _extract_open_ports(all_tcp_findings)
             svc_targets = [ip for ip in active_ips if open_ports_by_ip.get(ip)]
+            # CL-08: a host with no open TCP port has nothing to rescan and is
+            # recorded as EMPTY, whether or not other hosts are probed.
+            for ip in active_ips:
+                if not open_ports_by_ip.get(ip):
+                    record_outcome(ip, "services_detection", SCAN_OUTCOME_EMPTY)
             if not svc_targets:
                 result.add("services_detection", "empty", "no open TCP ports to rescan")
             else:
@@ -1827,17 +1971,24 @@ def _run_pipeline(
                         record_outcome(ip, "services_detection", SCAN_OUTCOME_CANCELLED)
                     raise
                 if not svc_accepted:
+                    for ip in svc_targets:
+                        record_outcome(ip, "services_detection", SCAN_OUTCOME_CANCELLED)
                     result.add("services_detection", "cancelled", "user cancelled")
                 else:
                     svc_findings: List[Finding] = []
                     for ip in svc_targets:
                         try:
-                            svc_findings.extend(run_service_detection_pass(
+                            svc_host_findings = run_service_detection_pass(
                                 ip, session_id,
                                 open_ports=open_ports_by_ip[ip],
                                 profile=profile,
                                 auto_confirm=True,
-                            ))
+                            )
+                            svc_findings.extend(svc_host_findings)
+                            record_run_detail(
+                                ip, "services_detection",
+                                getattr(svc_host_findings, "phase_result", None),
+                            )
                             svc_ok += 1
                             record_outcome(ip, "services_detection", SCAN_OUTCOME_COMPLETED)
                         except _TcpScanFailed:
@@ -3731,7 +3882,15 @@ def config_set(
     value: str = typer.Argument(..., help="Config value."),
 ) -> None:
     """Set a configuration value."""
-    _write_config(key, value)
+    from core import storage_paths
+
+    try:
+        _write_config(key, value)
+    except (storage_paths.RootOperationRefused,
+            storage_paths.StoragePermissionError,
+            storage_paths.StoragePathError) as exc:
+        display(f"[red]Configuration refusée :[/red] {exc}")
+        raise typer.Exit(code=1) from None
     display(f"[green]Config updated:[/green] {key} = {value}")
 
 
@@ -3748,6 +3907,61 @@ def config_show() -> None:
     for key, value in config.items():
         table.add_row(str(key), str(value))
     display(table)
+
+
+# ---------------------------------------------------------------------------
+# netlab tools
+# ---------------------------------------------------------------------------
+
+@tools_app.command("show")
+def tools_show() -> None:
+    """Display the configured and effective location of managed tools."""
+    resolution = inspect_enum4linux_ng()
+    display(Text("Managed External Tools"))
+    display(Text(""))
+    display(Text(ENUM4LINUX_NG_TOOL_NAME))
+    display(Text(f"  Configured Path : {resolution.configured_path or '—'}"))
+    display(Text(f"  Effective Path  : {resolution.effective_path or '—'}"))
+    if resolution.interpreter:
+        display(Text(f"  Interpreter     : {resolution.interpreter}"))
+    display(Text(f"  Source          : {resolution.source_label}"))
+    display(Text(f"  Status          : {resolution.status_label}"))
+    if resolution.detail:
+        display(Text(f"  Detail          : {resolution.detail}"))
+
+
+@tools_app.command("set-path")
+def tools_set_path(
+    tool: str = typer.Argument(..., help="Managed tool name (enum4linux-ng)."),
+    path: str = typer.Argument(..., help="Path to the existing tool installation."),
+) -> None:
+    """Validate and persist the user path of a managed external tool."""
+    if tool != ENUM4LINUX_NG_TOOL_NAME:
+        display(Text(
+            f"Unknown managed tool: {tool}. Supported: {ENUM4LINUX_NG_TOOL_NAME}",
+            style="red",
+        ))
+        raise typer.Exit(code=1)
+    resolution = validate_enum4linux_ng_user_path(path)
+    if not resolution.available or resolution.effective_path is None:
+        display(Text(f"Cannot configure {tool}: {resolution.status_label}", style="red"))
+        if resolution.effective_path:
+            display(Text(f"  Checked Path : {resolution.effective_path}"))
+        if resolution.detail:
+            display(Text(f"  Detail : {resolution.detail}"))
+        display(Text("Configuration not modified.", style="yellow"))
+        raise typer.Exit(code=1)
+    try:
+        save_enum4linux_ng_user_path(resolution.effective_path)
+    except Exception as exc:
+        display(Text(f"Could not save configuration: {exc}", style="red"))
+        raise typer.Exit(code=1) from None
+    display(Text(f"Path saved for {tool}"))
+    display(Text(f"  Configured Path : {resolution.effective_path}"))
+    if resolution.interpreter:
+        display(Text(f"  Interpreter     : {resolution.interpreter}"))
+    display(Text("  Source          : USER CONFIGURATION"))
+    display(Text("  Status          : AVAILABLE"))
 
 
 # ---------------------------------------------------------------------------
@@ -3777,6 +3991,89 @@ def _format_sentinelx_score(value: Optional[float]) -> str:
     return f"{value:.1f}" if value is not None else "—"
 
 
+def _structured_service_attributes(finding: object) -> list[tuple[str, str]]:
+    """Return the observed Nmap service attributes as ordered (label, value).
+
+    Missing attributes are returned as empty strings so callers can decide
+    whether to render an em-dash or omit the cell; no value is ever invented.
+    ``version`` reads only ``service_raw_version``: a product name is never
+    presented as a version.
+    """
+    cpes = [
+        str(cpe) for cpe in (getattr(finding, "service_cpes", None) or [])
+        if str(cpe).strip()
+    ]
+    return [
+        ("product", getattr(finding, "service_product", "") or ""),
+        ("version", getattr(finding, "service_raw_version", "") or ""),
+        ("extrainfo", getattr(finding, "service_extrainfo", "") or ""),
+        ("tunnel", getattr(finding, "service_tunnel", "") or ""),
+        ("method", getattr(finding, "service_method", "") or ""),
+        ("conf", getattr(finding, "service_conf", "") or ""),
+        ("CPE", ", ".join(cpes)),
+    ]
+
+
+def _has_structured_service_attributes(finding: object) -> bool:
+    return any(value for _, value in _structured_service_attributes(finding))
+
+
+def _legacy_service_version(finding: object) -> str:
+    """Return the historical ``service_version`` when no structured field exists.
+
+    Old Findings stored one combined display string in ``service_version``.
+    New Findings keep product, raw version and extrainfo in dedicated columns
+    and ``service_version`` is only a derived summary. When the historical
+    string cannot be split reliably it is kept under a neutral label and is
+    never interpreted as a real version.
+    """
+    value = (getattr(finding, "service_version", "") or "").strip()
+    if not value:
+        return ""
+    attrs = dict(_structured_service_attributes(finding))
+    if attrs["product"] or attrs["version"] or attrs["extrainfo"]:
+        return ""
+    return value
+
+
+def _structured_service_label(label: str) -> str:
+    """Human label for one structured Nmap attribute (canonical keys kept)."""
+    return {
+        "version": "Version",
+        "extrainfo": "Extrainfo",
+        "conf": "Conf",
+        "CPE": "CPE",
+    }.get(label, label.capitalize())
+
+
+def _format_service_version_cell(finding: object) -> str:
+    """Format the wide-table Product/Version cell without truncating values.
+
+    Product comes only from ``service_product`` and Version only from
+    ``service_raw_version``. Historical ``service_version`` values are kept
+    under a neutral Legacy service label rather than guessed into either field.
+    """
+    attrs = dict(_structured_service_attributes(finding))
+    legacy = _legacy_service_version(finding)
+    if _has_structured_service_attributes(finding):
+        lines = [
+            "Product:",
+            escape(attrs["product"] or "—"),
+            "Version:",
+            escape(attrs["version"] or "—"),
+        ]
+        for label, value in _structured_service_attributes(finding):
+            if label in ("product", "version") or not value:
+                continue
+            lines.append(f"{_structured_service_label(label)}: {escape(value)}")
+        if legacy:
+            lines.extend(["Legacy service:", escape(legacy)])
+        return "\n".join(lines)
+    if legacy:
+        return f"Legacy service:\n{escape(legacy)}"
+    return "—"
+
+
 def _render_findings_table(findings: list) -> None:
     from core.finding import format_finding_id
 
@@ -3795,7 +4092,7 @@ def _render_findings_table(findings: list) -> None:
     table.add_column("Module", overflow="fold")
     table.add_column("Target", overflow="fold")
     table.add_column("Service", overflow="fold")
-    table.add_column("Version", overflow="fold")
+    table.add_column("Product / Version", overflow="fold")
     table.add_column("CVE(s)", min_width=15, overflow="fold")
     table.add_column("CVSS max (external)", no_wrap=True)
     table.add_column("Status")
@@ -3809,7 +4106,7 @@ def _render_findings_table(findings: list) -> None:
             escape(f.module),
             escape(f"{f.target_ip}:{f.target_port}" if f.target_port else f.target_ip),
             escape(f.target_service or "—"),
-            escape(f.service_version or "—"),
+            _format_service_version_cell(f),
             escape(", ".join(f.cve_refs)) if f.cve_refs else "—",
             _format_cvss_max(f.cvss_score),
             f.status.value,
@@ -3930,10 +4227,31 @@ def _render_findings_compact(findings: List[Finding], *, include_target: bool,
             f"Status: {f.status.value}"
         )
         cves = escape(", ".join(f.cve_refs)) if f.cve_refs else "—"
+        attrs = dict(_structured_service_attributes(f))
+        legacy = _legacy_service_version(f)
         display(
-            f"    Version: {escape(f.service_version or '—')}  |  "
+            f"    Product: {escape(attrs['product'] or '—')}  |  "
+            f"Version: {escape(attrs['version'] or '—')}  |  "
             f"CVE(s): {cves}"
         )
+        if legacy:
+            display(f"    Legacy service: {escape(legacy)}")
+        if _has_structured_service_attributes(f):
+            extras = [
+                (label, value)
+                for label, value in _structured_service_attributes(f)
+                if label not in ("product", "version")
+            ]
+            first_line = "  |  ".join(
+                f"{_structured_service_label(label)}: {escape(value or '—')}"
+                for label, value in extras[:2]
+            )
+            second_line = "  |  ".join(
+                f"{_structured_service_label(label)}: {escape(value or '—')}"
+                for label, value in extras[2:]
+            )
+            display(f"    {first_line}")
+            display(f"    {second_line}")
         display(
             f"    CVSS max (external): {_format_cvss_max(f.cvss_score)}  |  "
             f"Score (SentinelX): {_format_sentinelx_score(f.risk_score)}"
@@ -3971,7 +4289,7 @@ def _render_security_findings_table(findings: List[Finding]) -> None:
     table.add_column("Module", overflow="fold")
     table.add_column("Port")
     table.add_column("Service", overflow="fold")
-    table.add_column("Version", overflow="fold")
+    table.add_column("Product / Version", overflow="fold")
     table.add_column("CVE(s)", min_width=15, overflow="fold")
     table.add_column("CVSS max (external)", no_wrap=True)
     table.add_column("Status")
@@ -3985,7 +4303,7 @@ def _render_security_findings_table(findings: List[Finding]) -> None:
             escape(f.module),
             str(f.target_port) if f.target_port is not None else "—",
             escape(f.target_service or "—"),
-            escape(f.service_version or "—"),
+            _format_service_version_cell(f),
             escape(", ".join(f.cve_refs)) if f.cve_refs else "—",
             _format_cvss_max(f.cvss_score),
             f.status.value,
@@ -4044,11 +4362,29 @@ def _format_evidence_raw(raw: Optional[str]) -> str:
 def _render_finding_detail(finding: object) -> None:
     from core.finding import Finding, format_finding_id
     f: Finding = finding  # type: ignore
+    service_attrs = dict(_structured_service_attributes(f))
+    legacy = _legacy_service_version(f)
+    service_lines = [
+        f"[bold]Service:[/bold]    {escape(f.target_service or '—')}",
+    ]
+    if legacy:
+        service_lines.append(
+            f"[bold]Legacy service:[/bold] {escape(legacy)}"
+        )
+    service_lines.extend([
+        f"[bold]Product:[/bold]    {escape(service_attrs['product'] or '—')}",
+        f"[bold]Version:[/bold]    {escape(service_attrs['version'] or '—')}",
+        f"[bold]Extrainfo:[/bold]  {escape(service_attrs['extrainfo'] or '—')}",
+        f"[bold]Tunnel:[/bold]     {escape(service_attrs['tunnel'] or '—')}",
+        f"[bold]Method:[/bold]     {escape(service_attrs['method'] or '—')}",
+        f"[bold]Conf:[/bold]       {escape(service_attrs['conf'] or '—')}",
+        f"[bold]CPE:[/bold]        {escape(service_attrs['CPE'] or '—')}",
+    ])
     lines = [
         f"[bold]ID:[/bold]         {format_finding_id(f.id)}",
         f"[bold]Module:[/bold]     {f.module}",
         f"[bold]Target:[/bold]     {f.target_ip}" + (f":{f.target_port}" if f.target_port else ""),
-        f"[bold]Service:[/bold]    {f.target_service or '—'} {f.service_version or ''}".strip(),
+        *service_lines,
         f"[bold]Severity:[/bold]   {f.severity.value}",
         f"[bold]Confidence:[/bold] {f.confidence.name} ({float(f.confidence):.2f})",
         f"[bold]Exposure:[/bold]   {f.exposure.value}",
@@ -4083,33 +4419,74 @@ def _render_explanation(finding: object) -> None:
 # ---------------------------------------------------------------------------
 
 def _read_config() -> dict:
-    from pathlib import Path
-    config_path = Path(__file__).parent / "config.yaml"
-    if not config_path.exists():
-        return {}
+    """Read the user lab section from ~/.netlab/lab_config.yaml (read-only)."""
+    from core import storage_paths
+
     try:
+        config_path = storage_paths.lab_config_path()
+        state = storage_paths.inspect_path(config_path)
+        if not state.exists:
+            return {}
+        if state.is_symlink or not state.is_file:
+            return {}
+        uid = storage_paths.effective_uid()
+        if uid is not None and state.uid is not None and state.uid != uid:
+            return {}
         import yaml
-        with open(config_path, "r") as f:
-            data = yaml.safe_load(f) or {}
-        return data.get("lab", {})
+        data = yaml.safe_load(config_path.read_text(encoding="utf-8")) or {}
+        if not isinstance(data, dict):
+            return {}
+        lab = data.get("lab", {})
+        return lab if isinstance(lab, dict) else {}
     except Exception:
         return {}
 
 
 def _write_config(key: str, value: str) -> None:
-    from pathlib import Path
+    """Persist one lab setting in ~/.netlab/lab_config.yaml, never site-packages."""
+    import os
+    import tempfile
     import yaml
-    config_path = Path(__file__).parent / "config.yaml"
+    from core import storage_paths
+
+    storage_paths.require_persistent_operation("configuration")
+    config_path = storage_paths.lab_config_path()
+    storage_paths.ensure_directory(storage_paths.netlab_home(), "configuration")
+    storage_paths.require_writable_target(
+        config_path, "configuration", create_target=True,
+    )
+
+    data: dict = {}
+    state = storage_paths.inspect_path(config_path)
+    if state.exists:
+        try:
+            loaded = yaml.safe_load(config_path.read_text(encoding="utf-8")) or {}
+            if isinstance(loaded, dict):
+                data = loaded
+        except Exception:
+            data = {}
+    lab = data.get("lab")
+    if not isinstance(lab, dict):
+        lab = {}
+    lab[key] = value
+    data["lab"] = lab
+    rendered = yaml.safe_dump(
+        data, default_flow_style=False, allow_unicode=True, sort_keys=False,
+    )
+
+    fd, tmp_name = tempfile.mkstemp(prefix=".lab_config.", dir=str(config_path.parent))
     try:
-        with open(config_path, "r") as f:
-            data = yaml.safe_load(f) or {}
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(rendered)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp_name, config_path)
     except Exception:
-        data = {}
-    if "lab" not in data:
-        data["lab"] = {}
-    data["lab"][key] = value
-    with open(config_path, "w") as f:
-        yaml.dump(data, f, default_flow_style=False, allow_unicode=True)
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
 
 
 # ---------------------------------------------------------------------------

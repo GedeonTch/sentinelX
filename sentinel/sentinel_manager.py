@@ -92,25 +92,24 @@ from sentinel.lifecycle import Owner, LifecycleError, network_lock, request_stop
 
 
 # ---------------------------------------------------------------------------
-# Default interval (seconds) — overridable via config.yaml
+# Default interval (seconds) — overridable via packaged knowledge/config.yaml
 # ---------------------------------------------------------------------------
 
 _DEFAULT_INTERVAL = 60
 
 
 def _load_interval() -> int:
-    """Read sentinel.interval_seconds from config.yaml, fallback to default."""
+    """Read sentinel.interval_seconds from packaged knowledge/config.yaml."""
     try:
         import yaml
-        from pathlib import Path
-        cfg_path = Path(__file__).parent.parent / "config.yaml"
-        if cfg_path.exists():
-            with open(cfg_path) as f:
-                data = yaml.safe_load(f) or {}
-            return int(data.get("sentinel", {}).get("interval_seconds", _DEFAULT_INTERVAL))
+        from importlib.resources import files as _res_files
+        config_text = _res_files("knowledge").joinpath("config.yaml").read_text(
+            encoding="utf-8"
+        )
+        data = yaml.safe_load(config_text) or {}
+        return int(data.get("sentinel", {}).get("interval_seconds", _DEFAULT_INTERVAL))
     except Exception:
-        pass
-    return _DEFAULT_INTERVAL
+        return _DEFAULT_INTERVAL
 
 
 # ---------------------------------------------------------------------------

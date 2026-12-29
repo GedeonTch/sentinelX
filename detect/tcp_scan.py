@@ -67,6 +67,7 @@ from core.nmap_privileges import (
 from core.platform_runtime import redact_argv
 from core.process_control import RawNmapResult, run_process
 from core.scan_context import (
+    Completeness,
     InvocationEvidence,
     PortProtocol,
     Technique,
@@ -1070,6 +1071,7 @@ def _parse_tcp_xml_with_states(
 
             service_elem = port_elem.find("service")
             service_name, service_version, confidence = _extract_service(service_elem)
+            service_attrs = _extract_service_attributes(service_elem)
 
             findings.append(Finding(
                 session_id=session_id,
@@ -1090,6 +1092,13 @@ def _parse_tcp_xml_with_states(
                 explanation=None,
                 cve_refs=[],
                 risk_score=None,
+                service_product=service_attrs["product"],
+                service_raw_version=service_attrs["version"],
+                service_extrainfo=service_attrs["extrainfo"],
+                service_tunnel=service_attrs["tunnel"],
+                service_method=service_attrs["method"],
+                service_conf=service_attrs["conf"],
+                service_cpes=service_attrs["cpes"],
             ))
 
     return findings, states
@@ -1199,6 +1208,53 @@ def parse_sentinel_open_ports(
     return observation.ports if observation is not None else None
 
 
+def _extract_service_attributes(
+    service_elem: Optional[ET.Element],
+) -> Dict[str, object]:
+    """Extract every observed Nmap <service> attribute without inventing values.
+
+    Missing attributes stay empty strings, absent <cpe> children stay an empty
+    list, and only non-empty <cpe> text is preserved in XML order. The raw
+    ``method`` is kept as observed (no default), unlike the legacy confidence
+    mapping which treats a missing method as a table guess.
+
+    Args:
+        service_elem: The <service> XML element, may be None.
+
+    Returns:
+        dict with keys name, product, version, extrainfo, tunnel, method,
+        conf and cpes.
+    """
+    if service_elem is None:
+        return {
+            "name": "",
+            "product": "",
+            "version": "",
+            "extrainfo": "",
+            "tunnel": "",
+            "method": "",
+            "conf": "",
+            "cpes": [],
+        }
+
+    cpes = []
+    for cpe_elem in service_elem.findall("cpe"):
+        cpe = (cpe_elem.text or "").strip()
+        if cpe:
+            cpes.append(cpe)
+
+    return {
+        "name": service_elem.get("name", ""),
+        "product": service_elem.get("product", ""),
+        "version": service_elem.get("version", ""),
+        "extrainfo": service_elem.get("extrainfo", ""),
+        "tunnel": service_elem.get("tunnel", ""),
+        "method": service_elem.get("method", ""),
+        "conf": service_elem.get("conf", ""),
+        "cpes": cpes,
+    }
+
+
 def _extract_service(
     service_elem: Optional[ET.Element],
 ) -> tuple[str, str, Confidence]:
@@ -1218,10 +1274,11 @@ def _extract_service(
     if service_elem is None:
         return "", "", Confidence.CONFIRMED  # port is open — that's certain
 
-    name = service_elem.get("name", "")
-    product = service_elem.get("product", "")
-    version = service_elem.get("version", "")
-    extrainfo = service_elem.get("extrainfo", "")
+    attrs = _extract_service_attributes(service_elem)
+    name = attrs["name"]
+    product = attrs["product"]
+    version = attrs["version"]
+    extrainfo = attrs["extrainfo"]
     method = service_elem.get("method", "table")
 
     # Build a readable version string
@@ -1240,6 +1297,38 @@ def _extract_service(
 # ---------------------------------------------------------------------------
 # T03 — Targeted service detection pass on known open ports
 # ---------------------------------------------------------------------------
+@dataclass(frozen=True)
+class _ServiceRunOutcome:
+    """Raw result of one targeted nmap -sV subprocess, without parsing."""
+
+    stdout: Optional[str] = None
+    returncode: Optional[int] = None
+    timed_out: bool = False
+    launch_error: Optional[str] = None
+
+
+def _run_nmap_svc_result(cmd: List[str]) -> _ServiceRunOutcome:
+    """Run nmap -sV and keep the process status needed for its run proof."""
+    try:
+        result = run_process(cmd, 300)
+    except FileNotFoundError:
+        display("[red]nmap not found. Run 'netlab doctor'.[/red]")
+        return _ServiceRunOutcome(launch_error="nmap not found")
+    except subprocess.TimeoutExpired:
+        display("[yellow]nmap service detection timed out after 300s.[/yellow]")
+        return _ServiceRunOutcome(timed_out=True)
+    except (OSError, UnicodeDecodeError) as exc:
+        display(f"[red]nmap service detection could not run: {exc}[/red]")
+        return _ServiceRunOutcome(launch_error=str(exc))
+    if result.returncode != 0:
+        display(
+            f"[yellow]nmap service detection exit {result.returncode}: "
+            f"{result.stderr.strip()[:200]}[/yellow]"
+        )
+    stdout = result.stdout if result.stdout.strip() else None
+    return _ServiceRunOutcome(stdout=stdout, returncode=result.returncode)
+
+
 def _run_nmap_svc(cmd: List[str]) -> Optional[str]:
     """Run nmap -sV and return stdout as an XML string, or None on hard failure.
 
@@ -1250,23 +1339,7 @@ def _run_nmap_svc(cmd: List[str]) -> Optional[str]:
     Only a hard failure (nmap missing, timeout, unreadable output, or an
     empty stdout) returns None.
     """
-    try:
-        result = run_process(cmd, 300)
-    except FileNotFoundError:
-        display("[red]nmap not found. Run 'netlab doctor'.[/red]")
-        return None
-    except subprocess.TimeoutExpired:
-        display("[yellow]nmap service detection timed out after 300s.[/yellow]")
-        return None
-    except (OSError, UnicodeDecodeError) as exc:
-        display(f"[red]nmap service detection could not run: {exc}[/red]")
-        return None
-    if result.returncode != 0:
-        display(
-            f"[yellow]nmap service detection exit {result.returncode}: "
-            f"{result.stderr.strip()[:200]}[/yellow]"
-        )
-    return result.stdout if result.stdout.strip() else None
+    return _run_nmap_svc_result(cmd).stdout
 
 
 def run_service_detection_pass(
@@ -1335,17 +1408,43 @@ def run_service_detection_pass(
         transient=True,
     ) as progress:
         progress.add_task(f"Identification services sur {target}", total=None)
-        xml_output = _run_nmap_svc(cmd)
+        outcome = _run_nmap_svc_result(cmd)
 
-    if not xml_output:
+    if not outcome.stdout:
         display(
             f"[yellow]Aucun résultat d'identification de services pour {target}.[/yellow]"
         )
         raise TcpScanFailed(f"Service detection returned no result for {target}")
 
-    findings, _ = _parse_tcp_xml_with_states(xml_output, target, session_id)
+    argv = tuple(cmd)
+    run_ref = uuid.uuid4().hex[:16]
+    findings, states = _parse_tcp_xml_with_states(
+        outcome.stdout, target, session_id, argv=argv, run_ref=run_ref,
+    )
+    # This pass is an enrichment, not a coverage proof: it must be traceable
+    # in scan_run_details (phase="services_detection") without certifying the
+    # host's port states through certify_tcp_run.
+    phase_result = ScanPhaseResult(
+        protocol=PortProtocol.TCP,
+        target=target,
+        completeness=Completeness.UNKNOWN,
+        process_rc=outcome.returncode,
+        timed_out=outcome.timed_out,
+        cancelled=False,
+        launch_error=outcome.launch_error,
+        port_states={},
+        findings=tuple(findings),
+        defects=(),
+        run_ref=run_ref,
+        invoked_argv=tuple(redact_argv(list(argv))),
+        scope_signature=normalize_ports(ports_str),
+        phase="services_detection",
+    )
+    result = TcpScanFindings(
+        findings, states, phase_result=phase_result, run_ref=run_ref, argv=argv,
+    )
     display(
         f"[green]Identification des services terminée — {len(findings)} résultat(s) "
         f"pour {target}.[/green]"
     )
-    return findings
+    return result

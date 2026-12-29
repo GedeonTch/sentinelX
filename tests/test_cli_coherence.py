@@ -236,26 +236,24 @@ PING = '<nmaprun>' + ''.join(f'<host><status state="up"/><address addr="{ip}" ad
 OS = '<nmaprun/>'
 
 
-def test_os_timeout_keeps_all_hosts_and_continues(pipeline, monkeypatch):
+def test_discover_never_calls_os_and_keeps_all_hosts(pipeline, monkeypatch):
     monkeypatch.setattr(discovery, "fingerprint", REAL_FINGERPRINT)
     ips = IPS + ["192.0.2.4"]
     ping = PING.replace('</nmaprun>', '<host><status state="up"/><address addr="192.0.2.4" addrtype="ipv4"/></host></nmaprun>')
     fake = Mock(side_effect=[subprocess.CompletedProcess([], 0, ping, ''),
-        subprocess.CompletedProcess([], 0, OS, ''),
-        subprocess.CompletedProcess([], 0, OS, ''), subprocess.TimeoutExpired('nmap', 60),
-        subprocess.CompletedProcess([], 0, OS, '')])
+        subprocess.TimeoutExpired('nmap', 60)])
     monkeypatch.setattr(discovery.subprocess, "run", fake)
     result, _ = pipeline()
     hosts = [f for f in db.get_findings(SID) if f.module == "device_fingerprint"]
     assert {f.target_ip for f in hosts} == set(ips)
     assert all(f.service_version == "" for f in hosts)
-    assert fake.call_count == 5
-    # One host's OS scan timed out: the machine list is complete but the
-    # DISCOVER step must be partial, never fully successful.
-    assert result.overall_status == "PARTIAL"
+    # Only the discovery pass runs; no automatic OS pass is attempted, so the
+    # queued timeout is never consumed and cannot make DISCOVER partial.
+    assert fake.call_count == 1
     discover = next(step for step in result.steps if step.name == "discover")
-    assert discover.status == "partial"
-    assert "OS detection unavailable for 1 host(s)" in discover.detail
+    assert discover.status == "ok"
+    assert "OS detection unavailable" not in discover.detail
+    assert result.overall_status == "SUCCESS"
     assert len(db.get_scan_outcomes(SID)) == 8
 
 
@@ -270,15 +268,16 @@ def test_ping_timeout_is_fatal(pipeline, monkeypatch):
     assert fake.call_count == 1
 
 
-@pytest.mark.parametrize("error", [RuntimeError, KeyboardInterrupt, typer.Abort])
-def test_os_unexpected_errors_are_not_masked(pipeline, monkeypatch, error):
+def test_standard_pipeline_never_runs_os_even_if_next_call_would_fail(pipeline, monkeypatch):
     monkeypatch.setattr(discovery, "fingerprint", REAL_FINGERPRINT)
     monkeypatch.setattr(discovery.subprocess, "run", Mock(side_effect=[
-        subprocess.CompletedProcess([], 0, PING, ''), error()]))
-    result = cli.PipelineResult()
-    with pytest.raises(error):
-        pipeline(result)
-    assert db.get_session(SID)["status"] == ("failed" if error is RuntimeError else "partial")
+        subprocess.CompletedProcess([], 0, PING, ''),
+        RuntimeError("OS must not be invoked during DISCOVER"),
+    ]))
+    result, _ = pipeline()
+    assert result.overall_status == "SUCCESS"
+    discover = next(step for step in result.steps if step.name == "discover")
+    assert discover.status == "ok"
 
 
 @pytest.mark.parametrize("error", [KeyboardInterrupt, typer.Abort])
@@ -293,36 +292,38 @@ def test_cli_shows_interruption_summary(pipeline, monkeypatch, error):
 
 @pytest.mark.parametrize("error", [FileNotFoundError("nmap"), OSError("launch failed"),
                                    UnicodeDecodeError("utf-8", b"\xff", 0, 1, "bad output")])
-def test_os_environment_failure_keeps_hosts(pipeline, monkeypatch, error):
+def test_explicit_os_environment_failure_keeps_hosts(pipeline, monkeypatch, error):
     monkeypatch.setattr(discovery, "fingerprint", REAL_FINGERPRINT)
     fake = Mock(side_effect=[subprocess.CompletedProcess([], 0, PING, ''), error,
                             subprocess.CompletedProcess([], 0, OS, ''),
                             subprocess.CompletedProcess([], 0, OS, '')])
     monkeypatch.setattr(discovery.subprocess, "run", fake)
-    result, _ = pipeline()
+    result = cli.PipelineResult()
+    cli._run_pipeline(
+        "192.0.2.0/24", "normal", SID, True, result, enable_os_detection=True,
+    )
     assert result.overall_status == "PARTIAL"
     discover = next(step for step in result.steps if step.name == "discover")
-    assert discover.status == "partial"
-    assert "OS detection unavailable for 1 host(s)" in discover.detail
+    assert discover.status == "ok"
+    os_step = next(step for step in result.steps if step.name == "os_detection")
+    assert os_step.status == "partial"
     assert len([f for f in db.get_findings(SID) if f.module == "device_fingerprint"]) == 3
     assert fake.call_count == 4
 
 
-def test_os_detection_failure_marks_discover_partial(pipeline, monkeypatch):
+def test_discover_is_ok_without_os_failure_status(pipeline, monkeypatch):
     hosts = discovery.FingerprintFindings(
         [finding(ip, "device_fingerprint") for ip in IPS],
-        os_detection_failures=1,
     )
     monkeypatch.setattr(discovery, "fingerprint", Mock(return_value=hosts))
     result, _ = pipeline()
     discover = next(step for step in result.steps if step.name == "discover")
-    assert discover.status == "partial"
-    assert "OS detection unavailable for 1 host(s)" in discover.detail
-    assert result.overall_status == "PARTIAL"
+    assert discover.status == "ok"
+    assert "OS detection unavailable" not in discover.detail
+    assert result.overall_status == "SUCCESS"
     session = db.get_session(SID)
-    # The machine list is complete; only the OS fingerprint is partial.
     assert session["discover_status"] == "OK"
-    assert session["status"] == "partial"
+    assert session["status"] == "completed"
 
 
 def test_empty_current_scan_still_reports_old_session(pipeline, monkeypatch):

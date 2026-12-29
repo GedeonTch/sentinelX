@@ -47,6 +47,7 @@ from core.database import (
     get_scan_outcomes,
     get_scan_run_details,
     get_session,
+    session_exists,
 )
 from core.finding import Category, Finding, Severity
 from core.logger import display
@@ -95,6 +96,17 @@ def generate_report(
     format = format.lower().strip()
     if format not in ("html", "json"):
         display(f"[red]Unsupported format: '{format}'. Use 'html' or 'json'.[/red]")
+        return False
+
+    # Refuse a missing session before any database call: opening a SQLite
+    # connection would otherwise create an empty .db artifact on disk.
+    try:
+        exists = session_exists(session_id)
+    except Exception:
+        display(f"[red]Session '{session_id}' not found or DB error.[/red]")
+        return False
+    if not exists:
+        display(f"[red]Session '{session_id}' not found.[/red]")
         return False
 
     try:

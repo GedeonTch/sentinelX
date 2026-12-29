@@ -5,6 +5,8 @@
 **Référence pour T23-B et T21 en détail : `ARENA.md` révision 13 (téléchargements propriétaire).**
 **Réconciliation documentaire du 2026-12-26 (mission NETLAB-DOCUMENTATION-RECONCILIATION-01) :** statuts des tickets et identifiants DEC-xx réconciliés avec `origin/a4-arena` HEAD `982a7fd` ; blocs obsolètes corrigés ; aucune suppression de preuve ni de réserve, aucune acceptation inventée.
 **Clôture T22 du 2026-12-26 (mission T22-CREDENTIALS-V1-INTEGRATION-CLOSURE-01) :** décision propriétaire APPROVED — INTEGRATE AND CLOSE ; correctif `54f475f` intégré par le merge `b46811d` ; verdict final `T22 — CLOSED — PASS`.
+**Intégration NETLAB-SCAN-VALIDATION-DEFECTS-FIX-01 du 2026-12-26 (mission NETLAB-SCAN-VALIDATION-DEFECTS-INTEGRATION-AND-CLOSURE-01) :** décision propriétaire APPROVED — INTEGRATE AND CLOSE ; correctifs D-01 à D-05 (`4e3a741`) et preuves de validation intégrés dans `origin/a4-arena` (base `dad635a0`) par le merge non-fast-forward `39b6df43cc6edbdb9e4cc6ecab6787da6cbc6497`, sans conflit ; verdict final `NETLAB-SCAN-VALIDATION-DEFECTS-FIX-01 — INTEGRATED — PASS WITH RESERVATIONS`.
+**Livraison NETLAB-DISCOVER-ARP-AND-OS-SEPARATION-01 du 2026-12-26 (branche isolée `netlab/discover-arp-os-separation-01`, base `070e778`) :** correction D1/D2 livrée et testée sur branche dédiée ; aucune décision propriétaire et aucune intégration `a4-arena` à ce stade ; verdict proposé `PASS WITH RESERVATIONS` (validation réelle sudo/ARP interactive non exécutée).
 
 ---
 
@@ -95,12 +97,31 @@ T20 (23a8d04) · FINDINGS-LIST-ENRICHMENT-01 (70fcf95) · REP-01 (8ea9ffb) · CL
 SCAN-SUDO-01 (6c0b746) · SCAN-01 Lots 1–3 (8ae0a85, OWNER ACCEPTED WITH RESERVATIONS 2026-12-17) ·
 T24 (c7ed823) · CLI-UX-01-B (6d051a4) · SENTINEL-NETID-01 (c2f6f4b) · SCO-03 (3621e35) ·
 NETLAB-SCAN-MODES-01 (02666af) · D6-C3 (1a63663) · T23-B silent event state (d9509ab) ·
-A2-01/DEC-11 (02591f1) · T22 (b46811d, CLOSED — PASS, 2026-12-26) · SENTINEL-MONITOR-DISCOVERY-SUDO-DESIGN-01 (982a7fd, étude de conception uniquement)
+A2-01/DEC-11 (02591f1) · T22 (b46811d, CLOSED — PASS, 2026-12-26) · SENTINEL-MONITOR-DISCOVERY-SUDO-DESIGN-01 (982a7fd, étude de conception uniquement) · NETLAB-SCAN-VALIDATION-DEFECTS-FIX-01 (39b6df4, INTEGRATED — PASS WITH RESERVATIONS, 2026-12-26)
 ```
 
 ## Ticket actif
 
 *À la date de cette réconciliation (2026-12-26), il n'y a plus de ticket en cours de revue dans `a4-arena` : la PR #6 (TOOL-01) a été intégrée par le merge `a76d9e8` (2026-12-22), rendant obsolète le bloc d'attente ci-dessous, conservé pour l'historique.*
+
+**TOOL-01-ENUM4LINUX-NG-USER-PATH-CONFIG-01 — correction ciblée (2026-12-28)**
+```
+branche     : feature/tool-01-enum4linux-user-path-01 (worktree dédié)
+base        : origin/a4-arena = 48e78c39b5df1e7e9b30d72e00fdb53dfdb9bb91
+statut      : IMPLÉMENTÉ — EN ATTENTE DE REVUE KIRO ET DE VALIDATION DU PROPRIÉTAIRE
+fichiers    : core/dependencies.py, cli.py, tests/test_tool_enum4linux_path.py,
+              README.md, docs/IMPLEMENTATION-TRACKING.md, docs/MASTER-REFERENCE.md,
+              agent-exchange/TOOL-01-ENUM4LINUX-NG-USER-PATH-01-REPORT.md
+contenu     : netlab tools set-path enum4linux-ng <chemin> ; netlab tools show ;
+              résolveur unique étendu (configuration utilisateur > override env > PATH) ;
+              doctor et smb_enum partagent le même résultat ;
+              guidage doctor adapté au statut (NOT FOUND / NOT EXECUTABLE / INVALID /
+              DEPENDENCIES MISSING), sans promesse d'installation automatique
+preuve      : tests ciblés 294 passed (HOME isolé, umask 022) ; scénario réel
+              ~/enum4linux-ng/enum4linux-ng.py validé via venv frère (HOME isolé)
+limites     : revue Kiro à effectuer ; aucune énumération SMB réelle exécutée ;
+              non fusionnée dans a4-arena
+```
 
 **Suivi des réserves et décisions propriétaires (non ticket actif) :**
 
@@ -627,6 +648,47 @@ Prochain arrêt (historique L3) : décision propriétaire explicite sur le manda
 - [x] Aucun changement du KDF, du salt, d'AES-GCM, de la clé enveloppée ni du format v1 ; aucune réouverture de DEC-05.
 - [x] Clôture T22 : correctif `54f475f` intégré par le merge `b46811d` ; suite T22 327 passed (358 avec le coffre), SSH 58 passed sous `umask 022` et `002` ; verdict `T22 — CLOSED — PASS`.
   - Proof: ✓ décision propriétaire APPROVED — INTEGRATE AND CLOSE (2026-12-26) ; `agent-exchange/t22/T22-CREDENTIALS-V1-INTEGRATION-CLOSURE-01-REPORT.md`
+
+---
+
+### NETLAB-SCAN-VALIDATION-DEFECTS-FIX-01 — Correction des défauts D-01 à D-05 (intégré)
+
+**Statut :** `[x]` **INTEGRATED — PASS WITH RESERVATIONS** (décision propriétaire APPROVED — INTEGRATE AND CLOSE, 2026-12-26) ; intégré à `origin/a4-arena` par le merge non-fast-forward `39b6df43cc6edbdb9e4cc6ecab6787da6cbc6497`.
+**Source :** branche `netlab-scan/validation-defects-fix-01`, tip `6dc8cb69a3f644631dc7f6cfc35c3aa355b90a06` ; correctifs D-01 à D-05 `4e3a741361b8ee886561cecdf2c5eaaa4fad87a2` | **Base cible :** `origin/a4-arena` `dad635a0f18080a39fa779aa5d995480d491aaec` | **Rapport :** `agent-exchange/netlab-scan/NETLAB-SCAN-VALIDATION-DEFECTS-FIX-01-REPORT.md`
+
+- [x] D-01 : résultat de phase `services_detection` non certifié retourné par `run_service_detection_pass` et persisté dans `scan_run_details` (pipeline + `auto_scan`)
+  - Proof: ✓ `detect/tcp_scan.py`, `cli.py` — `TestD1ServicesRunDetail` ; 18 tests dédiés PASS
+- [x] D-02 : outcome `EMPTY` enregistré pour un hôte sans port TCP ouvert (y compris mono-hôte)
+  - Proof: ✓ `cli.py`, `core/database.py` — tests D-02 PASS
+- [x] D-03 : outcomes `cancelled` persistés pour les passes profondes refusées/interrompues et pour une passe services refusée
+  - Proof: ✓ `cli.py` — tests D-03 PASS
+- [x] D-04 : existence de session vérifiée avant ouverture SQLite dans la génération de rapport (aucune base vide créée)
+  - Proof: ✓ `reports/generator.py`, `core/database.py` — `TestD4ReportNoEmptyDb` PASS
+- [x] D-05 : exemple documenté `auto_scan` couvert dans `tests/test_cli_help.py`
+  - Proof: ✓ `tests/test_cli_help.py` — 66 passed
+- [x] Intégration à `origin/a4-arena` par merge non-fast-forward, sans conflit et sans réécriture de l'historique ; correctifs identiques octet pour octet à `4e3a741`
+  - Proof: ✓ merge `39b6df43cc6edbdb9e4cc6ecab6787da6cbc6497` (parents `dad635a0` et `6dc8cb69`) ; aucun commit `a4-arena` depuis `982a7fd` n'a touché les six fichiers corrigés
+- [x] Tests après intégration (HOME isolé `chmod 700`, `umask 022`)
+  - Proof: ✓ 18 tests D-01..D-05 PASS ; suites ciblées CLI/reports/scan run details/TCP/outcomes 594 passed ; ciblés EMPTY/cancelled/auto_scan/DB vide 15 passed ; ciblés D-04/rapports 24 passed ; ciblés `-sS`/`-sU`/`-O`/services 135 passed ; `test_scan_sudo.py` 37 passed
+- [x] Documentation mise à jour et verdict final enregistré ; `main` inchangée
+  - Proof: ✓ `docs/MASTER-REFERENCE.md`, `docs/IMPLEMENTATION-TRACKING.md`, rapport ; `main` / `origin/main` = `8366722f742fcab0c76881b3b74629025b84eb44`
+
+**Réserves conservées :** Ctrl-C réel pendant Nmap, timeout OS réel, expiration naturelle du cache sudo, validation multi-plateforme, deux échecs préexistants SXAG/C06 (`tests/test_sxag_c06_linux_integration.py`).
+
+---
+
+### NETLAB-DISCOVER-ARP-AND-OS-SEPARATION-01 — Découverte ARP privilégiée locale et séparation DISCOVER / OS (branche isolée)
+
+**Statut :** `[-]` Livré sur branche isolée `netlab/discover-arp-os-separation-01`, en attente de décision propriétaire (aucune intégration `a4-arena`, `main` inchangée).
+**Base :** `origin/a4-arena` `070e77856aa98dd2fd2858f93af58f606dc48597` | **Rapport :** `agent-exchange/netlab-scan/NETLAB-DISCOVER-ARP-AND-OS-SEPARATION-01-REPORT.md`
+
+- [x] D1 : découverte ARP privilégiée uniquement pour une cible IPv4 directement connectée à une interface locale ; `nmap -sn -PR -n -oX -` lancé via `sudo` ciblé sur Nmap, extraction IP/MAC/hostname du XML, échec `sudo` explicite sans faux succès vide ; jamais de `-PR` pour cible routée/distante, IPv6, hostname ou simple RFC1918
+  - Proof: ✓ `recon/device_fingerprint.py`, `core/nmap_privileges.py` (`PRIVILEGED_NMAP_FLAGS`/`PRIVILEGED_NMAP_NOTICE`) ; classification réelle observée : `192.168.1.0/24` routé non local, `172.20.10.4` local via `sudo nmap -sn -PR -n -oX -` ; tests dédiés PASS
+- [x] D2 : `fingerprint()` limité à la découverte (aucun appel automatique `_run_nmap_os`, aucune progression « Pass 2/2 — Identification du système ») ; hôtes conservés avec `service_version == ""`, DISCOVER `ok` indépendant d'un timeout OS ; `run_os_detection()`, `netlab scan --os` et `auto_scan` explicite (timeout OS fixe 60 s) conservés
+  - Proof: ✓ `recon/device_fingerprint.py`, `cli.py`, `recon/README.md` ; `auto_scan` refusé n'appelle jamais Nmap `-O`, accepté exécute une seule passe OS par hôte actif, `auto_scan --yes` conserve l'acceptation ; tests dédiés PASS
+- [x] Tests D1/D2, non-régression `tests/test_netlab_scan_validation_defects.py` (18 tests D-01..D-05) et interruption Nmap sans processus orphelin
+  - Proof: ✓ 661 passed au total (`test_netlab_discover_arp_os_separation.py` 37, `test_device_fingerprint.py` 63, `test_cli_coherence.py` 57, `test_netlab_scan_validation_defects.py` 18, `test_scan_sudo.py` 37, `test_scan_confirmations.py` 15, `test_scan_adapters.py` 35, `test_target_validation.py` 34, `test_scan_outcomes.py` 38, `test_sentinel_stop_during_scan.py` 17, `test_sentinel_baseline.py` 38, `test_sentinel_baseline_reliability.py` 77, `test_cli.py` 195)
+- [ ] Validation réelle sudo/ARP interactive sur `192.168.1.0/24` : **NON EXÉCUTÉE** dans cette campagne (shell sans TTY, `sudo -n` refuse, cible routée via `172.20.10.1`) ; déclarée `NOT VERIFIED` dans le rapport, aucun résultat simulé présenté comme réel
 
 ---
 
