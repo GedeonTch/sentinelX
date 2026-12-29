@@ -955,8 +955,25 @@ footer .highlight { color: var(--text2); }
                   <div class="fcell"><div class="fk">Exposure</div><div class="fv">{{ f.exposure.value }}</div></div>
                   <div class="fcell"><div class="fk">Category</div><div class="fv">{{ f.category.value }}</div></div>
                   <div class="fcell"><div class="fk">Detected</div><div class="fv mono dim">{{ (f.created_at or '')[:19]|replace('T', ' ') }}</div></div>
-                  {% if f.service_version %}
-                  <div class="fcell"><div class="fk">Service version</div><div class="fv">{{ f.service_version[:80] }}</div></div>
+                  <div class="fcell"><div class="fk">Product</div><div class="fv">{{ f.service_product or 'Not available' }}</div></div>
+                  <div class="fcell"><div class="fk">Version</div><div class="fv mono">{{ f.service_raw_version or 'Not available' }}</div></div>
+                  {% if f.service_version and not (f.service_product or f.service_raw_version or f.service_extrainfo) %}
+                  <div class="fcell"><div class="fk">Legacy service</div><div class="fv">{{ f.service_version }}</div></div>
+                  {% endif %}
+                  {% if f.service_extrainfo %}
+                  <div class="fcell"><div class="fk">Extra info</div><div class="fv">{{ f.service_extrainfo }}</div></div>
+                  {% endif %}
+                  {% if f.service_tunnel %}
+                  <div class="fcell"><div class="fk">Tunnel</div><div class="fv">{{ f.service_tunnel }}</div></div>
+                  {% endif %}
+                  {% if f.service_method %}
+                  <div class="fcell"><div class="fk">Method</div><div class="fv">{{ f.service_method }}</div></div>
+                  {% endif %}
+                  {% if f.service_conf %}
+                  <div class="fcell"><div class="fk">Conf</div><div class="fv">{{ f.service_conf }}</div></div>
+                  {% endif %}
+                  {% if f.service_cpes %}
+                  <div class="fcell"><div class="fk">CPE</div><div class="fv mono">{{ f.service_cpes|join(', ') }}</div></div>
                   {% endif %}
                 </div>
                 {% if f.cve_refs %}

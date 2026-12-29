@@ -6,6 +6,7 @@
 **Réconciliation documentaire : 2026-12-26 (mission NETLAB-DOCUMENTATION-RECONCILIATION-01) — statuts de tickets et identifiants DEC-xx réconciliés avec `origin/a4-arena` HEAD `982a7fd` et rapports livrés ; aucune décision n'est créée ni réouverte par cette réconciliation.**
 **Clôture T22 (2026-12-26, mission T22-CREDENTIALS-V1-INTEGRATION-CLOSURE-01) : décision propriétaire APPROVED — INTEGRATE AND CLOSE ; correctif `54f475f` intégré à `a4-arena` par le merge `b46811d` ; verdict final `T22 — CLOSED — PASS` (voir §6.1 et §6.2).**
 **Intégration NETLAB-SCAN-VALIDATION-DEFECTS-FIX-01 (2026-12-26, mission NETLAB-SCAN-VALIDATION-DEFECTS-INTEGRATION-AND-CLOSURE-01) : décision propriétaire APPROVED — INTEGRATE AND CLOSE ; correctifs D-01 à D-05 (`4e3a741`) et preuves de validation intégrés dans `origin/a4-arena` (HEAD cible `dad635a0`) par le merge non-fast-forward `39b6df43cc6edbdb9e4cc6ecab6787da6cbc6497`, sans conflit ; verdict final `NETLAB-SCAN-VALIDATION-DEFECTS-FIX-01 — INTEGRATED — PASS WITH RESERVATIONS` (voir §6.1).**
+**Livraison NETLAB-DISCOVER-ARP-AND-OS-SEPARATION-01 (2026-12-26) :** branche isolée `netlab/discover-arp-os-separation-01` (base `070e778`) ; correction D1 (ARP privilégié local IPv4) et D2 (séparation DISCOVER / OS) livrée et testée ; aucune décision propriétaire, aucune intégration `a4-arena`, `main` inchangée ; validation réelle sudo/ARP interactive non exécutée (`NOT VERIFIED`) — voir rapport `agent-exchange/netlab-scan/NETLAB-DISCOVER-ARP-AND-OS-SEPARATION-01-REPORT.md` et `docs/IMPLEMENTATION-TRACKING.md`.
 
 ---
 

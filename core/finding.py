@@ -206,6 +206,18 @@ class Finding:
     status: FindingStatus = FindingStatus.OPEN
     remediation_cmd: str = ""   # V2: bash command for auto-fix
 
+    # Nmap <service> attributes — additive, optional, empty when unknown.
+    # service_version above remains the legacy combined display/CVE string;
+    # these fields keep each observed XML value separately without inventing
+    # anything when the attribute is absent.
+    service_product: str = ""
+    service_raw_version: str = ""
+    service_extrainfo: str = ""
+    service_tunnel: str = ""
+    service_method: str = ""
+    service_conf: str = ""
+    service_cpes: List[str] = field(default_factory=list)
+
     def to_dict(self) -> dict:
         """Return a JSON-serializable dict representation of this Finding.
 
