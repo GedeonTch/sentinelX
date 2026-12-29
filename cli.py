@@ -3826,6 +3826,8 @@ def _structured_service_attributes(finding: object) -> list[tuple[str, str]]:
 
     Missing attributes are returned as empty strings so callers can decide
     whether to render an em-dash or omit the cell; no value is ever invented.
+    ``version`` reads only ``service_raw_version``: a product name is never
+    presented as a version.
     """
     cpes = [
         str(cpe) for cpe in (getattr(finding, "service_cpes", None) or [])
@@ -3846,10 +3848,28 @@ def _has_structured_service_attributes(finding: object) -> bool:
     return any(value for _, value in _structured_service_attributes(finding))
 
 
+def _legacy_service_version(finding: object) -> str:
+    """Return the historical ``service_version`` when no structured field exists.
+
+    Old Findings stored one combined display string in ``service_version``.
+    New Findings keep product, raw version and extrainfo in dedicated columns
+    and ``service_version`` is only a derived summary. When the historical
+    string cannot be split reliably it is kept under a neutral label and is
+    never interpreted as a real version.
+    """
+    value = (getattr(finding, "service_version", "") or "").strip()
+    if not value:
+        return ""
+    attrs = dict(_structured_service_attributes(finding))
+    if attrs["product"] or attrs["version"] or attrs["extrainfo"]:
+        return ""
+    return value
+
+
 def _structured_service_label(label: str) -> str:
     """Human label for one structured Nmap attribute (canonical keys kept)."""
     return {
-        "version": "Raw version",
+        "version": "Version",
         "extrainfo": "Extrainfo",
         "conf": "Conf",
         "CPE": "CPE",
@@ -3857,16 +3877,31 @@ def _structured_service_label(label: str) -> str:
 
 
 def _format_service_version_cell(finding: object) -> str:
-    """Format the wide-table Version cell without truncating long values."""
-    base = escape(getattr(finding, "service_version", "") or "—")
-    extras = [
-        f"{_structured_service_label(label)}: {escape(value)}"
-        for label, value in _structured_service_attributes(finding)
-        if value
-    ]
-    if not extras:
-        return base
-    return base + "\n" + "\n".join(extras)
+    """Format the wide-table Product/Version cell without truncating values.
+
+    Product comes only from ``service_product`` and Version only from
+    ``service_raw_version``. Historical ``service_version`` values are kept
+    under a neutral Legacy service label rather than guessed into either field.
+    """
+    attrs = dict(_structured_service_attributes(finding))
+    legacy = _legacy_service_version(finding)
+    if _has_structured_service_attributes(finding):
+        lines = [
+            "Product:",
+            escape(attrs["product"] or "—"),
+            "Version:",
+            escape(attrs["version"] or "—"),
+        ]
+        for label, value in _structured_service_attributes(finding):
+            if label in ("product", "version") or not value:
+                continue
+            lines.append(f"{_structured_service_label(label)}: {escape(value)}")
+        if legacy:
+            lines.extend(["Legacy service:", escape(legacy)])
+        return "\n".join(lines)
+    if legacy:
+        return f"Legacy service:\n{escape(legacy)}"
+    return "—"
 
 
 def _render_findings_table(findings: list) -> None:
@@ -3887,7 +3922,7 @@ def _render_findings_table(findings: list) -> None:
     table.add_column("Module", overflow="fold")
     table.add_column("Target", overflow="fold")
     table.add_column("Service", overflow="fold")
-    table.add_column("Version", overflow="fold")
+    table.add_column("Product / Version", overflow="fold")
     table.add_column("CVE(s)", min_width=15, overflow="fold")
     table.add_column("CVSS max (external)", no_wrap=True)
     table.add_column("Status")
@@ -4022,19 +4057,28 @@ def _render_findings_compact(findings: List[Finding], *, include_target: bool,
             f"Status: {f.status.value}"
         )
         cves = escape(", ".join(f.cve_refs)) if f.cve_refs else "—"
+        attrs = dict(_structured_service_attributes(f))
+        legacy = _legacy_service_version(f)
         display(
-            f"    Version: {escape(f.service_version or '—')}  |  "
+            f"    Product: {escape(attrs['product'] or '—')}  |  "
+            f"Version: {escape(attrs['version'] or '—')}  |  "
             f"CVE(s): {cves}"
         )
+        if legacy:
+            display(f"    Legacy service: {escape(legacy)}")
         if _has_structured_service_attributes(f):
-            attrs = _structured_service_attributes(f)
+            extras = [
+                (label, value)
+                for label, value in _structured_service_attributes(f)
+                if label not in ("product", "version")
+            ]
             first_line = "  |  ".join(
                 f"{_structured_service_label(label)}: {escape(value or '—')}"
-                for label, value in attrs[:4]
+                for label, value in extras[:2]
             )
             second_line = "  |  ".join(
                 f"{_structured_service_label(label)}: {escape(value or '—')}"
-                for label, value in attrs[4:]
+                for label, value in extras[2:]
             )
             display(f"    {first_line}")
             display(f"    {second_line}")
@@ -4075,7 +4119,7 @@ def _render_security_findings_table(findings: List[Finding]) -> None:
     table.add_column("Module", overflow="fold")
     table.add_column("Port")
     table.add_column("Service", overflow="fold")
-    table.add_column("Version", overflow="fold")
+    table.add_column("Product / Version", overflow="fold")
     table.add_column("CVE(s)", min_width=15, overflow="fold")
     table.add_column("CVSS max (external)", no_wrap=True)
     table.add_column("Status")
@@ -4149,19 +4193,28 @@ def _render_finding_detail(finding: object) -> None:
     from core.finding import Finding, format_finding_id
     f: Finding = finding  # type: ignore
     service_attrs = dict(_structured_service_attributes(f))
-    lines = [
-        f"[bold]ID:[/bold]         {format_finding_id(f.id)}",
-        f"[bold]Module:[/bold]     {f.module}",
-        f"[bold]Target:[/bold]     {f.target_ip}" + (f":{f.target_port}" if f.target_port else ""),
+    legacy = _legacy_service_version(f)
+    service_lines = [
         f"[bold]Service:[/bold]    {escape(f.target_service or '—')}",
-        f"[bold]Version:[/bold]    {escape(f.service_version or '—')}",
+    ]
+    if legacy:
+        service_lines.append(
+            f"[bold]Legacy service:[/bold] {escape(legacy)}"
+        )
+    service_lines.extend([
         f"[bold]Product:[/bold]    {escape(service_attrs['product'] or '—')}",
-        f"[bold]Raw version:[/bold] {escape(service_attrs['version'] or '—')}",
+        f"[bold]Version:[/bold]    {escape(service_attrs['version'] or '—')}",
         f"[bold]Extrainfo:[/bold]  {escape(service_attrs['extrainfo'] or '—')}",
         f"[bold]Tunnel:[/bold]     {escape(service_attrs['tunnel'] or '—')}",
         f"[bold]Method:[/bold]     {escape(service_attrs['method'] or '—')}",
         f"[bold]Conf:[/bold]       {escape(service_attrs['conf'] or '—')}",
         f"[bold]CPE:[/bold]        {escape(service_attrs['CPE'] or '—')}",
+    ])
+    lines = [
+        f"[bold]ID:[/bold]         {format_finding_id(f.id)}",
+        f"[bold]Module:[/bold]     {f.module}",
+        f"[bold]Target:[/bold]     {f.target_ip}" + (f":{f.target_port}" if f.target_port else ""),
+        *service_lines,
         f"[bold]Severity:[/bold]   {f.severity.value}",
         f"[bold]Confidence:[/bold] {f.confidence.name} ({float(f.confidence):.2f})",
         f"[bold]Exposure:[/bold]   {f.exposure.value}",

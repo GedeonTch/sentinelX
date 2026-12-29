@@ -773,7 +773,9 @@ class TestDisplayAndReports:
             squashed = _visible_squash(out)
             for expected in (
                 "microsoft-ds",
-                "Microsoft Windows 7 - 10 microsoft-ds",
+                "Microsoft",
+                "Windows",
+                "microsoft-ds",
                 "10.0.19041",
                 "workgroup: WORKGROUP",
                 "ssl",
@@ -782,7 +784,7 @@ class TestDisplayAndReports:
             ):
                 assert _squash(expected) in squashed, (width, expected, out)
             for label in (
-                "Product:", "Raw version:", "Extrainfo:", "Tunnel:",
+                "Product:", "Version:", "Extrainfo:", "Tunnel:",
                 "Method:", "Conf:", "CPE:",
             ):
                 assert label in out, (width, label, out)
@@ -801,12 +803,17 @@ class TestDisplayAndReports:
             service_cpes=[],
         )
         compact = _capture(cli._render_grouped_findings, [finding], 80)
-        assert "Raw version: —" in compact
+        assert "Product: Microsoft Windows RPC" in compact
+        assert "Version: —" in compact
+        assert "Version: Microsoft Windows RPC" not in compact
         assert "Extrainfo: —" in compact
         assert "Tunnel: —" in compact
         assert "CPE: —" in compact
         detail = _capture_detail(finding, width=160)
-        assert "Raw version: —" in detail
+        detail_squashed = _squash(detail)
+        assert _squash("Product: Microsoft Windows RPC") in detail_squashed
+        assert _squash("Version: —") in detail_squashed
+        assert _squash("Version: Microsoft Windows RPC") not in detail_squashed
         assert "Extrainfo:" in detail and "—" in detail
         assert "CPE:" in detail and "—" in detail
 
@@ -832,11 +839,9 @@ class TestDisplayAndReports:
             "Service:",
             "microsoft-ds",
             "Version:",
-            "Microsoft Windows 7 - 10 microsoft-ds",
+            "10.0.19041",
             "Product:",
             "Microsoft Windows 7 - 10 microsoft-ds",
-            "Raw version:",
-            "10.0.19041",
             "Extrainfo:",
             "workgroup: WORKGROUP",
             "Tunnel:",
@@ -849,6 +854,9 @@ class TestDisplayAndReports:
             "cpe:/o:microsoft:windows, cpe:/a:x:y:10.0",
         ):
             assert expected in out, (expected, out)
+        version_line = next(line for line in out.splitlines() if "Version:" in line)
+        assert "10.0.19041" in version_line
+        assert "Microsoft Windows 7 - 10 microsoft-ds" not in version_line
 
     def test_findings_cli_list_and_show_render_persisted_attributes(self):
         _save_session()
@@ -883,7 +891,7 @@ class TestDisplayAndReports:
         assert shown.exit_code == 0, shown.output
         shown_squashed = _squash(shown.output)
         for expected in (
-            "Raw version:",
+            "Version:",
             "10.0.19041",
             "Product:",
             "Extrainfo:",
