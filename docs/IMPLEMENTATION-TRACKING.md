@@ -10,6 +10,8 @@
 **Livraison SENTINELX-REPOSITORY-UPDATE-CHECKER-01 du 2026-12-29 (branche isolée `feature/sentinelx-repository-update-checker-01`, base `origin/a4-arena` = `ddd1fa4`, commit `19942b2`) :** Repository Update Checker Git (`netlab update check|fetch|apply`) implémenté, testé et poussé sur branche dédiée ; **non intégré à `a4-arena`** ; aucune modification du workspace principal ni de la branche de synchronisation locale ; rapport `agent-exchange/SENTINELX-REPOSITORY-UPDATE-CHECKER-01-REPORT.md`.
 **Intégration et vérification hebdomadaire SENTINELX-REPOSITORY-UPDATE-CHECKER-INTEGRATION-AND-WEEKLY-SCHEDULE-01 du 2026-12-30 :** Repository Update Checker (`feature/sentinelx-repository-update-checker-01`, HEAD `31c4b02`) intégré dans `a4-arena` local après clôture de la synchronisation locale DeepSeek (`9cf7416`) par le merge `9af2a87` ; travaux locaux non commités préservés (7 fichiers suivis, index vide) ; vérification hebdomadaire non destructive ajoutée (`140fc76`) : `netlab update schedule enable|disable|status`, timer `systemd --user` `sentinelx-update-check.timer` (`OnCalendar=Mon *-*-* 09:00:00`, `Persistent=true`), service exécutant uniquement `update check --scheduled` en lecture seule ; timer activé et vérifié ; rapports `agent-exchange/SENTINELX-REPOSITORY-UPDATE-CHECKER-INTEGRATION-01-REPORT.md` et `agent-exchange/SENTINELX-REPOSITORY-UPDATE-WEEKLY-SCHEDULE-01-REPORT.md` ; réserve : revue indépendante Kiro ciblée du timer à réaliser.
 
+**Rattrapage réseau SENTINELX-UPDATE-CHECK-NETWORK-RECOVERY-01 du 2026-12-30 :** extension `core/update_recovery.py` et option interne `update check --scheduled --retry-probe` ; un échec `NETWORK ERROR` d'une échéance hebdomadaire enregistre `RETRY_PENDING` dans `~/.netlab/update_check/retry_state.json` (0600, répertoire 0700) ; sondage léger toutes les 5 minutes du serveur Git configuré (hôte/port du remote, sans `git ls-remote`) via le timer utilisateur `sentinelx-update-check-retry.timer`, actif uniquement si un rattrapage est en attente ; verrou `flock`, tentative marquée consommée avant l'exécution, une seule vérification Git en lecture seule, aucun deuxième rattrapage, aucune erreur d'authentification rattrapée, `disable` annule le rattrapage ; 28 tests dédiés PASS et suites ciblées PASS ; rapport `agent-exchange/SENTINELX-UPDATE-CHECK-NETWORK-RECOVERY-01-REPORT.md` ; réserve : revue indépendante Kiro ciblée du nouveau mécanisme à réaliser.
+
 ---
 
 ## Règles de travail des agents
@@ -340,6 +342,30 @@ Prochain arrêt (historique L3) : décision propriétaire explicite sur le manda
   - Proof: (à réaliser ; périmètre listé dans `agent-exchange/SENTINELX-REPOSITORY-UPDATE-WEEKLY-SCHEDULE-01-REPORT.md` §8)
 
 **Réserves :** revue indépendante Kiro du timer à faire ; second horaire 22:00 non programmé (une seule exécution par semaine, rattrapage par `Persistent=true` à la prochaine session utilisateur) ; `systemd --user` requis sans repli `cron` ; package pipx actualisé depuis `140fc76` (sans les modifications locales non commitées) ; `a4-arena` local non poussé.
+
+---
+
+### SENTINELX-UPDATE-CHECK-NETWORK-RECOVERY-01 — Rattrapage réseau unique de la vérification hebdomadaire
+
+**Objectif :** compléter la vérification hebdomadaire pour qu'un échec `NETWORK ERROR` entraîne exactement un rattrapage Git lorsque le remote redevient accessible, sans doublon ni modification du dépôt.
+**Branche :** `feature/sentinelx-update-check-network-recovery-01` | **Base :** `3cfcbb5` (`a4-arena` local) | **Fichiers :** `core/update_recovery.py`, `core/repository_updater.py`, `core/update_schedule.py`, `cli.py`, `tests/test_update_recovery.py`, `docs/REPOSITORY-UPDATE-CHECKER.md`, `README.md`, `docs/MASTER-REFERENCE.md`, `docs/IMPLEMENTATION-TRACKING.md`, rapport
+**Rapport :** `agent-exchange/SENTINELX-UPDATE-CHECK-NETWORK-RECOVERY-01-REPORT.md`
+**Statut :** `[x]` **IMPLEMENTED, TESTED — PASS WITH RESERVATIONS** (réserve : revue indépendante Kiro ciblée du nouveau mécanisme à réaliser)
+
+- [x] Détection `NETWORK ERROR` : état `RETRY_PENDING` pour l'échéance hebdomadaire (`YYYY-Www`), regroupement d'échéances multiples en un seul rattrapage ; succès `UP TO DATE`/`UPDATE AVAILABLE`/`LOCAL AHEAD`/`DIVERGED` → `CHECKED_SUCCESS` sans rattrapage ; erreur d'authentification classifiée `auth` → aucun rattrapage
+  - Proof: ✓ tests `test_weekly_success_closes_occurrence_without_retry`, `test_all_success_statuses_do_not_schedule_retry`, `test_weekly_network_error_sets_retry_pending_and_starts_probe`, `test_auth_failure_is_classified_safely_and_never_schedules_retry`, `test_multiple_missed_weeks_are_grouped_into_one_single_retry`
+- [x] Sondage réseau léger toutes les 5 minutes actif uniquement si `RETRY_PENDING`, sur le protocole et le port réels du remote (`https` 443, `http` 80, `ssh` 22/port explicite, `git` 9418, dépôt local/`file://`), sans `git ls-remote` pendant les sondages
+  - Proof: ✓ `test_remote_target_parsing_uses_protocol_and_port_without_credentials`, `test_local_and_file_remote_targets`, `test_unreachable_probe_makes_no_git_call_and_keeps_state_unchanged`, `test_retry_units_are_5_minute_probe_without_daily_git_check`
+- [x] Verrou `flock`, marquage consommé atomique avant exécution, une seule vérification Git en lecture seule, aucun doublon (événements simultanés, redémarrage, plusieurs semaines, remote injoignable après détection, rattrapage déjà consommé)
+  - Proof: ✓ `test_network_restored_runs_exactly_one_retry_check_and_completes`, `test_simultaneous_reconnection_events_do_not_duplicate_check`, `test_pending_retry_survives_restart_and_timer_resumes`, `test_remote_unreachable_after_detection_consumes_attempt_without_retry`, `test_already_consumed_retry_never_runs_again`
+- [x] Désactivation du schedule : annule le rattrapage en attente (`RETRY_EXHAUSTED`, `SCHEDULE_DISABLED`), retire le timer de sondage, aucun nouveau contrôle ni rattrapage ; contrôle manuel préservé
+  - Proof: ✓ `test_disable_schedule_cancels_pending_retry_and_removes_probe`, `test_manual_check_is_preserved_while_retry_is_pending`
+- [x] État atomique et permissions restrictives, aucun credential dans l'état/les unités/la sortie, aucun `sudo`, aucun service système, aucune dépendance nouvelle, aucun fetch/apply
+  - Proof: ✓ `test_retry_state_and_units_never_contain_remote_credentials`, `test_retry_probe_uses_only_ls_remote_git_network_command`, `tests/test_update_recovery.py` 28 passed ; suites ciblées 190 passed
+- [ ] Revue indépendante Kiro ciblée du mécanisme de rattrapage
+  - Proof: (à réaliser ; périmètre listé dans `agent-exchange/SENTINELX-UPDATE-CHECK-NETWORK-RECOVERY-01-REPORT.md`)
+
+**Réserves :** revue indépendante Kiro du nouveau mécanisme à réaliser avant intégration définitive ; panne réseau réelle non simulée sur le timer installé (tests avec état réseau simulé et dépôts temporaires) ; le timer de sondage reste un timer `systemd --user` actif uniquement pendant `RETRY_PENDING`.
 
 ---
 

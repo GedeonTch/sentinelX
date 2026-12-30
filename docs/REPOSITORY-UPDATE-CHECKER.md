@@ -209,7 +209,8 @@ WorkingDirectory=<dépôt contrôlé>
 - L'authentification Git déjà configurée (helper, agent SSH) reste utilisable ;
   aucun mot de passe n'est demandé et aucun identifiant n'est enregistré.
 - Si l'ordinateur n'a pas de réseau, le résultat est `NETWORK ERROR` et
-  SentinelX continue de fonctionner normalement.
+  SentinelX continue de fonctionner normalement. Un rattrapage réseau unique
+  est alors planifié (voir « Rattrapage réseau unique » ci-dessous).
 
 ### État et historique
 
@@ -223,6 +224,66 @@ WorkingDirectory=<dépôt contrôlé>
 - Les détails techniques du service sont dans le journal utilisateur
   (`journalctl --user -u sentinelx-update-check.service`).
 - Aucun token, mot de passe ou credential Git n'est enregistré.
+
+### Rattrapage réseau unique (`SENTINELX-UPDATE-CHECK-NETWORK-RECOVERY-01`)
+
+Lorsque la vérification hebdomadaire enregistre `NETWORK ERROR` pour une cause
+réelle de réseau (serveur Git injoignable, DNS, délai dépassé), SentinelX
+planifie **un seul** rattrapage pour cette échéance :
+
+- l'état est enregistré dans `~/.netlab/update_check/retry_state.json` (0600,
+  répertoire 0700) avec l'échéance ISO (`YYYY-Www`), la date et le résultat du
+  contrôle initial, l'état du rattrapage, la date de détection réseau, la date
+  de la tentative et son résultat ;
+- états possibles : `CHECKED_SUCCESS`, `RETRY_PENDING`, `RETRY_RUNNING`,
+  `RETRY_COMPLETED`, `RETRY_FAILED`, `RETRY_EXHAUSTED` ;
+- un résultat `UP TO DATE`, `UPDATE AVAILABLE`, `LOCAL AHEAD` ou `DIVERGED`
+  clôture l'échéance (`CHECKED_SUCCESS`) : aucun rattrapage n'est planifié ;
+- si plusieurs échéances hebdomadaires échouent sans réseau, elles sont
+  regroupées dans un seul `RETRY_PENDING` (`grouped_occurrences`) et une seule
+  vérification de rattrapage sera exécutée ;
+- une erreur d'authentification (`failure_kind=auth` : authentification
+  refusée, permission refusée, clé SSH refusée, 401/403, dépôt introuvable)
+  n'est pas une erreur réseau : aucun rattrapage n'est planifié
+  (`RETRY_EXHAUSTED`, `AUTH_ERROR_NO_NETWORK_RETRY`).
+
+Tant qu'un `RETRY_PENDING` existe, un timer utilisateur de sondage
+`sentinelx-update-check-retry.timer` est installé et activé ; il exécute toutes
+les 5 minutes le service `sentinelx-update-check-retry.service`
+(`ExecStart=... update check --scheduled --retry-probe`). Ce timer est retiré
+dès que le rattrapage est terminé, échoué ou que le schedule est désactivé :
+la surveillance n'est active que pendant un rattrapage en attente.
+
+Le sondage est léger et ne lance **pas** `git ls-remote` : il résout localement
+l'URL du remote configuré, puis vérifie uniquement la disponibilité du serveur
+Git sur le bon protocole et le bon port (`https` 443, `http` 80, `ssh` 22 ou
+port explicite `ssh://hote:port`, `git` 9418 ; dépôt local ou `file://` :
+présence du chemin). Tant que le serveur est injoignable, l'état n'est pas
+réécrit et aucun appel Git réseau n'est fait.
+
+Quand le serveur redevient accessible :
+
+1. un verrou `flock` (`~/.netlab/update_check/retry.lock`, 0600) empêche toute
+exécution concurrente ;
+2. la tentative unique est marquée consommée AVANT l'exécution
+   (`RETRY_RUNNING`, `retry_consumed=true`, `attempts=1`) ;
+3. une seule vérification Git en lecture seule (`git ls-remote`, sans `fetch`
+   ni `apply`) est exécutée ;
+4. le résultat final est enregistré dans `retry_state.json` et
+   `last_check.json`, puis le timer de sondage est retiré.
+
+Un rattrapage consommé ne peut jamais être rejoué pour la même échéance :
+- remote encore injoignable après détection → `RETRY_FAILED`,
+  `retry_consumed=true`, aucun nouvel essai automatique ;
+- rattrapage déjà consommé → `RETRY_EXHAUSTED`, aucune nouvelle tentative ;
+- `netlab update schedule disable` annule le rattrapage en attente
+  (`RETRY_EXHAUSTED`, `SCHEDULE_DISABLED`), retire le timer de sondage et
+  interdit tout nouveau contrôle ou rattrapage ;
+- après un redémarrage, l'état sur disque et le timer de sondage activé
+  permettent de reprendre le sondage tant que l'état est `RETRY_PENDING`.
+
+Le contrôle manuel `netlab update check` reste inchangé et n'écrit aucun état
+de rattrapage.
 
 ### Limitation si `systemd --user` est indisponible
 

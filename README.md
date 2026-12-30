@@ -145,6 +145,14 @@ netlab update schedule disable
   contrôle réussi, le dernier résultat et le dépôt contrôlé.
 - `disable` retire le timer et ses unités sans supprimer l'historique sous
   `~/.netlab/update_check/`. Aucun `sudo`, aucun `linger`, aucun service système.
+- Rattrapage réseau unique : si une vérification hebdomadaire échoue en
+  `NETWORK ERROR`, un état `RETRY_PENDING` est enregistré et un sondage léger
+  toutes les 5 minutes (sans `git ls-remote`, sur l'hôte/port du remote
+  configuré) attend le retour du serveur Git. Dès qu'il répond, une seule
+  vérification en lecture seule est exécutée, marquée consommée avant son
+  exécution et protégée par verrou. Jamais de deuxième rattrapage pour la même
+  échéance ; une erreur d'authentification ne planifie aucun rattrapage ;
+  `disable` annule tout rattrapage en attente et retire le sondage.
 
 Documentation complète (sorties, préconditions, refus, erreurs réseau, timer
 hebdomadaire, limites et réserves tags/releases/signatures/checksums) :
