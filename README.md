@@ -93,6 +93,7 @@ Les commandes ci-dessous utilisent le préfixe `netlab`, nom de la CLI principal
 | `netlab config show\|set`, `netlab cleanup` | Configuration et nettoyage des artefacts de labo |
 | `netlab tools show` / `netlab tools set-path enum4linux-ng <chemin>` | Affiche ou enregistre le chemin d'une installation existante d'`enum4linux-ng` (validation par `--help`, sans installation ni modification des permissions) |
 | `netlab update check\|fetch\|apply` | Vérifie la branche distante suivie sans fetch, récupère explicitement la branche distante, puis applique uniquement une mise à jour Git fast-forward. Voir `docs/REPOSITORY-UPDATE-CHECKER.md` |
+| `netlab update schedule enable\|disable\|status` | Active, désactive ou consulte la vérification hebdomadaire non destructive du dépôt (timer `systemd --user`, lundi 09:00 heure locale, `Persistent=true`). Voir `docs/REPOSITORY-UPDATE-CHECKER.md` |
 
 ## Mise à jour du dépôt Git (Repository Update Checker)
 
@@ -123,8 +124,30 @@ Statuts de `check` : `UP TO DATE`, `UPDATE AVAILABLE`, `LOCAL AHEAD`,
 fournir explicitement `--remote` et `--branch` ensemble ; aucune branche
 historique n'est imposée et aucune bascule automatique n'est effectuée.
 
-Documentation complète (sorties, préconditions, refus, erreurs réseau, limites
-et réserves tags/releases/signatures/checksums) :
+### Vérification hebdomadaire (timer utilisateur)
+
+```bash
+netlab update schedule enable
+netlab update schedule status
+netlab update schedule disable
+```
+
+- `enable` installe le service et le timer `systemd --user`
+  `sentinelx-update-check.service` / `sentinelx-update-check.timer` et active
+  le timer. Le service exécute uniquement `sentinelx-netlab update check
+  --scheduled` : lecture seule (`git ls-remote`), sans `fetch`, `apply`, `pull`,
+  `merge`, `rebase`, `reset` ni installation de package.
+- Fréquence : une seule ligne `OnCalendar=Mon *-*-* 09:00:00` (lundi 09:00,
+  heure locale) avec `Persistent=true` pour un rattrapage unique au prochain
+  démarrage du gestionnaire utilisateur. Aucune vérification quotidienne ni au
+  démarrage de SentinelX.
+- `status` affiche l'état du timer, le prochain lancement, la date du dernier
+  contrôle réussi, le dernier résultat et le dépôt contrôlé.
+- `disable` retire le timer et ses unités sans supprimer l'historique sous
+  `~/.netlab/update_check/`. Aucun `sudo`, aucun `linger`, aucun service système.
+
+Documentation complète (sorties, préconditions, refus, erreurs réseau, timer
+hebdomadaire, limites et réserves tags/releases/signatures/checksums) :
 `docs/REPOSITORY-UPDATE-CHECKER.md`.
 
 ## Whitelist Sentinel (V1)

@@ -311,6 +311,7 @@ cleanup_app  = typer.Typer(help="Clean up lab artifacts and old sessions.")
 config_app   = typer.Typer(help="Read and write NetLab configuration.")
 tools_app    = typer.Typer(help="Manage external tool locations (user configuration).")
 update_app   = typer.Typer(help="Check and apply Git repository updates (fast-forward only).")
+schedule_app = typer.Typer(help="Manage the weekly read-only repository update check (systemd --user timer).")
 
 app.add_typer(findings_app, name="findings")
 app.add_typer(sentinel_app, name="sentinel")
@@ -319,6 +320,7 @@ app.add_typer(cleanup_app,  name="cleanup")
 app.add_typer(config_app,   name="config")
 app.add_typer(tools_app,    name="tools")
 app.add_typer(update_app,   name="update")
+update_app.add_typer(schedule_app, name="schedule")
 
 
 # ---------------------------------------------------------------------------
@@ -4069,7 +4071,9 @@ def _render_update_apply(result: object) -> None:
 def update_main(ctx: typer.Context) -> None:
     """Check, fetch or fast-forward the current Git repository."""
     if ctx.invoked_subcommand is None:
-        display("[yellow]Usage: netlab update [check|fetch|apply][/yellow]")
+        display(
+            "[yellow]Usage: netlab update [check|fetch|apply|schedule][/yellow]"
+        )
 
 
 @update_app.command("check")
@@ -4079,6 +4083,12 @@ def update_check(
     ),
     branch: Optional[str] = typer.Option(
         None, "--branch", help="Branche distante à vérifier (avec --remote)."
+    ),
+    scheduled: bool = typer.Option(
+        False,
+        "--scheduled",
+        hidden=True,
+        help="Exécution par le timer : enregistre le résultat sous ~/.netlab/update_check/.",
     ),
 ) -> None:
     """Vérifier la branche distante suivie sans fetch ni modification locale."""
@@ -4091,8 +4101,26 @@ def update_check(
     try:
         result = check_repository(remote=remote, branch=branch)
     except RepositoryUpdateError as exc:
+        if scheduled:
+            try:
+                from core.update_schedule import record_scheduled_error
+
+                record_scheduled_error(str(exc))
+            except Exception:
+                display(
+                    "[yellow]AVERTISSEMENT — résultat planifié non enregistré.[/yellow]"
+                )
         display(f"[red]UPDATE CHECK FAILED — {escape(str(exc))}[/red]")
         raise typer.Exit(code=1) from None
+    if scheduled:
+        try:
+            from core.update_schedule import record_scheduled_check
+
+            record_scheduled_check(result)
+        except Exception:
+            display(
+                "[yellow]AVERTISSEMENT — résultat planifié non enregistré.[/yellow]"
+            )
     _render_update_check(result)
     if result.status in (
         UpdateStatus.UP_TO_DATE,
@@ -4152,6 +4180,157 @@ def update_apply(
     _render_update_apply(result)
     if not (result.applied or result.already_up_to_date):
         raise typer.Exit(code=1)
+
+
+def _format_state_date(record: object) -> str:
+    """Format one recorded check record for the schedule status."""
+    if not isinstance(record, dict):
+        return "—"
+    checked_at = escape(str(record.get("checked_at") or "—"))
+    status = escape(str(record.get("status") or "UNKNOWN"))
+    return f"{checked_at} — {status}"
+
+
+def _render_schedule_status(status: object) -> None:
+    """Render the weekly verification timer state and last recorded result."""
+    display("[bold]Vérification hebdomadaire du dépôt Git[/bold]")
+    display("")
+    display(
+        "[bold]Systemd utilisateur :[/bold] "
+        + ("disponible" if status.systemd_available else "indisponible")
+    )
+    display(
+        "[bold]Unités installées    :[/bold] "
+        + ("oui" if status.units_installed else "non")
+        + " (sentinelx-update-check.service / sentinelx-update-check.timer)"
+    )
+    display(
+        "[bold]Timer activé         :[/bold] " + ("oui" if status.enabled else "non")
+    )
+    display(
+        "[bold]Timer actif          :[/bold] " + ("oui" if status.active else "non")
+    )
+    display(f"[bold]Fréquence            :[/bold] {escape(status.frequency)}")
+    display(
+        "[bold]Calendrier          :[/bold] "
+        + escape(status.calendar or "—")
+        + f"  (Persistent={'true' if status.persistent else 'false'})"
+    )
+    display(
+        "[bold]Prochain lancement   :[/bold] "
+        + escape(status.next_elapse or "—")
+    )
+    display(
+        "[bold]Dernier déclenchement:[/bold] "
+        + escape(status.last_trigger or "—")
+    )
+    display(f"[bold]Dépôt contrôlé       :[/bold] {escape(status.repository or '—')}")
+    display(
+        "[bold]Branche distante     :[/bold] "
+        + escape(
+            f"{status.remote or 'upstream configuré'} / {status.branch or 'upstream configuré'}"
+        )
+    )
+    if status.service_command:
+        display(
+            "[bold]Commande exécutée    :[/bold] "
+            + escape(status.service_command)
+        )
+    display("")
+    display(
+        "[bold]Dernière tentative   :[/bold] "
+        + _format_state_date(status.last_attempt)
+    )
+    display(
+        "[bold]Dernier succès       :[/bold] "
+        + _format_state_date(status.last_success)
+    )
+    if status.last_failure:
+        display(
+            "[bold]Dernier échec        :[/bold] "
+            + _format_state_date(status.last_failure)
+        )
+    last_attempt = status.last_attempt
+    if (
+        isinstance(last_attempt, dict)
+        and not last_attempt.get("success")
+        and status.last_success
+    ):
+        display("")
+        display(
+            "La dernière tentative a échoué. Consultez la date du dernier "
+            "succès : un ancien résultat n'est pas une vérification fraîche."
+        )
+    display("")
+    display(
+        "[dim]Vérification en lecture seule (git ls-remote) ; aucun fetch, "
+        "aucun apply, aucun merge et aucun rebase automatique.[/dim]"
+    )
+
+
+@schedule_app.callback(invoke_without_command=True)
+def update_schedule_main(ctx: typer.Context) -> None:
+    """Manage the weekly read-only repository update check."""
+    if ctx.invoked_subcommand is None:
+        display(
+            "[yellow]Usage: netlab update schedule [enable|disable|status][/yellow]"
+        )
+
+
+@schedule_app.command("enable")
+def update_schedule_enable(
+    repository: Optional[str] = typer.Option(
+        None, "--repository", "--repo", help="Dépôt Git à contrôler (défaut : dépôt courant)."
+    ),
+    remote: Optional[str] = typer.Option(
+        None, "--remote", help="Remote Git explicite (avec --branch)."
+    ),
+    branch: Optional[str] = typer.Option(
+        None, "--branch", help="Branche distante explicite (avec --remote)."
+    ),
+) -> None:
+    """Activer la vérification hebdomadaire (timer systemd utilisateur)."""
+    from pathlib import Path
+
+    from core.update_schedule import UpdateScheduleError, enable_schedule
+
+    try:
+        status = enable_schedule(
+            repo_path=Path(repository) if repository else None,
+            remote=remote,
+            branch=branch,
+        )
+    except UpdateScheduleError as exc:
+        display(f"[red]SCHEDULE ENABLE FAILED — {escape(str(exc))}[/red]")
+        raise typer.Exit(code=1) from None
+    _render_schedule_status(status)
+    if not (status.enabled and status.active):
+        display("[red]Le timer n'est pas actif après activation.[/red]")
+        raise typer.Exit(code=1)
+
+
+@schedule_app.command("disable")
+def update_schedule_disable() -> None:
+    """Désactiver la vérification planifiée sans supprimer l'historique."""
+    from core.update_schedule import UpdateScheduleError, disable_schedule
+
+    try:
+        status = disable_schedule()
+    except UpdateScheduleError as exc:
+        display(f"[red]SCHEDULE DISABLE FAILED — {escape(str(exc))}[/red]")
+        raise typer.Exit(code=1) from None
+    _render_schedule_status(status)
+    if status.enabled or status.units_installed:
+        display("[red]Le timer ou ses unités sont encore présents.[/red]")
+        raise typer.Exit(code=1)
+
+
+@schedule_app.command("status")
+def update_schedule_status() -> None:
+    """Afficher l'état du timer et le dernier résultat enregistré."""
+    from core.update_schedule import get_schedule_status
+
+    _render_schedule_status(get_schedule_status())
 
 
 # ---------------------------------------------------------------------------

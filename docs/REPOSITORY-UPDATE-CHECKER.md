@@ -136,9 +136,10 @@ Codes de sortie :
   token, ni mot de passe, ni identifiant.
 - La sortie brute de Git n'est jamais affichée : un message d'erreur contenant
   une URL avec identifiants ne peut pas fuiter dans la sortie.
-- Aucun appel réseau n'est fait au démarrage de SentinelX, en arrière-plan ou
-  périodiquement. Seuls `check` et `fetch` déclenchés explicitement contactent
-  le remote.
+- Aucun appel réseau n'est fait au démarrage de SentinelX ni à chaque
+  ouverture du terminal. Seuls `check` et `fetch` déclenchés explicitement, et
+  le timer hebdomadaire optionnel activé par `netlab update schedule enable`
+  (qui exécute uniquement `update check`), contactent le remote.
 
 ## 4. Distinction avec la mise à jour du package
 
@@ -148,8 +149,93 @@ ne installe aucun wheel, ne modifie pas une installation pipx, n'exécute pas
 le dépôt Git et mettre à jour le package installé sont deux opérations
 distinctes.
 
-## 5. Limites et réserves
+## 5. Vérification hebdomadaire en lecture seule (`netlab update schedule`)
 
+SentinelX peut vérifier automatiquement, une fois par semaine, si la branche
+distante suivie contient de nouveaux commits. Ce mécanisme est optionnel et
+utilise un timer `systemd --user` ; il ne modifie jamais le dépôt.
+
+### Commandes
+
+```bash
+netlab update schedule enable [--repository <chemin> --remote <nom> --branch <nom>]
+netlab update schedule disable
+netlab update schedule status
+```
+
+- `enable` installe les unités utilisateur `sentinelx-update-check.service` et
+  `sentinelx-update-check.timer` dans `~/.config/systemd/user/`, exécute
+  `systemctl --user daemon-reload`, puis `systemctl --user enable --now
+  sentinelx-update-check.timer`. Le dépôt contrôlé est le dépôt courant (ou
+  `--repository`), avec l'upstream de la branche courante (ou `--remote` et
+  `--branch` ensemble). Une unité existante au contenu différent n'est jamais
+  écrasée : `enable` refuse.
+- `disable` arrête et retire le timer et les unités (`systemctl --user disable
+  --now sentinelx-update-check.timer`, `daemon-reload`). La configuration et
+  l'historique sous `~/.netlab/update_check/` sont conservés.
+- `status` affiche l'état du timer, la fréquence, le prochain lancement, la
+  date et le statut de la dernière tentative, la date du dernier contrôle
+  réussi, le dernier échec, le dépôt et la branche contrôlés et la commande
+  exacte exécutée par le service.
+
+### Fréquence et rattrapage
+
+- Le timer contient une seule ligne `OnCalendar=Mon *-*-* 09:00:00` : une
+  exécution par semaine, le lundi à 09:00 heure locale du système.
+- `Persistent=true` : si l'ordinateur ou le gestionnaire utilisateur est
+  arrêté à l'heure prévue, une seule vérification de rattrapage a lieu au
+  prochain démarrage du gestionnaire utilisateur. Aucune programmation
+  quotidienne ou horaire n'est créée ; le second horaire possible (22:00) n'est
+  pas programmé, pour éviter deux exécutions le même lundi.
+- Aucun `linger` n'est activé et aucun service système global n'est installé ;
+  le rattrapage se produit à la prochaine session utilisateur.
+
+### Commande exécutée par le service
+
+Le service `oneshot` exécute uniquement la vérification en lecture seule :
+
+```text
+ExecStart=/home/<utilisateur>/.local/bin/sentinelx-netlab update check --scheduled
+WorkingDirectory=<dépôt contrôlé>
+```
+
+- `--scheduled` est une option interne : elle enregistre le résultat sous
+  `~/.netlab/update_check/last_check.json` après le `check`. Un `netlab update
+  check` manuel n'écrit pas d'état et ne déclenche aucune vérification.
+- Le service n'exécute jamais `fetch`, `apply`, `pull`, `merge`, `rebase`,
+  `reset`, `clean`, `pip install` ou une mise à jour pipx. Il utilise
+  `GIT_TERMINAL_PROMPT=0`, neutralise `GIT_ASKPASS`/`SSH_ASKPASS` et fixe
+  `TimeoutStartSec=90` ; `git ls-remote` garde son délai de 15 s.
+- L'authentification Git déjà configurée (helper, agent SSH) reste utilisable ;
+  aucun mot de passe n'est demandé et aucun identifiant n'est enregistré.
+- Si l'ordinateur n'a pas de réseau, le résultat est `NETWORK ERROR` et
+  SentinelX continue de fonctionner normalement.
+
+### État et historique
+
+- `~/.netlab/update_check/schedule.json` (mode 0600) : dépôt, remote/branche
+  éventuels, calendrier, date d'activation.
+- `~/.netlab/update_check/last_check.json` (mode 0600) : `last_attempt`
+  (dernière tentative, horodatée en UTC), `last_success` (dernier contrôle
+  réussi) et `last_failure` (dernier échec). Un échec réseau remplace
+  `last_attempt` et `last_failure`, mais `last_success` reste le dernier
+  résultat connu ; il n'est jamais présenté comme une vérification fraîche.
+- Les détails techniques du service sont dans le journal utilisateur
+  (`journalctl --user -u sentinelx-update-check.service`).
+- Aucun token, mot de passe ou credential Git n'est enregistré.
+
+### Limitation si `systemd --user` est indisponible
+
+Avant toute installation, `enable` vérifie que `systemctl --user` répond. S'il
+est indisponible, `enable` échoue avec un message explicite. Aucun remplacement
+automatique par `cron` ou un service système global n'est installé ; le
+propriétaire doit choisir une autre solution.
+
+## 6. Limites et réserves
+
+- La vérification hebdomadaire crée un timer `systemd --user` optionnel ; elle
+  n'est active que si `netlab update schedule enable` a été exécuté. Elle
+  nécessite le package SentinelX installé (console `sentinelx-netlab`).
 - Les politiques de tags/releases officiels, de publication de versions, de
   signature obligatoire et de checksums de packages ne sont pas définies. Le
   checker ne les invente pas et ne gère ni releases ni vérification de packages.
