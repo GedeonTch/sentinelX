@@ -4090,8 +4090,44 @@ def update_check(
         hidden=True,
         help="Exécution par le timer : enregistre le résultat sous ~/.netlab/update_check/.",
     ),
+    retry_probe: bool = typer.Option(
+        False,
+        "--retry-probe",
+        hidden=True,
+        help="Sondage interne de rattrapage réseau (timer actif uniquement si RETRY_PENDING).",
+    ),
 ) -> None:
     """Vérifier la branche distante suivie sans fetch ni modification locale."""
+    if retry_probe:
+        from core.update_recovery import run_retry_probe
+
+        try:
+            outcome = run_retry_probe()
+        except Exception as exc:
+            display(f"[red]RETRY PROBE FAILED — {escape(str(exc))}[/red]")
+            raise typer.Exit(code=1) from None
+        display("[bold]Rattrapage réseau[/bold]")
+        display(
+            "[bold]Résultat      :[/bold] "
+            + escape(str(outcome.get("outcome") or "unknown"))
+        )
+        display(
+            "[bold]État          :[/bold] "
+            + escape(str(outcome.get("retry_state") or "—"))
+        )
+        if outcome.get("retry_result"):
+            display(
+                "[bold]Résultat Git  :[/bold] "
+                + escape(str(outcome.get("retry_result")))
+            )
+        if outcome.get("error"):
+            display(
+                "[bold]Détail        :[/bold] "
+                + escape(str(outcome.get("error")))
+            )
+        if outcome.get("outcome") == "error":
+            raise typer.Exit(code=1)
+        return
     from core.repository_updater import (
         RepositoryUpdateError,
         UpdateStatus,
@@ -4120,6 +4156,14 @@ def update_check(
         except Exception:
             display(
                 "[yellow]AVERTISSEMENT — résultat planifié non enregistré.[/yellow]"
+            )
+        try:
+            from core.update_recovery import handle_scheduled_result
+
+            handle_scheduled_result(result)
+        except Exception:
+            display(
+                "[yellow]AVERTISSEMENT — état de rattrapage réseau non enregistré.[/yellow]"
             )
     _render_update_check(result)
     if result.status in (
@@ -4191,7 +4235,51 @@ def _format_state_date(record: object) -> str:
     return f"{checked_at} — {status}"
 
 
-def _render_schedule_status(status: object) -> None:
+def _render_retry_state(retry_state: object) -> None:
+    """Render the network-recovery retry state, when one exists."""
+    if not isinstance(retry_state, dict) or not retry_state.get("state"):
+        return
+    display("")
+    display(
+        "[bold]Rattrapage réseau     :[/bold] "
+        + escape(str(retry_state.get("state") or "—"))
+        + " (échéance "
+        + escape(str(retry_state.get("occurrence_id") or "—"))
+        + ")"
+    )
+    if retry_state.get("initial_check_at") or retry_state.get("initial_check_result"):
+        display(
+            "  Contrôle initial     : "
+            + escape(str(retry_state.get("initial_check_at") or "—"))
+            + " — "
+            + escape(str(retry_state.get("initial_check_result") or "—"))
+        )
+    grouped = retry_state.get("grouped_occurrences")
+    if isinstance(grouped, list) and len(grouped) > 1:
+        display(
+            "  Échéances groupées   : "
+            + escape(", ".join(str(item) for item in grouped))
+        )
+    if retry_state.get("network_detected_at"):
+        display(
+            "  Réseau détecté       : "
+            + escape(str(retry_state.get("network_detected_at")))
+        )
+    if retry_state.get("retry_attempt_at"):
+        display(
+            "  Tentative unique     : "
+            + escape(str(retry_state.get("retry_attempt_at")))
+        )
+    if retry_state.get("retry_result"):
+        display(
+            "  Résultat tentative   : "
+            + escape(str(retry_state.get("retry_result")))
+        )
+
+
+def _render_schedule_status(
+    status: object, retry_state: object = None
+) -> None:
     """Render the weekly verification timer state and last recorded result."""
     display("[bold]Vérification hebdomadaire du dépôt Git[/bold]")
     display("")
@@ -4261,6 +4349,7 @@ def _render_schedule_status(status: object) -> None:
             "La dernière tentative a échoué. Consultez la date du dernier "
             "succès : un ancien résultat n'est pas une vérification fraîche."
         )
+    _render_retry_state(retry_state)
     display("")
     display(
         "[dim]Vérification en lecture seule (git ls-remote) ; aucun fetch, "
@@ -4328,9 +4417,10 @@ def update_schedule_disable() -> None:
 @schedule_app.command("status")
 def update_schedule_status() -> None:
     """Afficher l'état du timer et le dernier résultat enregistré."""
+    from core.update_recovery import load_retry_state
     from core.update_schedule import get_schedule_status
 
-    _render_schedule_status(get_schedule_status())
+    _render_schedule_status(get_schedule_status(), load_retry_state())
 
 
 # ---------------------------------------------------------------------------

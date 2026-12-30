@@ -696,6 +696,17 @@ def disable_schedule(
     if available:
         _run_systemctl(["daemon-reload"], runner=runner)
 
+    # Annule tout rattrapage réseau en attente et retire le sondeur éventuel :
+    # désactiver le schedule interdit tout nouveau contrôle ou rattrapage.
+    try:
+        from core import update_recovery
+
+        update_recovery.on_schedule_disabled(
+            state_dir=state_dir, unit_dir=unit_dir, runner=runner
+        )
+    except Exception:
+        pass
+
     # La configuration et l'historique sous ~/.netlab/update_check/ sont conservés.
     return get_schedule_status(
         unit_dir=unit_dir, state_dir=state_dir, runner=runner

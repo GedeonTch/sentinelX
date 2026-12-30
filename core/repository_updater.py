@@ -99,6 +99,8 @@ class UpdateCheckResult:
     action: str
     detached: bool = False
     upstream_configured: bool = False
+    # Safe classification of a NETWORK ERROR cause (never raw stderr).
+    failure_kind: Optional[str] = None
 
 
 @dataclass(frozen=True)
@@ -390,6 +392,42 @@ def _check_message(status: UpdateStatus, relation: str) -> Tuple[str, str]:
     )
 
 
+def _classify_git_failure(
+    stderr: str,
+    *,
+    timed_out: bool = False,
+    git_missing: bool = False,
+) -> str:
+    """Classify a failed ``git ls-remote`` without exposing raw stderr.
+
+    Returns a safe token used only to decide whether a network retry is
+    relevant: ``network``, ``auth`` or ``local`` (Git missing/unusable).
+    """
+    if git_missing:
+        return "local"
+    if timed_out:
+        return "network"
+    lowered = (stderr or "").lower()
+    auth_markers = (
+        "authentication failed",
+        "could not read username",
+        "terminal prompts disabled",
+        "permission denied",
+        "access denied",
+        "authorization failed",
+        "invalid username or password",
+        "host key verification failed",
+        "repository not found",
+        "returned error: 401",
+        "returned error: 403",
+        "error: 401",
+        "error: 403",
+    )
+    if any(marker in lowered for marker in auth_markers):
+        return "auth"
+    return "network"
+
+
 # ---------------------------------------------------------------------------
 # check — strictement non destructif (ls-remote uniquement, jamais fetch)
 # ---------------------------------------------------------------------------
@@ -454,6 +492,11 @@ def check_repository(
     )
     if ls_remote.timed_out or ls_remote.git_missing or ls_remote.returncode != 0:
         message, action = _check_message(UpdateStatus.NETWORK_ERROR, "none")
+        failure_kind = _classify_git_failure(
+            ls_remote.stderr,
+            timed_out=ls_remote.timed_out,
+            git_missing=ls_remote.git_missing,
+        )
         return UpdateCheckResult(
             repository=str(context.root),
             local_branch=context.branch,
@@ -466,6 +509,7 @@ def check_repository(
             message=message,
             action=action,
             upstream_configured=upstream_configured,
+            failure_kind=failure_kind,
         )
 
     remote_sha: Optional[str] = None
