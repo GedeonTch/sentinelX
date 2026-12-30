@@ -56,7 +56,6 @@ from core.logger import display
 from core.nmap_privileges import SudoUnavailable, build_nmap_command
 from core.process_control import RawNmapResult, run_process, run_process_raw
 from core.target_validation import TargetValidationError, validate_target
-from rich.progress import Progress, SpinnerColumn, TextColumn
 
 
 # ---------------------------------------------------------------------------
@@ -133,14 +132,11 @@ def fingerprint(
 
     display(f"[cyan]Découverte des hôtes en cours sur {target}...[/cyan]")
 
-    with Progress(
-        SpinnerColumn(),
-        TextColumn("[cyan]Découverte des hôtes sur {task.description}...[/cyan]"),
-        transient=True,
-    ) as progress:
-        progress.add_task(target, total=None)
-        progress.refresh()
-        ping_xml = _run_nmap_ping(target)
+    # No live Rich spinner while Nmap runs: privileged IPv4 discovery starts
+    # sudo, which reads its password from /dev/tty. A refreshing live display
+    # writes to the same terminal and repeatedly erases the native sudo prompt,
+    # leaving the scan waiting for an invisible password until the timeout.
+    ping_xml = _run_nmap_ping(target)
 
     if ping_xml is None:
         display("[yellow]La découverte des hôtes n'a fourni aucun résultat exploitable.[/yellow]")

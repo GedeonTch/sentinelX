@@ -18,15 +18,18 @@ def _is_interactive_terminal() -> bool:
 
 def main() -> None:
     """Launch the interactive REPL or the direct Typer CLI."""
-    if len(sys.argv) <= 1 and _is_interactive_terminal():
-        from netlab_interactive import run_interactive
+    from core.terminal_state import terminal_state_guard
 
-        run_interactive()
-        return
+    with terminal_state_guard():
+        if len(sys.argv) <= 1 and _is_interactive_terminal():
+            from netlab_interactive import run_interactive
 
-    from cli import app
+            run_interactive()
+            return
 
-    app()
+        from cli import app
+
+        app()
 
 
 if __name__ == "__main__":

@@ -486,12 +486,15 @@ def _run_nmap_udp(target: str, profile: str, ports: str) -> Optional[str]:
         display(f"[red]{exc}[/red]")
         return None
     try:
-        result = subprocess.run(
-            cmd,
-            capture_output=True,
-            text=True,
-            timeout=600,  # UDP scans are slower
-        )
+        from core.terminal_state import terminal_state_guard
+
+        with terminal_state_guard():
+            result = subprocess.run(
+                cmd,
+                capture_output=True,
+                text=True,
+                timeout=600,  # UDP scans are slower
+            )
         if result.returncode != 0:
             display(f"[red]nmap UDP scan failed (exit {result.returncode}): "
                     f"{result.stderr.strip()[:200]}[/red]")
