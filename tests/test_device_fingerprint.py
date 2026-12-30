@@ -460,39 +460,6 @@ def _displayed_messages(display_mock):
     return [str(call.args[0]) if call.args else "" for call in display_mock.call_args_list]
 
 
-def _capture_progress(monkeypatch):
-    """Record the real Progress configuration and task labels.
-
-    The module builds Progress() with transient=True; forcing a terminal
-    renderer would make the labels depend on the Rich version. Recording the
-    columns and task description checks the contract directly.
-    """
-    calls = []
-
-    class FakeProgress:
-        def __init__(self, *columns, **kwargs):
-            self.columns = columns
-            self.kwargs = kwargs
-            self.descriptions = []
-            calls.append(self)
-
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *exc_info):
-            return False
-
-        def add_task(self, description, total=None):
-            self.descriptions.append(description)
-            return len(self.descriptions) - 1
-
-        def refresh(self):
-            pass
-
-    monkeypatch.setattr(device_fingerprint, "Progress", FakeProgress)
-    return calls
-
-
 class TestOperationalMessages:
     def test_discovery_refusal_is_reported_in_sentinelx_wording(self):
         with patch("recon.device_fingerprint.typer.confirm", return_value=False), \
@@ -563,38 +530,50 @@ class TestOperationalMessages:
         assert len(result) == 1
         assert result[0].service_version == ""
 
-    def test_discovery_progress_label_is_operational(self, monkeypatch):
-        calls = _capture_progress(monkeypatch)
+    def test_discovery_emits_static_status_without_live_progress(self, monkeypatch):
+        calls = []
+
+        class ForbiddenProgress:
+            def __init__(self, *columns, **kwargs):
+                calls.append((columns, kwargs))
+                raise AssertionError("live progress must not run during DISCOVER")
+
+        monkeypatch.setattr(
+            device_fingerprint, "Progress", ForbiddenProgress, raising=False
+        )
         with patch("recon.device_fingerprint.typer.confirm", return_value=True), \
-             patch("recon.device_fingerprint._run_nmap_ping", return_value=PING_XML_EMPTY):
+             patch("recon.device_fingerprint._run_nmap_ping", return_value=PING_XML_EMPTY), \
+             patch("recon.device_fingerprint.display") as display_mock:
             fingerprint("192.168.1.0/24", "session-test")
 
-        assert len(calls) == 1
-        assert calls[0].descriptions == ["192.168.1.0/24"]
-        labels = [
-            getattr(column, "text_format", "")
-            for column in calls[0].columns
-        ]
-        assert "Découverte des hôtes sur {task.description}..." in " ".join(labels)
-        assert not any("Pass 1/2" in label or "Ping scan" in label for label in labels)
+        messages = _displayed_messages(display_mock)
+        assert calls == []
+        assert any("Découverte des hôtes en cours sur 192.168.1.0/24..." in m for m in messages)
+        assert not any("Pass 1/2" in m or "Ping scan" in m for m in messages)
 
     def test_no_pass_two_os_progress_label(self, monkeypatch):
-        calls = _capture_progress(monkeypatch)
+        calls = []
+
+        class ForbiddenProgress:
+            def __init__(self, *columns, **kwargs):
+                calls.append((columns, kwargs))
+                raise AssertionError("live progress must not run during DISCOVER")
+
+        monkeypatch.setattr(
+            device_fingerprint, "Progress", ForbiddenProgress, raising=False
+        )
         with patch("recon.device_fingerprint.typer.confirm", return_value=True), \
-             patch("recon.device_fingerprint._run_nmap_ping", return_value=PING_XML_ONE_HOST):
+             patch("recon.device_fingerprint._run_nmap_ping", return_value=PING_XML_ONE_HOST), \
+             patch("recon.device_fingerprint.display") as display_mock:
             fingerprint("192.168.1.10", "session-test")
 
-        assert len(calls) == 1
-        labels = [
-            getattr(column, "text_format", "")
-            for column in calls[0].columns
-        ]
-        assert calls[0].kwargs.get("transient") is True
+        messages = _displayed_messages(display_mock)
+        assert calls == []
         assert not any(
-            "Pass 2/2" in label
-            or "Identification du système" in label
-            or "Identification OS" in label
-            for label in labels
+            "Pass 2/2" in m
+            or "Identification du système" in m
+            or "Identification OS" in m
+            for m in messages
         )
 
 

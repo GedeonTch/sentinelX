@@ -414,33 +414,6 @@ class TestDiscoveryXmlExtraction:
 # B. D2 — DISCOVER et OS detection séparés
 # ---------------------------------------------------------------------------
 
-def _capture_progress(monkeypatch):
-    calls = []
-
-    class FakeProgress:
-        def __init__(self, *columns, **kwargs):
-            self.columns = columns
-            self.kwargs = kwargs
-            self.descriptions = []
-            calls.append(self)
-
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *exc_info):
-            return False
-
-        def add_task(self, description, total=None):
-            self.descriptions.append(description)
-            return len(self.descriptions) - 1
-
-        def refresh(self):
-            pass
-
-    monkeypatch.setattr(device_fingerprint, "Progress", FakeProgress)
-    return calls
-
-
 class TestDiscoverOsSeparation:
     def test_fingerprint_never_calls_run_nmap_os(self, monkeypatch):
         os_mock = Mock(side_effect=AssertionError("-O must not run during DISCOVER"))
@@ -451,25 +424,38 @@ class TestDiscoverOsSeparation:
         assert len(result) == 2
         assert not any(f.service_version for f in result)
 
-    def test_fingerprint_progress_has_no_pass2_os_label(self, monkeypatch):
-        calls = _capture_progress(monkeypatch)
+    def test_fingerprint_uses_static_discovery_status_without_live_progress(
+        self, monkeypatch
+    ):
+        progress_calls = []
+
+        class ForbiddenProgress:
+            def __init__(self, *columns, **kwargs):
+                progress_calls.append((columns, kwargs))
+                raise AssertionError("live progress must not run during DISCOVER")
+
+        messages = []
+        monkeypatch.setattr(
+            device_fingerprint, "Progress", ForbiddenProgress, raising=False
+        )
+        monkeypatch.setattr(
+            device_fingerprint,
+            "display",
+            lambda message, *a, **k: messages.append(str(message)),
+        )
         monkeypatch.setattr(device_fingerprint, "_run_nmap_ping", lambda target: PING_XML)
         monkeypatch.setattr(
             device_fingerprint,
             "_run_nmap_os",
-            Mock(side_effect=AssertionError("-O must not run during DISCOVER")),
+            Mock(side_effect=AssertionError("-O must not run in DISCOVER")),
         )
         fingerprint(DIRECT_NET, "session-progress", auto_confirm=True)
-        assert len(calls) == 1
-        labels = [
-            getattr(column, "text_format", "")
-            for column in calls[0].columns
-        ]
-        joined = " ".join(labels)
+        assert progress_calls == []
+        joined = " ".join(messages)
+        assert "Découverte des hôtes en cours sur" in joined
+        assert DIRECT_NET in joined
         assert "Pass 2/2" not in joined
         assert "Identification du système" not in joined
-        assert "Découverte des hôtes" in joined
-        assert calls[0].descriptions == [DIRECT_NET]
 
     def test_fingerprint_does_not_report_or_depend_on_os_failures(self, monkeypatch):
         monkeypatch.setattr(device_fingerprint, "_run_nmap_ping", lambda target: PING_XML)
