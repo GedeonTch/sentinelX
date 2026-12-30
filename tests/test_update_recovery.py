@@ -14,6 +14,7 @@ import os
 import stat
 import subprocess
 import threading
+import time
 import uuid
 from pathlib import Path
 from typing import Any, List
@@ -1107,3 +1108,544 @@ def test_cli_scheduled_network_error_records_retry_pending_with_fake_systemd(
     assert "Rattrapage réseau" in output
     assert "RETRY_PENDING" in output
     assert "2027-W01" in output or "2026-W53" in output
+
+
+# ---------------------------------------------------------------------------
+# Idempotence of CHECKED_SUCCESS within the same local weekly occurrence
+# ---------------------------------------------------------------------------
+
+
+def _success_result(work: Path) -> ru.UpdateCheckResult:
+    result = ru.check_repository(work)
+    assert result.status in (
+        ru.UpdateStatus.UP_TO_DATE,
+        ru.UpdateStatus.UPDATE_AVAILABLE,
+        ru.UpdateStatus.LOCAL_AHEAD,
+        ru.UpdateStatus.DIVERGED,
+    )
+    return result
+
+
+def _handle(
+    result: ru.UpdateCheckResult,
+    units: Path,
+    state: Path,
+    fake: FakeSystemctl,
+    moment: dt.datetime,
+) -> dict:
+    return rec.handle_scheduled_result(
+        result,
+        state_dir=state,
+        unit_dir=units,
+        runner=fake,
+        now=moment,
+        executable="/opt/sentinelx/bin/sentinelx-netlab",
+    )
+
+
+def test_checked_success_is_preserved_on_new_successful_invocation(
+    tmp_path: Path, dirs: tuple[Path, Path]
+) -> None:
+    units, state = dirs
+    work, _seed, bare = _make_repo(tmp_path)
+    fake = FakeSystemctl()
+    _write_config(state, work)
+    first = _handle(_success_result(work), units, state, fake, T0)
+    assert first["state"] == rec.CHECKED_SUCCESS
+    assert first["initial_check_result"] == "UP TO DATE"
+    state_path = state / rec.RETRY_STATE_FILE_NAME
+    before_bytes = state_path.read_bytes()
+    before = json.loads(before_bytes)
+    assert stat.S_IMODE(state_path.stat().st_mode) == 0o600
+
+    # Same local weekly occurrence, later invocation with another success.
+    _remote_commit(tmp_path, bare)
+    second = _handle(
+        _success_result(work), units, state, fake, T0 + dt.timedelta(hours=2)
+    )
+    assert second["state"] == rec.CHECKED_SUCCESS
+    assert second["occurrence_id"] == before["occurrence_id"]
+    assert second["initial_check_at"] == before["initial_check_at"]
+    assert second["initial_check_result"] == before["initial_check_result"]
+    assert state_path.read_bytes() == before_bytes
+    assert stat.S_IMODE(state_path.stat().st_mode) == 0o600
+    assert not (units / rec.RETRY_TIMER_UNIT_NAME).exists()
+    assert fake.enabled_units() == []
+
+
+def test_checked_success_is_never_downgraded_by_later_network_error(
+    tmp_path: Path, dirs: tuple[Path, Path]
+) -> None:
+    units, state = dirs
+    work, _seed, _bare = _make_repo(tmp_path)
+    fake = FakeSystemctl()
+    _write_config(state, work)
+    first = _handle(_success_result(work), units, state, fake, T0)
+    assert first["state"] == rec.CHECKED_SUCCESS
+    state_path = state / rec.RETRY_STATE_FILE_NAME
+    before_bytes = state_path.read_bytes()
+    before = json.loads(before_bytes)
+
+    _force_network_error(work)
+    error_result = _network_error_result(work)
+    assert error_result.status is ru.UpdateStatus.NETWORK_ERROR
+    second = _handle(
+        error_result, units, state, fake, T0 + dt.timedelta(hours=1)
+    )
+    assert second["state"] == rec.CHECKED_SUCCESS
+    assert second["occurrence_id"] == before["occurrence_id"]
+    assert second["initial_check_at"] == before["initial_check_at"]
+    assert second["initial_check_result"] == before["initial_check_result"]
+    assert second["attempts"] == 0
+    assert second["retry_consumed"] is False
+    assert state_path.read_bytes() == before_bytes
+    assert not (units / rec.RETRY_TIMER_UNIT_NAME).exists()
+    assert not (units / rec.RETRY_SERVICE_UNIT_NAME).exists()
+    assert fake.enabled_units() == []
+
+    outcome = rec.run_retry_probe(
+        state_dir=state,
+        unit_dir=units,
+        runner=fake,
+        connector=lambda host, port, timeout: True,
+        check_fn=_forbidden_check,
+        now=T1,
+    )
+    assert outcome["outcome"] == "no_pending"
+    assert rec.load_retry_state(state)["state"] == rec.CHECKED_SUCCESS
+
+
+def test_multiple_scheduled_invocations_same_occurrence_create_no_duplicate(
+    tmp_path: Path, dirs: tuple[Path, Path]
+) -> None:
+    units, state = dirs
+    work, _seed, bare = _make_repo(tmp_path)
+    fake = FakeSystemctl()
+    _write_config(state, work)
+    first = _handle(_success_result(work), units, state, fake, T0)
+    assert first["state"] == rec.CHECKED_SUCCESS
+    state_path = state / rec.RETRY_STATE_FILE_NAME
+    before_bytes = state_path.read_bytes()
+    before = json.loads(before_bytes)
+
+    for index in range(4):
+        moment = T0 + dt.timedelta(minutes=15 * (index + 1))
+        if index % 2 == 0:
+            result = _success_result(work)
+        else:
+            _force_network_error(work)
+            result = _network_error_result(work)
+            _restore_remote(work, bare)
+        current = _handle(result, units, state, fake, moment)
+        assert current["state"] == rec.CHECKED_SUCCESS
+        assert current["occurrence_id"] == before["occurrence_id"]
+        assert state_path.read_bytes() == before_bytes
+    assert len(list(state.glob("retry_state.json"))) == 1
+    assert json.loads(state_path.read_text(encoding="utf-8"))["attempts"] == 0
+    assert not (units / rec.RETRY_TIMER_UNIT_NAME).exists()
+
+
+def test_new_weekly_occurrence_creates_independent_cycle(
+    tmp_path: Path, dirs: tuple[Path, Path]
+) -> None:
+    units, state = dirs
+    work, _seed, bare = _make_repo(tmp_path)
+    fake = FakeSystemctl()
+    _write_config(state, work)
+    week1 = _handle(_success_result(work), units, state, fake, T0)
+    assert week1["state"] == rec.CHECKED_SUCCESS
+    occ1 = week1["occurrence_id"]
+
+    # Next local weekly occurrence starts an independent cycle.
+    _force_network_error(work)
+    week2 = _handle(
+        _network_error_result(work), units, state, fake, T2
+    )
+    assert week2["state"] == rec.RETRY_PENDING
+    assert week2["occurrence_id"] != occ1
+    assert week2["initial_check_at"] == "2027-01-11T07:00:05Z"
+    assert week2["initial_check_result"] == "NETWORK ERROR"
+    assert (units / rec.RETRY_TIMER_UNIT_NAME).is_file()
+
+    _restore_remote(work, bare)
+    calls = {"count": 0}
+
+    def spy_check(**kwargs: Any) -> ru.UpdateCheckResult:
+        calls["count"] += 1
+        return ru.check_repository(**kwargs)
+
+    outcome = rec.run_retry_probe(
+        state_dir=state,
+        unit_dir=units,
+        runner=fake,
+        check_fn=spy_check,
+        now=T2 + dt.timedelta(minutes=5),
+    )
+    assert outcome["outcome"] == "retry_completed"
+    assert calls["count"] == 1
+    final = rec.load_retry_state(state)
+    assert final["occurrence_id"] == week2["occurrence_id"]
+    assert final["state"] == rec.RETRY_COMPLETED
+    assert final["attempts"] == 1
+
+
+def test_weekly_occurrence_id_uses_local_timezone_calendar() -> None:
+    tz = dt.timezone(dt.timedelta(hours=10))
+    # Sunday 13:30 UTC = Sunday 23:30 local -> still previous ISO week.
+    assert (
+        rec.weekly_occurrence_id(
+            dt.datetime(2027, 1, 3, 13, 30, tzinfo=dt.timezone.utc),
+            local_tz=tz,
+        )
+        == "2026-W53"
+    )
+    # Sunday 23:30 UTC = Monday 09:30 local -> same week as Monday 09:00.
+    monday_local = rec.weekly_occurrence_id(
+        dt.datetime(2027, 1, 3, 23, 30, tzinfo=dt.timezone.utc),
+        local_tz=tz,
+    )
+    assert monday_local == "2027-W01"
+    assert (
+        rec.weekly_occurrence_id(
+            dt.datetime(2027, 1, 6, 2, 0, tzinfo=dt.timezone.utc),
+            local_tz=tz,
+        )
+        == "2027-W01"
+    )
+    assert (
+        rec.weekly_occurrence_id(
+            dt.datetime(2027, 1, 10, 23, 30, tzinfo=dt.timezone.utc),
+            local_tz=tz,
+        )
+        == "2027-W02"
+    )
+
+
+# ---------------------------------------------------------------------------
+# Interrupted RETRY_RUNNING recovery without a second attempt
+# ---------------------------------------------------------------------------
+
+
+def _orphan_running_state(
+    tmp_path: Path,
+    work: Path,
+    units: Path,
+    state: Path,
+    fake: FakeSystemctl,
+    moment: dt.datetime = T0,
+) -> dict:
+    _force_network_error(work)
+    pending = _pending(work, units, state, fake, moment)
+    running = dict(pending)
+    running["state"] = rec.RETRY_RUNNING
+    running["retry_consumed"] = True
+    running["attempts"] = 1
+    running["network_detected_at"] = "2027-01-04T07:05:00Z"
+    running["retry_attempt_at"] = "2027-01-04T07:05:00Z"
+    rec.save_retry_state(running, state_dir=state, now=T1)
+    return running
+
+
+def test_running_with_lock_held_is_not_normalized(
+    tmp_path: Path, dirs: tuple[Path, Path]
+) -> None:
+    units, state = dirs
+    work, _seed, _bare = _make_repo(tmp_path)
+    fake = FakeSystemctl()
+    _orphan_running_state(tmp_path, work, units, state, fake)
+    state_path = state / rec.RETRY_STATE_FILE_NAME
+    before_bytes = state_path.read_bytes()
+
+    with rec.retry_lock(state) as acquired:
+        assert acquired is True
+        outcome = rec.run_retry_probe(
+            state_dir=state,
+            unit_dir=units,
+            runner=fake,
+            connector=lambda host, port, timeout: True,
+            check_fn=_forbidden_check,
+            now=T1 + dt.timedelta(minutes=5),
+        )
+    assert outcome["outcome"] == "locked"
+    assert outcome["retry_state"] == rec.RETRY_RUNNING
+    assert state_path.read_bytes() == before_bytes
+    saved = json.loads(before_bytes)
+    assert saved["state"] == rec.RETRY_RUNNING
+    assert saved["retry_consumed"] is True
+    assert (units / rec.RETRY_TIMER_UNIT_NAME).is_file()
+    assert fake.disabled_units() == []
+
+
+def test_orphan_running_with_free_lock_is_normalized_to_exhausted(
+    tmp_path: Path, dirs: tuple[Path, Path]
+) -> None:
+    units, state = dirs
+    work, _seed, bare = _make_repo(tmp_path)
+    fake = FakeSystemctl()
+    _orphan_running_state(tmp_path, work, units, state, fake)
+    state_path = state / rec.RETRY_STATE_FILE_NAME
+    before = json.loads(state_path.read_bytes())
+    assert before["state"] == rec.RETRY_RUNNING
+    assert before["attempts"] == 1
+    _restore_remote(work, bare)
+
+    outcome = rec.run_retry_probe(
+        state_dir=state,
+        unit_dir=units,
+        runner=fake,
+        connector=lambda host, port, timeout: True,
+        check_fn=_forbidden_check,
+        now=T1 + dt.timedelta(minutes=5),
+    )
+    assert outcome["outcome"] == "interrupted"
+    assert outcome["retry_state"] == rec.RETRY_EXHAUSTED
+    saved = rec.load_retry_state(state)
+    assert saved["state"] == rec.RETRY_EXHAUSTED
+    assert saved["retry_consumed"] is True
+    assert saved["attempts"] == 1
+    assert saved["resolution"] == "RETRY_INTERRUPTED"
+    assert saved["interrupted_at"] == "2027-01-04T07:10:00Z"
+    assert "interrompue" in saved["interruption_reason"].lower()
+    assert saved["last_error"]
+    assert stat.S_IMODE(state_path.stat().st_mode) == 0o600
+    assert not (units / rec.RETRY_TIMER_UNIT_NAME).exists()
+    assert not (units / rec.RETRY_SERVICE_UNIT_NAME).exists()
+    assert rec.RETRY_TIMER_UNIT_NAME in fake.disabled_units()
+
+
+def test_exhausted_after_interruption_never_retries(
+    tmp_path: Path, dirs: tuple[Path, Path]
+) -> None:
+    units, state = dirs
+    work, _seed, bare = _make_repo(tmp_path)
+    fake = FakeSystemctl()
+    _orphan_running_state(tmp_path, work, units, state, fake)
+    _restore_remote(work, bare)
+    first = rec.run_retry_probe(
+        state_dir=state,
+        unit_dir=units,
+        runner=fake,
+        connector=lambda host, port, timeout: True,
+        check_fn=_forbidden_check,
+        now=T1,
+    )
+    assert first["outcome"] == "interrupted"
+    interrupted = rec.load_retry_state(state)
+    assert interrupted["state"] == rec.RETRY_EXHAUSTED
+    assert interrupted["resolution"] == "RETRY_INTERRUPTED"
+
+    # Further probes and a same-occurrence weekly failure cannot retry.
+    for _ in range(2):
+        again = rec.run_retry_probe(
+            state_dir=state,
+            unit_dir=units,
+            runner=fake,
+            connector=lambda host, port, timeout: True,
+            check_fn=_forbidden_check,
+            now=T1 + dt.timedelta(minutes=5),
+        )
+        assert again["outcome"] == "no_pending"
+        assert again["retry_state"] == rec.RETRY_EXHAUSTED
+
+    _force_network_error(work)
+    weekly = _handle(
+        _network_error_result(work),
+        units,
+        state,
+        fake,
+        T0 + dt.timedelta(hours=2),
+    )
+    assert weekly["state"] == rec.RETRY_EXHAUSTED
+    assert weekly["resolution"] == "RETRY_INTERRUPTED"
+    assert weekly["interrupted_at"] == interrupted["interrupted_at"]
+    assert weekly["attempts"] == 1
+    assert not (units / rec.RETRY_TIMER_UNIT_NAME).exists()
+
+
+def test_interruption_after_consumption_before_git_runs_no_second_attempt(
+    tmp_path: Path, dirs: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    units, state = dirs
+    work, _seed, bare = _make_repo(tmp_path)
+    _force_network_error(work)
+    fake = FakeSystemctl()
+    _pending(work, units, state, fake, T0)
+    _restore_remote(work, bare)
+
+    ls_remote_calls: List[List[str]] = []
+    original_git = ru._run_git
+
+    def spy_git(cwd: Path, args: Any, **kwargs: Any):
+        if args and args[0] == "ls-remote":
+            ls_remote_calls.append(list(args))
+        return original_git(cwd, args, **kwargs)
+
+    monkeypatch.setattr(ru, "_run_git", spy_git)
+
+    entered = {"count": 0}
+
+    def interrupted_check(**kwargs: Any) -> ru.UpdateCheckResult:
+        entered["count"] += 1
+        raise KeyboardInterrupt("simulated interruption before Git execution")
+
+    with pytest.raises(KeyboardInterrupt):
+        rec.run_retry_probe(
+            state_dir=state,
+            unit_dir=units,
+            runner=fake,
+            check_fn=interrupted_check,
+            now=T1,
+        )
+
+    crashed = rec.load_retry_state(state)
+    assert crashed["state"] == rec.RETRY_RUNNING
+    assert crashed["retry_consumed"] is True
+    assert crashed["attempts"] == 1
+    assert crashed["retry_attempt_at"] == "2027-01-04T07:05:00Z"
+    assert crashed["retry_result"] is None
+    assert ls_remote_calls == []
+    assert entered["count"] == 1
+
+    # Next process normalizes the orphan; no Git check is executed again.
+    normalized = rec.run_retry_probe(
+        state_dir=state,
+        unit_dir=units,
+        runner=fake,
+        connector=lambda host, port, timeout: True,
+        check_fn=_forbidden_check,
+        now=T1 + dt.timedelta(minutes=5),
+    )
+    assert normalized["outcome"] == "interrupted"
+    saved = rec.load_retry_state(state)
+    assert saved["state"] == rec.RETRY_EXHAUSTED
+    assert saved["resolution"] == "RETRY_INTERRUPTED"
+    assert saved["attempts"] == 1
+    assert saved["retry_consumed"] is True
+    assert saved["interrupted_at"] == "2027-01-04T07:10:00Z"
+    assert ls_remote_calls == []
+    assert entered["count"] == 1
+
+    third = rec.run_retry_probe(
+        state_dir=state,
+        unit_dir=units,
+        runner=fake,
+        connector=lambda host, port, timeout: True,
+        check_fn=_forbidden_check,
+        now=T1 + dt.timedelta(minutes=10),
+    )
+    assert third["outcome"] == "no_pending"
+    assert ls_remote_calls == []
+    assert entered["count"] == 1
+
+
+def test_concurrent_normalization_performs_single_transition(
+    tmp_path: Path,
+    dirs: tuple[Path, Path],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    units, state = dirs
+    work, _seed, _bare = _make_repo(tmp_path)
+    fake = FakeSystemctl()
+    _orphan_running_state(tmp_path, work, units, state, fake)
+    real_save = rec.save_retry_state
+    saved_states: List[str] = []
+    guard = threading.Lock()
+
+    def counting_save(mapping: Any, **kwargs: Any) -> Path:
+        with guard:
+            saved_states.append(str(mapping.get("state")))
+        time.sleep(0.05)
+        return real_save(mapping, **kwargs)
+
+    monkeypatch.setattr(rec, "save_retry_state", counting_save)
+    barrier = threading.Barrier(2)
+    results: dict[str, dict] = {}
+
+    def worker(name: str) -> None:
+        barrier.wait(timeout=5.0)
+        results[name] = rec.run_retry_probe(
+            state_dir=state,
+            unit_dir=units,
+            runner=fake,
+            connector=lambda host, port, timeout: True,
+            check_fn=_forbidden_check,
+            now=T1,
+        )
+
+    threads = [
+        threading.Thread(target=worker, args=(name,)) for name in ("a", "b")
+    ]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=5.0)
+
+    outcomes = [results[name]["outcome"] for name in ("a", "b")]
+    assert outcomes.count("interrupted") == 1
+    assert all(outcome in ("interrupted", "locked", "no_pending") for outcome in outcomes)
+    assert saved_states == [rec.RETRY_EXHAUSTED]
+    saved = rec.load_retry_state(state)
+    assert saved["state"] == rec.RETRY_EXHAUSTED
+    assert saved["resolution"] == "RETRY_INTERRUPTED"
+    assert saved["interrupted_at"] == "2027-01-04T07:05:00Z"
+    assert saved["attempts"] == 1
+    assert not (units / rec.RETRY_TIMER_UNIT_NAME).exists()
+    assert not list(state.glob(f".{rec.RETRY_STATE_FILE_NAME}.*"))
+
+
+def test_process_restart_after_interruption_no_duplicate_retry(
+    tmp_path: Path, dirs: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    units, state = dirs
+    work, _seed, bare = _make_repo(tmp_path)
+    _force_network_error(work)
+    fake = FakeSystemctl()
+    _pending(work, units, state, fake, T0)
+    _restore_remote(work, bare)
+    # Persisted state left by a process interrupted after consumption.
+    running = dict(rec.load_retry_state(state))
+    running["state"] = rec.RETRY_RUNNING
+    running["retry_consumed"] = True
+    running["attempts"] = 1
+    running["retry_attempt_at"] = "2027-01-04T07:05:00Z"
+    running["network_detected_at"] = "2027-01-04T07:05:00Z"
+    rec.save_retry_state(running, state_dir=state, now=T1)
+
+    ls_remote_calls: List[List[str]] = []
+    original_git = ru._run_git
+
+    def spy_git(cwd: Path, args: Any, **kwargs: Any):
+        if args and args[0] == "ls-remote":
+            ls_remote_calls.append(list(args))
+        return original_git(cwd, args, **kwargs)
+
+    monkeypatch.setattr(ru, "_run_git", spy_git)
+
+    # Fresh process instance reads the disk state after restart.
+    recovered = rec.run_retry_probe(
+        state_dir=state,
+        unit_dir=units,
+        runner=fake,
+        connector=lambda host, port, timeout: True,
+        check_fn=_forbidden_check,
+        now=T1 + dt.timedelta(minutes=5),
+    )
+    assert recovered["outcome"] == "interrupted"
+    saved_bytes = (state / rec.RETRY_STATE_FILE_NAME).read_bytes()
+    for offset in (10, 15, 20):
+        again = rec.run_retry_probe(
+            state_dir=state,
+            unit_dir=units,
+            runner=fake,
+            connector=lambda host, port, timeout: True,
+            check_fn=_forbidden_check,
+            now=T1 + dt.timedelta(minutes=offset),
+        )
+        assert again["outcome"] == "no_pending"
+    assert (state / rec.RETRY_STATE_FILE_NAME).read_bytes() == saved_bytes
+    assert ls_remote_calls == []
+    saved = rec.load_retry_state(state)
+    assert saved["state"] == rec.RETRY_EXHAUSTED
+    assert saved["resolution"] == "RETRY_INTERRUPTED"
+    assert saved["attempts"] == 1
+    assert saved["retry_consumed"] is True

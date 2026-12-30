@@ -119,12 +119,27 @@ class ProbeTarget:
 # ---------------------------------------------------------------------------
 
 
-def weekly_occurrence_id(moment: Optional[_dt.datetime] = None) -> str:
-    """Return the ISO week identifier (``YYYY-Www``) of one weekly occurrence."""
-    value = moment or us._utc_now()
+def weekly_occurrence_id(
+    moment: Optional[_dt.datetime] = None,
+    *,
+    local_tz: Optional[_dt.tzinfo] = None,
+) -> str:
+    """Return the stable ISO week identifier (``YYYY-Www``) of an occurrence.
+
+    The identity uses the calendar of the local system timezone (the same
+    timezone as the ``OnCalendar=Mon *-*-* 09:00:00`` systemd user timer), not
+    UTC: an invocation on Sunday evening UTC that is already Monday local
+    belongs to the local week of the configured weekly check. ``local_tz`` is
+    exposed for deterministic tests; production callers use the local zone.
+    """
+    value = moment if moment is not None else _dt.datetime.now().astimezone()
     if value.tzinfo is None:
-        value = value.replace(tzinfo=_dt.timezone.utc)
-    iso = value.astimezone(_dt.timezone.utc).isocalendar()
+        value = value.astimezone()
+    if local_tz is not None:
+        value = value.astimezone(local_tz)
+    else:
+        value = value.astimezone()
+    iso = value.isocalendar()
     return f"{iso[0]}-W{iso[1]:02d}"
 
 
@@ -585,6 +600,9 @@ def _base_state(
         "remote": result.remote,
         "branch": result.remote_branch,
         "resolution": None,
+        "interrupted_at": None,
+        "interruption_reason": None,
+        "last_error": None,
     }
 
 
@@ -614,6 +632,14 @@ def handle_scheduled_result(
     consumed = bool(existing.get("retry_consumed"))
     same_occurrence = prev_occurrence == occurrence
 
+    # Idempotence A: an occurrence that already succeeded stays CHECKED_SUCCESS.
+    # A later scheduled invocation in the same local weekly occurrence (success
+    # or failure) never downgrades it and never creates a new retry; the
+    # original success date, result and details stay consultable.
+    if same_occurrence and prev_state == CHECKED_SUCCESS:
+        _safe_stop_watcher(unit_dir, runner)
+        return existing
+
     if status in SUCCESS_STATUSES:
         state = _base_state(
             occurrence_id=occurrence,
@@ -632,6 +658,11 @@ def handle_scheduled_result(
         "local",
     ):
         if same_occurrence and consumed:
+            # Keep an existing terminal resolution (e.g. RETRY_INTERRUPTED)
+            # instead of overwriting it on a later same-occurrence failure.
+            if prev_state == RETRY_EXHAUSTED and existing.get("resolution"):
+                _safe_stop_watcher(unit_dir, runner)
+                return existing
             updated = dict(existing)
             updated["state"] = RETRY_EXHAUSTED
             updated["resolution"] = "RETRY_ALREADY_CONSUMED"
@@ -713,6 +744,38 @@ def handle_scheduled_result(
 # ---------------------------------------------------------------------------
 
 
+def _normalize_interrupted_running(
+    state: Mapping[str, Any],
+    *,
+    state_dir: Optional[Path],
+    unit_dir: Optional[Path],
+    runner: Optional[Callable[..., Any]],
+    now: _dt.datetime,
+) -> Dict[str, Any]:
+    """Normalize an orphaned RETRY_RUNNING (caller holds retry.lock)."""
+    updated = dict(state)
+    updated["state"] = RETRY_EXHAUSTED
+    updated["retry_consumed"] = True
+    updated["attempts"] = max(int(state.get("attempts") or 0), 1)
+    updated["interrupted_at"] = us._iso_utc(now)
+    updated["interruption_reason"] = (
+        "Tentative de rattrapage interrompue : verrou disponible et aucun "
+        "processus actif."
+    )
+    updated["last_error"] = (
+        state.get("last_error")
+        or "Tentative interrompue avant l'enregistrement du résultat final."
+    )
+    updated["resolution"] = "RETRY_INTERRUPTED"
+    save_retry_state(updated, state_dir=state_dir, now=now)
+    _safe_stop_watcher(unit_dir, runner)
+    return {
+        "outcome": "interrupted",
+        "retry_state": RETRY_EXHAUSTED,
+        "retry_result": updated.get("retry_result"),
+    }
+
+
 def run_retry_probe(
     *,
     state_dir: Optional[Path] = None,
@@ -744,6 +807,17 @@ def run_retry_probe(
                 }
             state = load_retry_state(state_dir)
             current = state.get("state")
+            if current == RETRY_RUNNING:
+                # We hold retry.lock, so no other process is executing this
+                # attempt: a persisted RETRY_RUNNING is orphaned after a crash
+                # or interruption. The consumed attempt is never replayed.
+                return _normalize_interrupted_running(
+                    state,
+                    state_dir=state_dir,
+                    unit_dir=unit_dir,
+                    runner=runner,
+                    now=moment,
+                )
             if current != RETRY_PENDING:
                 _safe_stop_watcher(unit_dir, runner)
                 return {
