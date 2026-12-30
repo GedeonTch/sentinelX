@@ -14,16 +14,17 @@
 | Élément | SHA |
 |---|---|
 | HEAD initial de `a4-arena` (local et `origin/a4-arena`) | `5ee0c53e7df84a0d4604f43c1af59c53043ce968` |
-| HEAD final de `origin/a4-arena` après push | `d52c99fc53fec04b15a8607ff7ded16350e77136` |
+| HEAD final de `origin/a4-arena` après les deux pushes | `03cf6dbd41daf9d817ec553e3b4fcd881c8ecf31` |
 | HEAD local de `a4-arena` (workspace principal, inchangé) | `5ee0c53e7df84a0d4604f43c1af59c53043ce968` |
 
-Le workspace local est resté à `5ee0c53e` ("derrière 1" par rapport à `origin/a4-arena`) afin de préserver les 7 modifications locales non commitées. Le push a avancé uniquement la branche distante.
+Le workspace local est resté à `5ee0c53e` ("derrière 2" par rapport à `origin/a4-arena`) afin de préserver les 7 modifications locales non commitées. Les pushes ont avancé uniquement la branche distante (deux avances rapides successives).
 
 ---
 
-## 2. SHA du commit documentaire
+## 2. SHA des commits documentaires
 
-`d52c99fc53fec04b15a8607ff7ded16350e77136` — message : `docs(v1): integrate operational validation report` (3 fichiers, 486 insertions).
+- Commit 1 (rapport opérationnel + docs) : `d52c99fc53fec04b15a8607ff7ded16350e77136` — message : `docs(v1): integrate operational validation report` (3 fichiers, 486 insertions).
+- Commit 2 (rapport d'intégration) : `03cf6dbd41daf9d817ec553e3b4fcd881c8ecf31` — message : `docs(v1): add documentation integration report for operational validation` (1 fichier, 97 insertions).
 
 ---
 
@@ -56,13 +57,14 @@ Aucun fichier fonctionnel n'a été modifié. Aucune configuration systemd ni do
 
 ## 5. Confirmation : push distant correspond au HEAD local
 
-Oui. Le push normal `git push origin HEAD:a4-arena` a avancé `origin/a4-arena` de `5ee0c53e` à `d52c99f` (avance rapide, aucun réécriture d'historique, aucun force push).
+Oui. Deux pushes normaux et successifs ont avancé `origin/a4-arena` (avance rapide à chaque fois, aucun réécriture d'historique, aucun force push) :
 
 ```
-5ee0c53..d52c99f  HEAD -> a4-arena
+5ee0c53..d52c99f  HEAD -> a4-arena   (push 1 : rapport opérationnel + docs)
+d52c99f..03cf6db  HEAD -> a4-arena   (push 2 : rapport d'intégration)
 ```
 
-Vérification post-push : `git ls-remote origin refs/heads/a4-arena` → `d52c99fc53fec04b15a8607ff7ded16350e77136`, identique au SHA du commit documentaire local.
+Vérification post-push : `git ls-remote origin refs/heads/a4-arena` → `03cf6dbd41daf9d817ec553e3b4fcd881c8ecf31`, identique au HEAD local du worktree après le second push.
 
 ---
 
@@ -84,13 +86,13 @@ Oui.
 
 ## 8. Note sur les références testées
 
-La validation opérationnelle sous-jacente a été exécutée sur les références indiquées dans son rapport (notamment `a4-arena @ 3cfde57` et les branches features examinées). Ces tests ne sont pas présentés rétrospectivement comme réalisés sur `5ee0c53e` ou `d52c99f`.
+La validation opérationnelle sous-jacente a été exécutée sur les références indiquées dans son rapport (notamment `a4-arena @ 3cfde57` et les branches features examinées). Ces tests ne sont pas présentés rétrospectivement comme réalisés sur `5ee0c53e` ou `03cf6db`.
 
 ---
 
 ## 9. Conclusion
 
-L'intégration documentaire est terminée. Le rapport de validation opérationnelle indépendante V1 est désormais consultable et traçable dans `origin/a4-arena` à `d52c99f`, avec les références documentaires actualisées et les cinq réserves (R-1 à R-5) conservées.
+L'intégration documentaire est terminée. Le rapport de validation opérationnelle indépendante V1 est désormais consultable et traçable dans `origin/a4-arena` à `03cf6db` (HEAD final après les deux commits documentaires), avec les références documentaires actualisées et les cinq réserves (R-1 à R-5) conservées.
 
 Cette intégration ne clôture pas officiellement SentinelX NetLab V1 et n'autorise aucune intégration dans `main`.
 
