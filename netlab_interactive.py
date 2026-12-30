@@ -625,12 +625,14 @@ def _dispatch_with_pager(args: list[str]) -> None:
 def _dispatch(args: list[str]) -> None:
     """Dispatch args to the CLI, with optional pager for read-only commands."""
     from core.logger import display
+    from core.terminal_state import terminal_state_guard
 
     try:
-        if _should_use_pager(args):
-            _dispatch_with_pager(args)
-        else:
-            _dispatch_direct(args)
+        with terminal_state_guard():
+            if _should_use_pager(args):
+                _dispatch_with_pager(args)
+            else:
+                _dispatch_direct(args)
     except Exception as exc:
         # Never expose str(exc) — only the exception type name.
         display(f"[red]Erreur inattendue :[/red] {type(exc).__name__}")

@@ -30,6 +30,7 @@ from dataclasses import dataclass
 from typing import Callable, List, Mapping, Optional, Tuple
 
 from core.platform_runtime import redact_argv, redact_diagnostic
+from core.terminal_state import terminal_state_guard
 
 POLL_INTERVAL = 0.1   # seconds between two checks of the stop predicate
 STOP_GRACE = 5.0      # seconds between terminate() and kill()
@@ -76,15 +77,16 @@ def run_process(
     ``UnicodeDecodeError`` when the output is not decodable, and
     ``ScanInterrupted`` when ``should_stop`` reports a stop request.
     """
-    if should_stop is None:
-        # Preserve the historic call shape exactly when no environment override
-        # is requested (existing tests and callers rely on the default inherit).
-        if env is None:
-            return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
-        return subprocess.run(
-            cmd, capture_output=True, text=True, timeout=timeout, env=dict(env)
-        )
-    return _run_interruptible(cmd, timeout, should_stop, env=env)
+    with terminal_state_guard():
+        if should_stop is None:
+            # Preserve the historic call shape exactly when no environment override
+            # is requested (existing tests and callers rely on the default inherit).
+            if env is None:
+                return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+            return subprocess.run(
+                cmd, capture_output=True, text=True, timeout=timeout, env=dict(env)
+            )
+        return _run_interruptible(cmd, timeout, should_stop, env=env)
 
 
 def _run_interruptible(
