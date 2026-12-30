@@ -92,6 +92,40 @@ Les commandes ci-dessous utilisent le préfixe `netlab`, nom de la CLI principal
 | `netlab sentinel whitelist list\|add-host\|remove-host\|add-mac\|remove-mac\|add-port\|remove-port` | Administration de la whitelist Sentinel (hôtes, MAC, ports) ; fichier local `~/.netlab/baseline_whitelist.yaml` |
 | `netlab config show\|set`, `netlab cleanup` | Configuration et nettoyage des artefacts de labo |
 | `netlab tools show` / `netlab tools set-path enum4linux-ng <chemin>` | Affiche ou enregistre le chemin d'une installation existante d'`enum4linux-ng` (validation par `--help`, sans installation ni modification des permissions) |
+| `netlab update check\|fetch\|apply` | Vérifie la branche distante suivie sans fetch, récupère explicitement la branche distante, puis applique uniquement une mise à jour Git fast-forward. Voir `docs/REPOSITORY-UPDATE-CHECKER.md` |
+
+## Mise à jour du dépôt Git (Repository Update Checker)
+
+Le groupe `netlab update` compare le dépôt Git courant à la branche distante
+suivie par sa branche locale. Il ne met jamais à jour un package pipx ou un
+wheel : la mise à jour du dépôt Git et celle du package installé sont deux
+opérations distinctes.
+
+```bash
+netlab update check
+netlab update fetch
+netlab update apply
+```
+
+- `check` est strictement non destructif : il utilise `git ls-remote` et
+  n'exécute jamais `git fetch`. Il affiche dépôt, branche locale, remote,
+  branche distante, SHA local, SHA distant, statut et action recommandée.
+- `fetch` est explicite : il met à jour la référence remote-tracking de la
+  branche sélectionnée sans modifier le HEAD local ni les fichiers du workspace.
+- `apply` est explicite et strictement fast-forward : il vérifie toutes les
+  préconditions (branche non détachée, upstream identifié, référence récupérée,
+  historique local ancêtre du distant, aucun changement suivi, aucune opération
+  Git en cours, aucun fichier non suivi en conflit) et refuse sinon. Il n'utilise
+  jamais stash, reset, clean, checkout forcé, rebase ou merge non fast-forward.
+
+Statuts de `check` : `UP TO DATE`, `UPDATE AVAILABLE`, `LOCAL AHEAD`,
+`DIVERGED`, `NO UPSTREAM`, `NETWORK ERROR`, `UNKNOWN`. Sans upstream configuré,
+fournir explicitement `--remote` et `--branch` ensemble ; aucune branche
+historique n'est imposée et aucune bascule automatique n'est effectuée.
+
+Documentation complète (sorties, préconditions, refus, erreurs réseau, limites
+et réserves tags/releases/signatures/checksums) :
+`docs/REPOSITORY-UPDATE-CHECKER.md`.
 
 ## Whitelist Sentinel (V1)
 

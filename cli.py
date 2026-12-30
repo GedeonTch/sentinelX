@@ -310,6 +310,7 @@ report_app   = typer.Typer(help="Generate reports from a session.")
 cleanup_app  = typer.Typer(help="Clean up lab artifacts and old sessions.")
 config_app   = typer.Typer(help="Read and write NetLab configuration.")
 tools_app    = typer.Typer(help="Manage external tool locations (user configuration).")
+update_app   = typer.Typer(help="Check and apply Git repository updates (fast-forward only).")
 
 app.add_typer(findings_app, name="findings")
 app.add_typer(sentinel_app, name="sentinel")
@@ -317,6 +318,7 @@ app.add_typer(report_app,   name="report")
 app.add_typer(cleanup_app,  name="cleanup")
 app.add_typer(config_app,   name="config")
 app.add_typer(tools_app,    name="tools")
+app.add_typer(update_app,   name="update")
 
 
 # ---------------------------------------------------------------------------
@@ -3962,6 +3964,194 @@ def tools_set_path(
         display(Text(f"  Interpreter     : {resolution.interpreter}"))
     display(Text("  Source          : USER CONFIGURATION"))
     display(Text("  Status          : AVAILABLE"))
+
+
+# ---------------------------------------------------------------------------
+# netlab update
+# ---------------------------------------------------------------------------
+
+_UPDATE_STATUS_COLORS = {
+    "UP TO DATE": "green",
+    "UPDATE AVAILABLE": "yellow",
+    "LOCAL AHEAD": "cyan",
+    "DIVERGED": "red",
+    "NO UPSTREAM": "yellow",
+    "NETWORK ERROR": "red",
+    "UNKNOWN": "yellow",
+}
+
+
+def _update_status_markup(status: str) -> str:
+    color = _UPDATE_STATUS_COLORS.get(status, "white")
+    return f"[{color}]{escape(status)}[/{color}]"
+
+
+def _render_update_check(result: object) -> None:
+    """Render one non-destructive repository update check."""
+    status = result.status.value
+    display(f"[bold]{_update_status_markup(status)}[/bold]")
+    display("")
+    display(f"[bold]Repository    :[/bold] {escape(result.repository)}")
+    display(f"[bold]Local branch  :[/bold] {escape(result.local_branch or '(detached HEAD)')}")
+    display(f"[bold]Remote        :[/bold] {escape(result.remote or '—')}")
+    display(f"[bold]Remote branch :[/bold] {escape(result.remote_branch or '—')}")
+    display(f"[bold]Tracking ref  :[/bold] {escape(result.tracking_ref or '—')}")
+    display(f"[bold]Local commit  :[/bold] {escape(result.local_sha or '—')}")
+    display(f"[bold]Remote commit :[/bold] {escape(result.remote_sha or '—')}")
+    display(f"[bold]Status        :[/bold] {_update_status_markup(status)}")
+    display(f"[bold]Action        :[/bold] {escape(result.action)}")
+    if result.message:
+        display("")
+        display(escape(result.message))
+
+
+def _render_update_fetch(result: object) -> None:
+    """Render one explicit fetch result."""
+    heading = "FETCH OK" if result.ok else "FETCH REFUSED"
+    color = "green" if result.ok else "red"
+    display(f"[bold {color}]{heading}[/bold {color}]")
+    display("")
+    display(f"[bold]Repository    :[/bold] {escape(result.repository)}")
+    display(f"[bold]Local branch  :[/bold] {escape(result.local_branch or '(detached HEAD)')}")
+    display(f"[bold]Remote        :[/bold] {escape(result.remote or '—')}")
+    display(f"[bold]Remote branch :[/bold] {escape(result.remote_branch or '—')}")
+    display(f"[bold]Tracking ref  :[/bold] {escape(result.tracking_ref or '—')}")
+    display(f"[bold]Local commit  :[/bold] {escape(result.local_sha or '—')}")
+    display(f"[bold]Fetched commit:[/bold] {escape(result.fetched_sha or '—')}")
+    display(f"[bold]Status        :[/bold] {_update_status_markup(result.status.value)}")
+    if result.message:
+        display("")
+        display(escape(result.message))
+
+
+def _render_update_apply(result: object) -> None:
+    """Render one explicit fast-forward application result."""
+    if result.applied:
+        display("[bold green]UPDATE APPLIED[/bold green]")
+        display("")
+    elif result.already_up_to_date:
+        display("[bold green]UP TO DATE[/bold green]")
+        display("")
+    else:
+        display(f"[bold red]{escape(result.reason)}[/bold red]")
+        display("")
+
+    if result.applied or result.already_up_to_date:
+        display(f"[bold]Repository    :[/bold] {escape(result.repository)}")
+        display(f"[bold]Local branch  :[/bold] {escape(result.local_branch or '(detached HEAD)')}")
+        display(f"[bold]Remote        :[/bold] {escape(result.remote or '—')}")
+        display(f"[bold]Remote branch :[/bold] {escape(result.remote_branch or '—')}")
+        display(f"[bold]Tracking ref  :[/bold] {escape(result.tracking_ref or '—')}")
+        display(f"[bold]Previous commit:[/bold] {escape(result.old_sha or '—')}")
+        display(f"[bold]New commit     :[/bold] {escape(result.new_sha or '—')}")
+        display(f"[bold]Status          :[/bold] {_update_status_markup(result.status.value)}")
+        display("")
+        display(escape(result.reason))
+        return
+
+    display(f"[bold]Repository    :[/bold] {escape(result.repository)}")
+    display(f"[bold]Local branch  :[/bold] {escape(result.local_branch or '(detached HEAD)')}")
+    display(f"[bold]Remote        :[/bold] {escape(result.remote or '—')}")
+    display(f"[bold]Remote branch :[/bold] {escape(result.remote_branch or '—')}")
+    display(f"[bold]Tracking ref  :[/bold] {escape(result.tracking_ref or '—')}")
+    display(f"[bold]Local commit  :[/bold] {escape(result.old_sha or '—')}")
+    display(f"[bold]Status        :[/bold] {_update_status_markup(result.status.value)}")
+    if result.blocked_files:
+        display("")
+        display("[bold]Fichiers concernés :[/bold]")
+        for path in result.blocked_files:
+            display(f"  {escape(path)}")
+    display("")
+    display("Aucune modification du dépôt ni du workspace n'a été effectuée.")
+
+
+@update_app.callback(invoke_without_command=True)
+def update_main(ctx: typer.Context) -> None:
+    """Check, fetch or fast-forward the current Git repository."""
+    if ctx.invoked_subcommand is None:
+        display("[yellow]Usage: netlab update [check|fetch|apply][/yellow]")
+
+
+@update_app.command("check")
+def update_check(
+    remote: Optional[str] = typer.Option(
+        None, "--remote", help="Remote Git à utiliser si la branche locale n'a pas d'upstream."
+    ),
+    branch: Optional[str] = typer.Option(
+        None, "--branch", help="Branche distante à vérifier (avec --remote)."
+    ),
+) -> None:
+    """Vérifier la branche distante suivie sans fetch ni modification locale."""
+    from core.repository_updater import (
+        RepositoryUpdateError,
+        UpdateStatus,
+        check_repository,
+    )
+
+    try:
+        result = check_repository(remote=remote, branch=branch)
+    except RepositoryUpdateError as exc:
+        display(f"[red]UPDATE CHECK FAILED — {escape(str(exc))}[/red]")
+        raise typer.Exit(code=1) from None
+    _render_update_check(result)
+    if result.status in (
+        UpdateStatus.UP_TO_DATE,
+        UpdateStatus.UPDATE_AVAILABLE,
+        UpdateStatus.LOCAL_AHEAD,
+        UpdateStatus.DIVERGED,
+    ):
+        return
+    raise typer.Exit(code=1)
+
+
+@update_app.command("fetch")
+def update_fetch(
+    remote: Optional[str] = typer.Option(
+        None, "--remote", help="Remote Git à utiliser si la branche locale n'a pas d'upstream."
+    ),
+    branch: Optional[str] = typer.Option(
+        None, "--branch", help="Branche distante à récupérer (avec --remote)."
+    ),
+) -> None:
+    """Récupérer explicitement la branche distante sans modifier le HEAD local."""
+    from core.repository_updater import (
+        RepositoryUpdateError,
+        fetch_repository,
+    )
+
+    try:
+        result = fetch_repository(remote=remote, branch=branch)
+    except RepositoryUpdateError as exc:
+        display(f"[red]FETCH FAILED — {escape(str(exc))}[/red]")
+        raise typer.Exit(code=1) from None
+    _render_update_fetch(result)
+    if not result.ok:
+        raise typer.Exit(code=1)
+
+
+@update_app.command("apply")
+def update_apply(
+    remote: Optional[str] = typer.Option(
+        None, "--remote", help="Remote Git à utiliser si la branche locale n'a pas d'upstream."
+    ),
+    branch: Optional[str] = typer.Option(
+        None, "--branch", help="Branche distante à appliquer (avec --remote)."
+    ),
+) -> None:
+    """Appliquer une mise à jour Git strictement fast-forward après vérifications."""
+    from core.repository_updater import (
+        RepositoryUpdateError,
+        apply_repository,
+    )
+
+    try:
+        result = apply_repository(remote=remote, branch=branch)
+    except RepositoryUpdateError as exc:
+        display(f"[red]APPLY FAILED — {escape(str(exc))}[/red]")
+        raise typer.Exit(code=1) from None
+    _render_update_apply(result)
+    if not (result.applied or result.already_up_to_date):
+        raise typer.Exit(code=1)
 
 
 # ---------------------------------------------------------------------------

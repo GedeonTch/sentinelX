@@ -7,6 +7,7 @@
 **Clôture T22 du 2026-12-26 (mission T22-CREDENTIALS-V1-INTEGRATION-CLOSURE-01) :** décision propriétaire APPROVED — INTEGRATE AND CLOSE ; correctif `54f475f` intégré par le merge `b46811d` ; verdict final `T22 — CLOSED — PASS`.
 **Intégration NETLAB-SCAN-VALIDATION-DEFECTS-FIX-01 du 2026-12-26 (mission NETLAB-SCAN-VALIDATION-DEFECTS-INTEGRATION-AND-CLOSURE-01) :** décision propriétaire APPROVED — INTEGRATE AND CLOSE ; correctifs D-01 à D-05 (`4e3a741`) et preuves de validation intégrés dans `origin/a4-arena` (base `dad635a0`) par le merge non-fast-forward `39b6df43cc6edbdb9e4cc6ecab6787da6cbc6497`, sans conflit ; verdict final `NETLAB-SCAN-VALIDATION-DEFECTS-FIX-01 — INTEGRATED — PASS WITH RESERVATIONS`.
 **Livraison NETLAB-DISCOVER-ARP-AND-OS-SEPARATION-01 du 2026-12-26 (branche isolée `netlab/discover-arp-os-separation-01`, base `070e778`) :** correction D1/D2 livrée et testée sur branche dédiée ; aucune décision propriétaire et aucune intégration `a4-arena` à ce stade ; verdict proposé `PASS WITH RESERVATIONS` (validation réelle sudo/ARP interactive non exécutée).
+**Livraison SENTINELX-REPOSITORY-UPDATE-CHECKER-01 du 2026-12-29 (branche isolée `feature/sentinelx-repository-update-checker-01`, base `origin/a4-arena` = `ddd1fa4`, commit `19942b2`) :** Repository Update Checker Git (`netlab update check|fetch|apply`) implémenté, testé et poussé sur branche dédiée ; **non intégré à `a4-arena`** ; aucune modification du workspace principal ni de la branche de synchronisation locale ; rapport `agent-exchange/SENTINELX-REPOSITORY-UPDATE-CHECKER-01-REPORT.md`.
 
 ---
 
@@ -290,6 +291,31 @@ Prochain arrêt (historique L3) : décision propriétaire explicite sur le manda
 ---
 
 ## Tâches terminées
+
+### SENTINELX-REPOSITORY-UPDATE-CHECKER-01 — Repository Update Checker Git
+
+**Objectif :** vérifier si la branche Git suivie a de nouveaux commits (`check` sans fetch), récupérer les changements distants uniquement sur demande (`fetch`), puis appliquer une mise à jour locale strictement fast-forward lorsque toutes les conditions de sécurité sont réunies (`apply`), en préservant intégralement les modifications locales.
+**Branche :** `feature/sentinelx-repository-update-checker-01` | **Base :** `origin/a4-arena` = `ddd1fa414813516b7bcfbaf63de61697796f9bfd` | **commit d'implémentation :** `19942b2`
+**Fichiers :** `core/repository_updater.py`, `cli.py`, `tests/test_repository_update_checker.py`, `docs/REPOSITORY-UPDATE-CHECKER.md`, `README.md` (section et ligne de commande)
+**Rapport :** `agent-exchange/SENTINELX-REPOSITORY-UPDATE-CHECKER-01-REPORT.md`
+**Statut :** `[x]` **IMPLEMENTED, TESTED AND PUSHED** sur la branche isolée ; **NON INTÉGRÉ à `a4-arena`** (intégration distincte après clôture de la synchronisation locale)
+
+- [x] `netlab update check` utilise uniquement `git ls-remote` et n'exécute jamais `git fetch` ; statuts `UP TO DATE`, `UPDATE AVAILABLE`, `LOCAL AHEAD`, `DIVERGED`, `NO UPSTREAM`, `NETWORK ERROR`, `UNKNOWN` ; affichage dépôt, branche locale, remote, branche distante, SHA local, SHA distant, statut, action recommandée
+  - Proof: ✓ tests `test_check_never_executes_fetch` et suite `tests/test_repository_update_checker.py` — 35 passed
+- [x] `netlab update fetch` explicite, met à jour uniquement la référence remote-tracking sans modifier HEAD ni workspace ; aucune opération merge/rebase
+  - Proof: ✓ `test_fetch_updates_tracking_ref_only`, `test_fetch_never_runs_merge_rebase_or_checkout`
+- [x] `netlab update apply` strictement fast-forward, 9 préconditions vérifiées avant modification, refus staged/unstaged/divergence/opération en cours/fichier non suivi en conflit, aucune commande destructive
+  - Proof: ✓ tests `test_apply_fast_forward_success_preserves_untracked_file`, `test_apply_refuses_staged_changes`, `test_apply_refuses_unstaged_changes`, `test_apply_refuses_diverged_histories`, `test_apply_protects_untracked_files_from_overwrite`, `test_apply_refuses_operation_in_progress` (4 marqueurs), `test_apply_refusal_preserves_full_workspace`, `test_apply_never_runs_forbidden_git_operations`
+- [x] Sécurité : `subprocess.run` avec liste d'arguments, sans `shell=True`, timeouts réseau, aucune fuite de secrets dans les sorties
+  - Proof: ✓ `test_no_secrets_in_check_fetch_or_apply_outputs` ; URLs/identifiants jamais affichés
+- [x] Documentation utilisateur et références maîtres mises à jour sans modifier les décisions clôturées
+  - Proof: ✓ `docs/REPOSITORY-UPDATE-CHECKER.md`, `README.md`, `docs/MASTER-REFERENCE.md`, `docs/IMPLEMENTATION-TRACKING.md` ; réserves tags/releases/signatures/checksums documentées ; mise à jour pipx laissée distincte
+- [x] Tests ciblés et non-régression CLI exécutés sur worktree isolé, aucun test sur le workspace utilisateur réel
+  - Proof: ✓ 35 tests checker ; `tests/test_cli_help.py` + `tests/test_repository_update_checker.py` : 101 passed ; détails dans le rapport
+
+**Réserves / limites :** politiques tags, releases, signatures et checksums non définies (hors périmètre) ; mise à jour du package pipx/wheel distincte et non implémentée ; `apply` utilisera la référence remote-tracking récupérée si le remote avance entre `fetch` et `apply` ; hooks Git locaux hors contrôle du checker. **Intégration finale dans `a4-arena` : opération distincte, non effectuée ici.**
+
+---
 
 ### A2-01 — DEC-11 Short ID support for Findings
 
