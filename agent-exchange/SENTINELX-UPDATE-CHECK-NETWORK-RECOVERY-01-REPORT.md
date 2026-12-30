@@ -154,11 +154,33 @@ affichage `update schedule status`.
 |---|---|
 | `tests/test_update_recovery.py` | **28 passed** |
 | `tests/test_update_schedule.py`, `tests/test_repository_update_checker.py`, `tests/test_cli_help.py`, `tests/test_cli_coherence.py`, `tests/test_packaging.py` | **190 passed** |
+| Après intégration dans `a4-arena` local (HOME temporaire, `umask 022`) : les 6 fichiers ci-dessus | **218 passed** |
 
 La suite complète du dépôt n'a pas été rejouée. `mypy`, `ruff`, `pylint` restent
 absents du venv (`NOT PERFORMED`). Aucun test ne touche le vrai `~/.netlab`, les
 vraies unités `systemd`, le réseau réel ou `crontab` : dépôts Git temporaires,
 faux `systemctl`, connecteur réseau injecté.
+
+### Intégration locale et vérification réelle (2026-12-30)
+
+- Commits sur la branche `feature/sentinelx-update-check-network-recovery-01` :
+  `071249b` (implémentation et tests), `9609fd2` (documentation, suivi, rapport).
+- Intégration dans `a4-arena` local (HEAD `9609fd2`, 19 commits devant
+  `origin/a4-arena`), index vide, 7 fichiers locaux non commités préservés à
+  l'identique (`636 insertions(+), 56 deletions(-)`), `git diff --check` RC 0 ;
+  conflit d'adjacence dans `docs/MASTER-REFERENCE.md` résolu en conservant la
+  ligne locale `SENTINEL-NETID-PROVISIONAL-BASELINE-01` et la ligne mise à jour
+  du checker.
+- Package pipx actualisé depuis l'arbre extrait de `9609fd2` : wheel
+  `sentinelx-0.1.0-py3-none-any.whl` SHA256
+  `20b1b13978fbb51df430afb48893fa6df2c8466719593c55781767c8cfe08baf`.
+- Vérifications réelles : `sentinelx-netlab update check --retry-probe` sans
+  rattrapage en attente → `Résultat : no_pending`, aucun contrôle Git ;
+  `systemctl --user start sentinelx-update-check.service` → `rc=0`, résultat
+  `LOCAL AHEAD`, état `retry_state.json` = `CHECKED_SUCCESS` (échéance
+  `2026-W53`), HEAD et `refs/remotes/origin/a4-arena` inchangés, aucune unité
+  de sondage installée ; `netlab update schedule status` affiche l'état de
+  rattrapage.
 
 ## 7. Contraintes vérifiées
 
