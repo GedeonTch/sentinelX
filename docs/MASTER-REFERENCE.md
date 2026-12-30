@@ -480,3 +480,24 @@ Les agents peuvent examiner le dépôt, implémenter une tâche autorisée, vér
 **Provenance des vérifications :** `git rev-parse HEAD`, `git log`, `git show --stat`, `grep -n` sur les sources, `pytest` (HOME isolé, umask 022). Ces vérifications ne constituent pas une validation indépendante. Présence d'un commit ≠ ticket terminé — il faut comparer au critères d'acceptation. C'est particulièrement important pour T22 (périmètre V1 approuvé, validation critique par critère nécessaire), et pour les tickets intégrés dont l'acceptation propriétaire reste non prononcée (T24, CLI-01, REP-01, SCAN-SUDO-01, FINDINGS-LIST-ENRICHMENT-01, TOOL-01 global).
 
 **Suivi opérationnel des tâches :** voir `docs/IMPLEMENTATION-TRACKING.md`.
+
+## 13. Validation opérationnelle indépendante V1 — SENTINELX-V1-OPERATIONAL-VALIDATION-01
+
+**Mission :** validation opérationnelle indépendante des comportements opérationnels de SentinelX NetLab V1 qui ne peuvent pas être suffisamment établis par les seuls tests unitaires (Lot A : timer hebdomadaire et Repository Update Checker ; Lot B : B22/B35 sous UID 0 ; Lot C : protocoles V1 en laboratoire).
+
+**Verdict propriétaire :** `CLOSED — PASS WITH RESERVATIONS`.
+
+**Références :**
+- Dépôt testé : `a4-arena @ 3cfde57` (branches features examinées : Packaging/Interactive CLI `18abefc0a`, Repository Update Checker `31c4b02c`, rattrapage réseau `28db129f`, intégration hebdomadaire `140fc76`).
+- Rapport : `agent-exchange/SENTINELX-V1-OPERATIONAL-VALIDATION-01-REPORT.md`.
+
+**Résultat par lot :**
+- Lot A — Timer et rattrapage : timer réel inspecté et actif (`enabled`/`active`, `OnCalendar=Mon 09:00:00`, `Persistent=true`, commande `update check --scheduled` en lecture seule) ; `update check` exécuté pour de bon (`UP TO DATE`, RC=0) ; états JSON vérifiés ; comportement de rattrapage vérifié par inspection du code. Horaire installé lundi 09:00 CAT (écart vs 22:00 CAT attendu documenté, réserve R-1). Scénarios de panne réelle et simulation isolée non exécutés (réserve R-2).
+- Lot B — B22/B35 sous UID 0 : `PASS — REAL`. Preuves réelles (exécution par le propriétaire via `sudo` natif). B22 : aucun `~/.netlab/cli_history` créé sous root. B35 : bannière `Storage Mode : VOLATILE`, `Storage Access : RESTRICTED`, `Data Directory : N/A — root`.
+- Lot C — Laboratoire protocoles V1 : `NOT RUN — lab endpoint unavailable` pour FTP, SNMPv1, SSH password et SMB 2/3 (aucun endpoint de laboratoire, réserve R-4).
+
+**Réserves (R-1 à R-5) :** R-1 timer à 09:00 CAT (ouverte, aucune autorisation de modification à 22:00) ; R-2 panne réseau réelle non exécutée ; R-3 résolution du HOME sous `sudo` documentée ; R-4 endpoints de laboratoire indisponibles ; R-5 unités retry non installées (aucun rattrapage en attente).
+
+**Précision :** les tests ont été exécutés sur les références indiquées dans le rapport (notamment `a4-arena @ 3cfde57`) ; ils ne sont pas présentés rétrospectivement comme réalisés sur `5ee0c53`.
+
+**Note :** cette mission ne clôture pas officiellement SentinelX NetLab V1 et n'autorise aucune intégration dans `main`.

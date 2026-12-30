@@ -1734,6 +1734,30 @@ L'acceptation propriétaire du Lot 4A, la clôture technique de C06 et leur int�
 
 ---
 
+### SENTINELX-V1-OPERATIONAL-VALIDATION-01 — Validation opérationnelle indépendante V1
+
+**Objectif :** valider les comportements opérationnels de SentinelX NetLab V1 qui ne peuvent pas être suffisamment établis par les seuls tests unitaires (Lot A : timer hebdomadaire et Repository Update Checker ; Lot B : B22/B35 sous UID 0 ; Lot C : protocoles V1 en laboratoire).
+
+**Branche de travail :** aucune (lecture seule sur `a4-arena`, extractions read-only via `git archive`) ; intégration documentaire sur `a4-arena`.
+
+**Verdict :** `CLOSED — PASS WITH RESERVATIONS` (acceptation du propriétaire).
+
+**Rapport :** `agent-exchange/SENTINELX-V1-OPERATIONAL-VALIDATION-01-REPORT.md`
+
+**Résultats par lot :**
+- Lot A — Timer et rattrapage : `PASS WITH RESERVATIONS`. Timer réel inspecté et actif (`enabled`/`active`, `OnCalendar=Mon 09:00:00`, `Persistent=true`, commande `update check --scheduled` en lecture seule) ; `update check` exécuté pour de bon (`UP TO DATE`, RC=0) ; états JSON vérifiés. Horaire installé lundi 09:00 CAT (écart vs 22:00 CAT attendu, réserve R-1). Scénarios de panne réelle et simulation isolée non exécutés (réserve R-2).
+- Lot B — B22/B35 sous UID 0 : `PASS — REAL`. Preuves réelles (exécution par le propriétaire via `sudo` natif). B22 : aucun `~/.netlab/cli_history` créé sous root. B35 : bannière `Storage Mode : VOLATILE`, `Storage Access : RESTRICTED`, `Data Directory : N/A — root`.
+- Lot C — Laboratoire protocoles V1 : `NOT RUN` pour les quatre protocoles (FTP, SNMPv1, SSH password, SMB 2/3) — aucun endpoint de laboratoire disponible (réserve R-4).
+
+**Réserves :**
+- R-1 : timer installé lundi 09:00 CAT au lieu de 22:00 CAT — ouverte (aucune autorisation de modification à 22:00).
+- R-2 : scénarios de panne réseau réelle non exécutés.
+- R-3 : résolution du HOME sous `sudo` documentée (stockage résout vers le home de l'utilisateur invoquant).
+- R-4 : endpoints de laboratoire FTP/SNMP/SSH/SMB indisponibles.
+- R-5 : unités retry non installées, aucun rattrapage en attente.
+
+**Note :** cette mission ne clôture pas officiellement SentinelX NetLab V1 et n'autorise aucune intégration dans `main`.
+
 ## Comment ajouter une nouvelle tâche
 
 Copier et coller ce bloc dans la section appropriée (terminée, en cours, non commencée, etc.) :
