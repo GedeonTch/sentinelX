@@ -8,6 +8,7 @@
 **Intégration NETLAB-SCAN-VALIDATION-DEFECTS-FIX-01 du 2026-12-26 (mission NETLAB-SCAN-VALIDATION-DEFECTS-INTEGRATION-AND-CLOSURE-01) :** décision propriétaire APPROVED — INTEGRATE AND CLOSE ; correctifs D-01 à D-05 (`4e3a741`) et preuves de validation intégrés dans `origin/a4-arena` (base `dad635a0`) par le merge non-fast-forward `39b6df43cc6edbdb9e4cc6ecab6787da6cbc6497`, sans conflit ; verdict final `NETLAB-SCAN-VALIDATION-DEFECTS-FIX-01 — INTEGRATED — PASS WITH RESERVATIONS`.
 **Livraison NETLAB-DISCOVER-ARP-AND-OS-SEPARATION-01 du 2026-12-26 (branche isolée `netlab/discover-arp-os-separation-01`, base `070e778`) :** correction D1/D2 livrée et testée sur branche dédiée ; aucune décision propriétaire et aucune intégration `a4-arena` à ce stade ; verdict proposé `PASS WITH RESERVATIONS` (validation réelle sudo/ARP interactive non exécutée).
 **Livraison SENTINELX-REPOSITORY-UPDATE-CHECKER-01 du 2026-12-29 (branche isolée `feature/sentinelx-repository-update-checker-01`, base `origin/a4-arena` = `ddd1fa4`, commit `19942b2`) :** Repository Update Checker Git (`netlab update check|fetch|apply`) implémenté, testé et poussé sur branche dédiée ; **non intégré à `a4-arena`** ; aucune modification du workspace principal ni de la branche de synchronisation locale ; rapport `agent-exchange/SENTINELX-REPOSITORY-UPDATE-CHECKER-01-REPORT.md`.
+**Intégration et vérification hebdomadaire SENTINELX-REPOSITORY-UPDATE-CHECKER-INTEGRATION-AND-WEEKLY-SCHEDULE-01 du 2026-12-30 :** Repository Update Checker (`feature/sentinelx-repository-update-checker-01`, HEAD `31c4b02`) intégré dans `a4-arena` local après clôture de la synchronisation locale DeepSeek (`9cf7416`) par le merge `9af2a87` ; travaux locaux non commités préservés (7 fichiers suivis, index vide) ; vérification hebdomadaire non destructive ajoutée (`140fc76`) : `netlab update schedule enable|disable|status`, timer `systemd --user` `sentinelx-update-check.timer` (`OnCalendar=Mon *-*-* 09:00:00`, `Persistent=true`), service exécutant uniquement `update check --scheduled` en lecture seule ; timer activé et vérifié ; rapports `agent-exchange/SENTINELX-REPOSITORY-UPDATE-CHECKER-INTEGRATION-01-REPORT.md` et `agent-exchange/SENTINELX-REPOSITORY-UPDATE-WEEKLY-SCHEDULE-01-REPORT.md` ; réserve : revue indépendante Kiro ciblée du timer à réaliser.
 
 ---
 
@@ -314,6 +315,31 @@ Prochain arrêt (historique L3) : décision propriétaire explicite sur le manda
   - Proof: ✓ 35 tests checker ; `tests/test_cli_help.py` + `tests/test_repository_update_checker.py` : 101 passed ; détails dans le rapport
 
 **Réserves / limites :** politiques tags, releases, signatures et checksums non définies (hors périmètre) ; mise à jour du package pipx/wheel distincte et non implémentée ; `apply` utilisera la référence remote-tracking récupérée si le remote avance entre `fetch` et `apply` ; hooks Git locaux hors contrôle du checker. **Intégration finale dans `a4-arena` : opération distincte, non effectuée ici.**
+
+---
+
+### SENTINELX-REPOSITORY-UPDATE-CHECKER-INTEGRATION-AND-WEEKLY-SCHEDULE-01 — Intégration du checker et vérification hebdomadaire en lecture seule
+
+**Objectif :** intégrer le Repository Update Checker dans `a4-arena` local après clôture de la synchronisation locale DeepSeek, et ajouter une vérification automatique hebdomadaire non destructive du dépôt (`netlab update schedule enable|disable|status`, timer `systemd --user`).
+**Branche d'intégration :** `integration/repository-update-checker-01` (worktree isolé `.worktrees/sentinelx-repository-update-integration-01`) | **HEAD local cible initial :** `9cf74165398760f2624c8585bd1c49b7ce790ce4` (`a4-arena`, clôture DeepSeek) | **HEAD source :** `feature/sentinelx-repository-update-checker-01` = `31c4b02c39d009b79b5fef88580cec203e2930f3`
+**Commits :** `9af2a87` (merge d'intégration), `140fc76` (programmation hebdomadaire), commit de documentation/rapports suivant
+**Fichiers :** `core/repository_updater.py`, `core/update_schedule.py`, `cli.py`, `tests/test_repository_update_checker.py`, `tests/test_update_schedule.py`, `docs/REPOSITORY-UPDATE-CHECKER.md`, `README.md`, `docs/MASTER-REFERENCE.md`, `docs/IMPLEMENTATION-TRACKING.md`, rapports d'intégration et de schedule
+**Statut :** `[x]` **INTEGRATED — PASS** (volet A) et **WEEKLY SCHEDULE — PASS WITH RESERVATIONS** (volet B ; réserve : revue indépendante Kiro ciblée du timer à réaliser) ; `a4-arena` local avancé, non poussé
+
+- [x] Préflight après synchronisation DeepSeek : rapport `PASS`, HEAD local `9cf7416`, index vide, 7 fichiers suivis modifiés non staged, non suivis préservés, TOOL-01 et ARP/Nmap présents ; branche de correction DeepSeek `fix/netlab-discovery-terminal-state-01` non modifiée
+  - Proof: ✓ `agent-exchange/SENTINELX-REPOSITORY-UPDATE-CHECKER-INTEGRATION-01-REPORT.md` §1
+- [x] Repository Update Checker intégré (merge `9af2a87`, base locale `9cf7416`) sans perte des modifications locales ; conflit d'adjacence `docs/MASTER-REFERENCE.md` résolu en conservant les deux lignes
+  - Proof: ✓ HEAD local `140fc76`, index vide, `git diff --stat` = 7 fichiers locaux (`636 insertions(+), 56 deletions(-)`), `git diff --check` RC 0, aucun marqueur de conflit
+- [x] `check`/`fetch`/`apply` conservés (35 tests checker PASS) et non-régression workspace principal : **602 passed** (HOME isolé, `umask 022`)
+  - Proof: ✓ `tests/test_repository_update_checker.py` 35 passed ; suite ciblée post-intégration 602 passed
+- [x] Programmation hebdomadaire non destructive : `netlab update schedule enable|disable|status`, unités `sentinelx-update-check.service` (`Type=oneshot`, `ExecStart=... update check --scheduled`) et `sentinelx-update-check.timer` (`OnCalendar=Mon *-*-* 09:00:00`, `Persistent=true`), état sous `~/.netlab/update_check/` (0600)
+  - Proof: ✓ 23 tests `tests/test_update_schedule.py` PASS ; unités réelles installées dans `~/.config/systemd/user/`
+- [x] Timer utilisateur activé et vérifié : `enabled`/`active`, prochaine échéance `Mon 2027-01-04 09:00:00 CAT`, aucun timer quotidien, exécution réelle `Result=success`, résultat `LOCAL AHEAD` enregistré, HEAD et références distantes inchangés, aucun credential dans le journal
+  - Proof: ✓ `systemctl --user is-enabled`/`is-active`/`show` ; `systemctl --user start sentinelx-update-check.service` ; `~/.netlab/update_check/last_check.json`
+- [ ] Revue indépendante Kiro ciblée du mécanisme hebdomadaire
+  - Proof: (à réaliser ; périmètre listé dans `agent-exchange/SENTINELX-REPOSITORY-UPDATE-WEEKLY-SCHEDULE-01-REPORT.md` §8)
+
+**Réserves :** revue indépendante Kiro du timer à faire ; second horaire 22:00 non programmé (une seule exécution par semaine, rattrapage par `Persistent=true` à la prochaine session utilisateur) ; `systemd --user` requis sans repli `cron` ; package pipx actualisé depuis `140fc76` (sans les modifications locales non commitées) ; `a4-arena` local non poussé.
 
 ---
 
