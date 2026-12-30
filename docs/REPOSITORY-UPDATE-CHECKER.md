@@ -285,6 +285,21 @@ Un rattrapage consommé ne peut jamais être rejoué pour la même échéance :
 Le contrôle manuel `netlab update check` reste inchangé et n'écrit aucun état
 de rattrapage.
 
+Idempotence et interruption :
+
+- l'échéance est identifiée par la semaine ISO du fuseau horaire local du
+  système (celui du timer `OnCalendar=Mon *-*-* 09:00:00`). Une échéance déjà
+  en `CHECKED_SUCCESS` n'est jamais rétrogradée par une nouvelle invocation
+  planifiée dans la même semaine (succès ou échec réseau ultérieur) : la date,
+  le résultat et les informations du contrôle réussi sont conservés et aucun
+  nouveau rattrapage n'est créé. Une nouvelle semaine ouvre un cycle indépendant ;
+- un état `RETRY_RUNNING` est normalisé lorsque le verrou `retry.lock` est
+  disponible (tentative orpheline après une interruption) : passage atomique à
+  `RETRY_EXHAUSTED` avec `resolution=RETRY_INTERRUPTED`, `interrupted_at`,
+  `interruption_reason` et `last_error`. Si le verrou est encore détenu, l'état
+  `RETRY_RUNNING` est conservé tel quel. Une tentative consommée n'est jamais
+  rejouée automatiquement.
+
 ### Limitation si `systemd --user` est indisponible
 
 Avant toute installation, `enable` vérifie que `systemctl --user` répond. S'il
