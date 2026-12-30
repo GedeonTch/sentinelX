@@ -395,11 +395,13 @@ class TestHelpers:
         score = _compute_worst_current_threat([f1, f2, f3])
         assert score == 87.5
 
-    def test_compute_worst_current_threat_keeps_current_possible_score(self):
-        f = make_finding(risk_score=90.0)
-        f.confidence = Confidence.POSSIBLE
-        score = _compute_worst_current_threat([f])
-        assert score == 90.0
+    def test_compute_worst_current_threat_excludes_possible_confidence(self):
+        """A POSSIBLE candidate is excluded; a confirmed Finding drives the score."""
+        candidate = make_finding(risk_score=90.0)
+        candidate.confidence = Confidence.POSSIBLE
+        confirmed = make_finding(risk_score=70.0)
+        assert _compute_worst_current_threat([candidate]) is None
+        assert _compute_worst_current_threat([candidate, confirmed]) == 70.0
 
     def test_compute_worst_current_threat_excludes_non_open(self):
         f = make_finding(risk_score=90.0)

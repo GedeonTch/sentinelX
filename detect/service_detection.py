@@ -57,6 +57,12 @@ _KB_PATH = Path(__file__).parent.parent / "knowledge" / "cve_db.json"
 # mysql, snmp) already match standard Nmap service names exactly.
 _SERVICE_ALIASES: Dict[str, str] = {}
 
+# Marker appended to evidence when a CVE entry requires version confirmation
+# and the banner/OS context cannot prove applicability. Kept as a constant so
+# other modules (e.g. the service-pass merge) can detect the caveat instead of
+# silently upgrading the Finding confidence.
+APPLICABILITY_UNKNOWN_MARKER = "APPLICABILITY UNKNOWN — NOT CONFIRMED"
+
 # Load status exposed by get_cve_kb_status() (D2).
 _KB_LOAD_STATUS: str = "ok"
 
@@ -207,9 +213,25 @@ def enrich_findings(
     return enriched
 
 
+def applicability_unknown(finding: Finding) -> bool:
+    """Return True when a Finding carries the CVE applicability caveat.
+
+    The caveat is written to ``evidence.raw`` by :func:`_apply_cve` when a
+    knowledge-base entry requires version confirmation and the detected
+    banner/OS context cannot prove it. Such a Finding is a *candidate* CVE
+    reference: its confidence is POSSIBLE (0.60) and it is excluded from the
+    global score. Callers must not raise that confidence based on a service
+    banner alone.
+    """
+    evidence = getattr(finding, "evidence", None)
+    raw = getattr(evidence, "raw", "") or ""
+    return APPLICABILITY_UNKNOWN_MARKER in raw
+
+
 # ---------------------------------------------------------------------------
 # CVE lookup
 # ---------------------------------------------------------------------------
+
 
 def _lookup_cve(
     service: str,
@@ -453,6 +475,23 @@ def _extract_version(service_version: str) -> Optional[str]:
 # Finding enrichment
 # ---------------------------------------------------------------------------
 
+def is_non_microsoft_smb(finding: Finding) -> bool:
+    """Return True when the banner identifies a non-Microsoft SMB stack.
+
+    Samba implements SMB/CIFS but is not Microsoft SMBv1: Windows-only CVE
+    entries (e.g. EternalBlue) can only remain candidate references for such a
+    banner, never confirmed vulnerabilities.
+    """
+    text = " ".join(
+        part for part in (
+            finding.service_product,
+            finding.service_version,
+            finding.target_service,
+        ) if part
+    ).lower()
+    return "samba" in text
+
+
 def _apply_cve(
     finding: Finding,
     cve_entry: Dict[str, Any],
@@ -546,11 +585,17 @@ def _apply_cve(
         # severity but lower confidence because applicability is unconfirmed.
         new_confidence = Confidence.POSSIBLE
         version_note = (
-            "\n[service_detection] APPLICABILITY UNKNOWN — NOT CONFIRMED. "
+            "\n[service_detection] " + APPLICABILITY_UNKNOWN_MARKER + ". "
             "CVE refs are potentially applicable but exploitability cannot "
             "be assessed without version confirmation. "
             "Confidence set to POSSIBLE — excluded from global risk score."
         )
+        if is_non_microsoft_smb(finding):
+            version_note += (
+                " Detected SMB implementation is not Microsoft SMBv1 "
+                "(e.g. Samba): the Windows-only CVE refs remain candidates "
+                "for investigation and are not confirmed vulnerabilities."
+            )
         enriched_evidence = Evidence(
             raw=finding.evidence.raw + version_note,
             command=finding.evidence.command,

@@ -330,14 +330,25 @@ def _count_by_severity(findings: List[Finding]) -> dict:
     return counts
 
 
+# Mirrors core.risk_scorer.get_global_score(): a Finding with confidence
+# below 0.7 (POSSIBLE) is a candidate, never a confirmed current threat.
+_MIN_CONFIDENCE_FOR_GLOBAL_SCORE = 0.7
+
+
 def _compute_worst_current_threat(findings: List[Finding]) -> Optional[float]:
-    """Return the highest current risk among persisted OPEN Findings."""
+    """Return the highest current risk among persisted OPEN Findings.
+
+    Same eligibility rule as the global score: OPEN, non-inventory, scored,
+    and confidence >= 0.7. Candidate findings (e.g. an SMB CVE whose
+    applicability is unknown) can never become the Worst Current Threat.
+    """
     scores = [
         f.risk_score
         for f in findings
         if f.status.value == "open"
         and not _is_inventory_observation(f)
         and f.risk_score is not None
+        and float(f.confidence) >= _MIN_CONFIDENCE_FOR_GLOBAL_SCORE
     ]
     return max(scores) if scores else None
 

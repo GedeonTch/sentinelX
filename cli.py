@@ -1437,6 +1437,9 @@ def auto_scan(
             + (f" — {svc_fail} failed" if svc_fail else ""),
             failed_hosts=svc_failed_hosts,
         )
+        # CVE matches, severities and confidence may have changed: the
+        # definitive score must be rebuilt from the enriched Findings.
+        _refresh_scan_state(result, all_findings)
     else:
         for ip in svc_targets:
             _record_deep(ip, "services_detection", _OC_CANCELLED)
@@ -1483,6 +1486,9 @@ def auto_scan(
             + (f" — {os_fail} failed" if os_fail else ""),
             failed_hosts=os_failed_hosts,
         )
+        # -O only updates inventory observations, which never contribute to
+        # the score; refresh anyway so session totals reflect the final state.
+        _refresh_scan_state(result, all_findings)
     else:
         for ip in active_ips:
             _record_deep(ip, "os_detection", _OC_CANCELLED)
@@ -1490,6 +1496,7 @@ def auto_scan(
 
     # Step 5 — final summary over the merged, re-scored Finding collection:
     # standard scan results plus the enriched service/OS Findings.
+    _refresh_scan_state(result, all_findings)
     _render_scan_summary(result, all_findings)
     exit_code = result.exit_code(strict_exit)
     if exit_code:
@@ -1553,8 +1560,13 @@ def _merge_service_versions(
 
     Matches by (target_ip, target_port) on tcp_scan Findings only. Uses
     dataclasses.replace() — object fields are never mutated; matching elements
-    of base_findings are replaced with new Finding instances. Confidence is
-    never downgraded.
+    of base_findings are replaced with new Finding instances.
+
+    Confidence handling: the service pass may confirm that the port responds,
+    but it never proves CVE applicability. When the base Finding carries the
+    CVE "applicability unknown" caveat (confidence POSSIBLE, 0.60), the merge
+    must not raise its confidence: that would contradict the evidence and make
+    the Finding eligible for the global score without new proof.
 
     Args:
         base_findings: Findings from the standard TCP scan (list updated in place).
@@ -1563,6 +1575,8 @@ def _merge_service_versions(
     Returns:
         List[Finding]: The new Finding instances that replaced their originals.
     """
+    from detect.service_detection import applicability_unknown, is_non_microsoft_smb
+
     svc_map = {
         (f.target_ip, f.target_port): f
         for f in svc_findings
@@ -1577,7 +1591,26 @@ def _merge_service_versions(
             continue
         new_version = svc.service_version or f.service_version
         new_name = svc.target_service or f.target_service
-        new_confidence = max(f.confidence, svc.confidence)
+        # A service banner confirms the port, not a CVE's applicability.
+        # Never upgrade a Finding whose confidence was lowered by the CVE
+        # applicability caveat — the evidence would then contradict the score.
+        if applicability_unknown(f):
+            new_confidence = f.confidence
+        else:
+            new_confidence = max(f.confidence, svc.confidence)
+        new_evidence = f.evidence
+        if applicability_unknown(f) and is_non_microsoft_smb(svc):
+            # Keep evidence, structured confidence and the SMB candidate status
+            # coherent: a Samba banner never confirms a Windows-only SMBv1 CVE.
+            new_evidence = Evidence(
+                raw=f.evidence.raw + (
+                    "\n[service_detection] Detected SMB implementation is not "
+                    "Microsoft SMBv1 (e.g. Samba): the Windows-only CVE refs "
+                    "remain candidates for investigation and are not confirmed "
+                    "vulnerabilities."
+                ),
+                command=f.evidence.command,
+            )
         merged_attrs = {
             "service_product": svc.service_product or f.service_product,
             "service_raw_version": svc.service_raw_version or f.service_raw_version,
@@ -1593,6 +1626,7 @@ def _merge_service_versions(
             new_version == f.service_version
             and new_name == f.target_service
             and new_confidence == f.confidence
+            and new_evidence == f.evidence
             and all(getattr(f, key) == value for key, value in merged_attrs.items())
         ):
             continue
@@ -1601,6 +1635,7 @@ def _merge_service_versions(
             target_service=new_name,
             service_version=new_version,
             confidence=new_confidence,
+            evidence=new_evidence,
             **merged_attrs,
         )
         base_findings[i] = replacement
@@ -2244,6 +2279,39 @@ def _run_pipeline(
 
         if session_lock is not None:
             session_lock.release()
+
+
+def _refresh_scan_state(
+    result: PipelineResult,
+    findings: List[Finding],
+) -> None:
+    """Recompute the current risk state from the final Finding collection.
+
+    Deep passes (-sV, -O) run after the standard pipeline's risk_scoring step.
+    Reusing that earlier score would make the definitive CLI summary disagree
+    with the persisted JSON/HTML reports. The global score is therefore
+    recomputed from the final Findings, using the same rule as the scorer:
+    worst OPEN, non-inventory Finding with confidence >= 0.7.
+
+    A failure here is never allowed to invalidate a completed scan.
+    """
+    try:
+        from core.risk_scorer import get_global_score
+        result.global_score = get_global_score(list(findings))
+    except (KeyboardInterrupt, typer.Abort):
+        raise
+    except Exception:
+        pass
+    # Keep the rendered step line consistent with the definitive summary:
+    # the final summary reuses the same steps as the intermediate one.
+    for step in result.steps:
+        if step.name == "risk_scoring" and step.status == "ok":
+            step.detail = (
+                f"worst current threat: {result.global_score:.1f}"
+                if result.global_score is not None
+                else "no qualifying findings"
+            )
+    result.session_findings = list(findings)
 
 
 def _render_scan_summary(
