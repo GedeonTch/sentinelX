@@ -33,7 +33,7 @@ def isolated_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     home.mkdir()
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setattr(storage_paths, "resolve_home", lambda: home)
-    monkeypatch.setattr(storage_paths, "effective_uid", lambda: 1000)
+    monkeypatch.setattr(storage_paths, "effective_uid", lambda: os.geteuid())
     monkeypatch.setattr(storage_paths, "is_effective_root", lambda: False)
     monkeypatch.delenv(dependencies.ENUM4LINUX_NG_PYTHON_VAR, raising=False)
     monkeypatch.delenv(dependencies.ENUM4LINUX_NG_SCRIPT_VAR, raising=False)

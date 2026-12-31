@@ -270,10 +270,20 @@ def test_help_context_does_not_mutate_shared_commands(order, capsys):
 def test_sentinel_options_and_callbacks_identical_in_both_interfaces(name):
     nested = get_command(cli.app).commands["sentinel"].commands[name]
     standalone = get_command(cli.sentinel_app).commands[name]
+    def option_type(p):
+        # Typer 0.29 exposes TyperOption metadata via type_descriptor (no
+        # Click-style .type attribute); older versions expose .type directly.
+        descriptor = getattr(p, "type_descriptor", None)
+        if descriptor is not None:
+            return (descriptor.annotation, descriptor.validation_annotation,
+                    getattr(p, "min", None), getattr(p, "max", None))
+        click_type = p.type
+        return (type(click_type), getattr(click_type, "min", None),
+                getattr(click_type, "max", None))
+
     def options(cmd):
         return [(p.name, p.opts, p.secondary_opts, p.required, p.default,
-                 type(p.type), getattr(p.type, "min", None), getattr(p.type, "max", None),
-                 p.help) for p in cmd.params]
+                 option_type(p), p.help) for p in cmd.params]
     assert options(nested) == options(standalone)
     assert nested.callback.__wrapped__ is standalone.callback.__wrapped__
 
