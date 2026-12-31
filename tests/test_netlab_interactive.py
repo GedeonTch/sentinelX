@@ -44,7 +44,7 @@ def restore_readline():
 @pytest.fixture
 def isolated_home(monkeypatch, tmp_path):
     monkeypatch.setattr(storage, "resolve_home", lambda: tmp_path)
-    monkeypatch.setattr(storage, "effective_uid", lambda: 1000)
+    monkeypatch.setattr(storage, "effective_uid", lambda: os.geteuid())
     monkeypatch.setattr(storage, "is_effective_root", lambda: False)
     return tmp_path
 
