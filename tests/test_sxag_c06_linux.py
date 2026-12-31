@@ -654,7 +654,7 @@ def test_case_b_observation_with_finding_id_fails():
 
 def test_case_b_silent_pass():
     event = make_event("host_ports_initialized", resolved=1, whitelisted=False,
-                       notification_state="whitelisted",
+                       notification_state="silent",
                        extra_details={"initial_ports": [22, 80], "initial_ports_known": True})
     result = classify_event(event, [])
     assert result["case"] == "B"
@@ -663,9 +663,19 @@ def test_case_b_silent_pass():
 
 def test_case_b_silent_wrong_resolved_fails():
     event = make_event("host_ports_initialized", resolved=0, whitelisted=False,
-                       notification_state="whitelisted")
+                       notification_state="silent")
     result = classify_event(event, [])
     assert result["verdict"] == "FAIL"
+    assert any("resolved" in reason for reason in result["reasons"])
+
+
+def test_case_b_silent_wrong_notification_state_fails():
+    event = make_event("host_ports_initialized", resolved=1, whitelisted=False,
+                       notification_state="whitelisted")
+    result = classify_event(event, [])
+    assert result["case"] == "B"
+    assert result["verdict"] == "FAIL"
+    assert any("attendu 'silent'" in reason for reason in result["reasons"])
 
 
 def test_case_c_orphan_finding_confirmed():
@@ -2318,6 +2328,11 @@ def _fake_lstat_root(real_lstat, mode_override=None):
         if stat.S_ISLNK(info.st_mode):
             return info  # un lien reste un lien : il sera refusé
         mode = info.st_mode
+        # Model a trusted system /opt (root:root, 0755) regardless of the host:
+        # GitHub-hosted runners expose /opt as 0777, while fixture trees are
+        # rooted under tmp_path and should not depend on host /opt permissions.
+        if str(path) == "/opt":
+            mode &= ~0o022
         if mode_override is not None:
             override = mode_override(path)
             if override is not None:

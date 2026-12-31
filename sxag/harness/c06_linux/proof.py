@@ -348,8 +348,8 @@ def classify_event(event: dict, findings: list) -> dict:
                 reasons.append("host_ports_initialized mais resolved=%r (toujours 1)" % (resolved,))
             if whitelisted is not False:
                 reasons.append("host_ports_initialized : details.whitelisted attendu False")
-            if notification_state != "whitelisted":
-                reasons.append("état de notification %r attendu 'whitelisted' (type silencieux)" % (notification_state,))
+            if notification_state != "silent":
+                reasons.append("état de notification %r attendu 'silent' (type silencieux)" % (notification_state,))
         else:
             if resolved != 0:
                 reasons.append("observation non whitelistée mais resolved=%r (attendu 0)" % (resolved,))
