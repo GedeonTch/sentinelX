@@ -4196,6 +4196,18 @@ def update_check(
         if outcome.get("outcome") == "error":
             raise typer.Exit(code=1)
         return
+    if scheduled:
+        _perform_scheduled_update_check(remote, branch)
+        return
+    _perform_update_check(remote, branch, scheduled=False)
+
+
+def _perform_update_check(
+    remote: Optional[str],
+    branch: Optional[str],
+    *,
+    scheduled: bool,
+) -> None:
     from core.repository_updater import (
         RepositoryUpdateError,
         UpdateStatus,
@@ -4242,6 +4254,49 @@ def update_check(
     ):
         return
     raise typer.Exit(code=1)
+
+
+def _perform_scheduled_update_check(
+    remote: Optional[str],
+    branch: Optional[str],
+) -> None:
+    """Run the scheduled check only when the week has no valid completion."""
+    from core.update_recovery import UpdateRecoveryError, retry_lock
+    from core.update_schedule import (
+        WEEKLY_SKIP_ALREADY_COMPLETED,
+        UpdateScheduleError,
+        record_weekly_skip,
+        week_has_valid_completion,
+    )
+
+    try:
+        with retry_lock() as acquired:
+            if not acquired:
+                display(
+                    "[yellow]VÉRIFICATION PLANIFIÉE IGNORÉE — une autre "
+                    "vérification est déjà en cours (aucun appel réseau).[/yellow]"
+                )
+                return
+            if week_has_valid_completion():
+                try:
+                    record_weekly_skip(WEEKLY_SKIP_ALREADY_COMPLETED)
+                except Exception:
+                    pass
+                display(
+                    "[yellow]VÉRIFICATION PLANIFIÉE IGNORÉE — cette semaine "
+                    "dispose déjà d'une complétion valide (aucun appel réseau).[/yellow]"
+                )
+                return
+            _perform_update_check(remote, branch, scheduled=True)
+    except (UpdateRecoveryError, UpdateScheduleError) as exc:
+        try:
+            from core.update_schedule import record_scheduled_error
+
+            record_scheduled_error(str(exc))
+        except Exception:
+            pass
+        display(f"[red]UPDATE CHECK FAILED — {escape(str(exc))}[/red]")
+        raise typer.Exit(code=1) from None
 
 
 @update_app.command("fetch")
@@ -4372,6 +4427,12 @@ def _render_schedule_status(
         + escape(status.calendar or "—")
         + f"  (Persistent={'true' if status.persistent else 'false'})"
     )
+    if getattr(status, "fallback_calendar", None):
+        display(
+            "[bold]Secours conditionnel :[/bold] "
+            + escape(status.fallback_calendar)
+            + "  (ignoré si la semaine a déjà une complétion valide)"
+        )
     display(
         "[bold]Prochain lancement   :[/bold] "
         + escape(status.next_elapse or "—")
@@ -4406,6 +4467,32 @@ def _render_schedule_status(
             "[bold]Dernier échec        :[/bold] "
             + _format_state_date(status.last_failure)
         )
+    weekly = getattr(status, "weekly_state", None)
+    if isinstance(weekly, dict) and weekly.get("occurrence_id"):
+        display("")
+        display(
+            "[bold]Semaine en cours      :[/bold] "
+            + escape(str(weekly.get("occurrence_id")))
+            + " — "
+            + ("complétée" if weekly.get("completed") else "non complétée")
+        )
+        if weekly.get("completed"):
+            display(
+                "  Complétion valide    : "
+                + escape(str(weekly.get("completed_at") or "—"))
+                + " — "
+                + escape(str(weekly.get("completed_result") or "—"))
+                + " ("
+                + escape(str(weekly.get("completed_by") or "scheduled"))
+                + ")"
+            )
+        if weekly.get("skipped_at"):
+            display(
+                "  Secours ignoré       : "
+                + escape(str(weekly.get("skipped_at")))
+                + " — "
+                + escape(str(weekly.get("skip_reason") or "—"))
+            )
     last_attempt = status.last_attempt
     if (
         isinstance(last_attempt, dict)

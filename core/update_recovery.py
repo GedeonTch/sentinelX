@@ -126,21 +126,11 @@ def weekly_occurrence_id(
 ) -> str:
     """Return the stable ISO week identifier (``YYYY-Www``) of an occurrence.
 
-    The identity uses the calendar of the local system timezone (the same
-    timezone as the ``OnCalendar=Mon *-*-* 09:00:00`` systemd user timer), not
-    UTC: an invocation on Sunday evening UTC that is already Monday local
-    belongs to the local week of the configured weekly check. ``local_tz`` is
-    exposed for deterministic tests; production callers use the local zone.
+    Delegates to :func:`core.update_schedule.weekly_occurrence_id` so the
+    scheduled fallback gate and the network recovery share exactly the same
+    local-week identity.
     """
-    value = moment if moment is not None else _dt.datetime.now().astimezone()
-    if value.tzinfo is None:
-        value = value.astimezone()
-    if local_tz is not None:
-        value = value.astimezone(local_tz)
-    else:
-        value = value.astimezone()
-    iso = value.isocalendar()
-    return f"{iso[0]}-W{iso[1]:02d}"
+    return us.weekly_occurrence_id(moment, local_tz=local_tz)
 
 
 # ---------------------------------------------------------------------------
@@ -183,7 +173,11 @@ def save_retry_state(
 def retry_lock(
     state_dir: Optional[Path] = None,
 ) -> Iterator[bool]:
-    """Acquire a non-blocking advisory lock; yields False if already held."""
+    """Acquire a non-blocking advisory lock; yields False if already held.
+
+    The lock also serializes scheduled checks and retry probes so two read-only
+    Git checks can never run concurrently.
+    """
     us._refuse_root("verrou de rattrapage réseau")
     directory = us._ensure_directory(
         us.state_directory(state_dir),
@@ -925,7 +919,10 @@ def run_retry_probe(
 
             try:
                 us.record_scheduled_check(
-                    result, state_dir=state_dir, checked_at=moment
+                    result,
+                    state_dir=state_dir,
+                    checked_at=moment,
+                    source="retry",
                 )
             except Exception:
                 pass

@@ -3,14 +3,25 @@
 **Fichier portable — utilisable par tout agent : Kiro, Arena, Claude, ou autre.**
 **Référence pour les décisions et spécifications : `docs/MASTER-REFERENCE.md`.**
 **Référence pour T23-B et T21 en détail : `ARENA.md` révision 13 (téléchargements propriétaire).**
-**Réconciliation documentaire du 2026-12-26 (mission NETLAB-DOCUMENTATION-RECONCILIATION-01) :** statuts des tickets et identifiants DEC-xx réconciliés avec `origin/a4-arena` HEAD `982a7fd` ; blocs obsolètes corrigés ; aucune suppression de preuve ni de réserve, aucune acceptation inventée.
+**Réconciliation finale V1 du 2027-01-02 (mission SENTINELX-V1-FINAL-RECONCILIATION-AND-TEST-01) :** branche candidate `final/sentinelx-v1-reconciliation-01` basée sur `origin/integrate/ci-green-remediation-01` = `01c93d2` (CI run `52942818441` success, 4868 passed / 2 skipped) ; statuts Packaging/CLI, AUTO-SCAN, ARP/OS, TOOL-01 enum4linux, Update Checker et CI réconciliés avec les preuves Git ; politique définitive du timer Update Checker (lundi 09:00 CAT + secours conditionnel 22:00 CAT) implémentée et testée ; CVE-SAFETY-01 Phase 2B documentée sans nouvelle résolution ; 7 modifications locales du workspace principal préservées et NETID-PROVISIONAL reporté en VNext ; aucune intégration officielle ni acceptation propriétaire inventée.
+**Réconciliation documentaire du 2026-12-26 (mission NETLAB-DOCUMENTATION-RECONCILIATION-01) :** statuts des tickets et identifiants DEC-xx réconciliés avec `origin/a4-arena` HEAD `982a7fd` (référence historique de cette mission, remplacée depuis par l'état vérifié ci-dessous) ; blocs obsolètes corrigés ; aucune suppression de preuve ni de réserve, aucune acceptation inventée.
 **Clôture T22 du 2026-12-26 (mission T22-CREDENTIALS-V1-INTEGRATION-CLOSURE-01) :** décision propriétaire APPROVED — INTEGRATE AND CLOSE ; correctif `54f475f` intégré par le merge `b46811d` ; verdict final `T22 — CLOSED — PASS`.
 **Intégration NETLAB-SCAN-VALIDATION-DEFECTS-FIX-01 du 2026-12-26 (mission NETLAB-SCAN-VALIDATION-DEFECTS-INTEGRATION-AND-CLOSURE-01) :** décision propriétaire APPROVED — INTEGRATE AND CLOSE ; correctifs D-01 à D-05 (`4e3a741`) et preuves de validation intégrés dans `origin/a4-arena` (base `dad635a0`) par le merge non-fast-forward `39b6df43cc6edbdb9e4cc6ecab6787da6cbc6497`, sans conflit ; verdict final `NETLAB-SCAN-VALIDATION-DEFECTS-FIX-01 — INTEGRATED — PASS WITH RESERVATIONS`.
-**Livraison NETLAB-DISCOVER-ARP-AND-OS-SEPARATION-01 du 2026-12-26 (branche isolée `netlab/discover-arp-os-separation-01`, base `070e778`) :** correction D1/D2 livrée et testée sur branche dédiée ; aucune décision propriétaire et aucune intégration `a4-arena` à ce stade ; verdict proposé `PASS WITH RESERVATIONS` (validation réelle sudo/ARP interactive non exécutée).
-**Livraison SENTINELX-REPOSITORY-UPDATE-CHECKER-01 du 2026-12-29 (branche isolée `feature/sentinelx-repository-update-checker-01`, base `origin/a4-arena` = `ddd1fa4`, commit `19942b2`) :** Repository Update Checker Git (`netlab update check|fetch|apply`) implémenté, testé et poussé sur branche dédiée ; **non intégré à `a4-arena`** ; aucune modification du workspace principal ni de la branche de synchronisation locale ; rapport `agent-exchange/SENTINELX-REPOSITORY-UPDATE-CHECKER-01-REPORT.md`.
+**Livraison NETLAB-DISCOVER-ARP-AND-OS-SEPARATION-01 du 2026-12-26 (branche isolée `netlab/discover-arp-os-separation-01`, base `070e778`) :** correction D1/D2 livrée et testée sur branche dédiée ; aucune décision propriétaire et aucune intégration `a4-arena` à ce stade ; verdict proposé `PASS WITH RESERVATIONS` (validation réelle sudo/ARP interactive non exécutée). **Mise à jour 2027-01-02 : intégrée depuis via `f2e10be` / merge `9a65168` (voir bloc NETLAB-DISCOVER-ARP-AND-OS-SEPARATION-01 ci-dessous).**
+**Livraison historique SENTINELX-REPOSITORY-UPDATE-CHECKER-01 du 2026-12-29 (branche isolée `feature/sentinelx-repository-update-checker-01`, base `origin/a4-arena` = `ddd1fa4`, commit `19942b2`) :** Repository Update Checker Git (`netlab update check|fetch|apply`) implémenté, testé et poussé sur branche dédiée ; **non intégré à `a4-arena` à la date de cette livraison** (depuis intégré à `origin/a4-arena` via `9af2a87`/`140fc76`, voir ci-dessous) ; aucune modification du workspace principal ni de la branche de synchronisation locale ; rapport `agent-exchange/SENTINELX-REPOSITORY-UPDATE-CHECKER-01-REPORT.md`.
 **Intégration et vérification hebdomadaire SENTINELX-REPOSITORY-UPDATE-CHECKER-INTEGRATION-AND-WEEKLY-SCHEDULE-01 du 2026-12-30 :** Repository Update Checker (`feature/sentinelx-repository-update-checker-01`, HEAD `31c4b02`) intégré dans `a4-arena` local après clôture de la synchronisation locale DeepSeek (`9cf7416`) par le merge `9af2a87` ; travaux locaux non commités préservés (7 fichiers suivis, index vide) ; vérification hebdomadaire non destructive ajoutée (`140fc76`) : `netlab update schedule enable|disable|status`, timer `systemd --user` `sentinelx-update-check.timer` (`OnCalendar=Mon *-*-* 09:00:00`, `Persistent=true`), service exécutant uniquement `update check --scheduled` en lecture seule ; timer activé et vérifié ; rapports `agent-exchange/SENTINELX-REPOSITORY-UPDATE-CHECKER-INTEGRATION-01-REPORT.md` et `agent-exchange/SENTINELX-REPOSITORY-UPDATE-WEEKLY-SCHEDULE-01-REPORT.md` ; réserve : revue indépendante Kiro ciblée du timer à réaliser.
 
 **Rattrapage réseau SENTINELX-UPDATE-CHECK-NETWORK-RECOVERY-01 du 2026-12-30 :** extension `core/update_recovery.py` et option interne `update check --scheduled --retry-probe` ; un échec `NETWORK ERROR` d'une échéance hebdomadaire enregistre `RETRY_PENDING` dans `~/.netlab/update_check/retry_state.json` (0600, répertoire 0700) ; sondage léger toutes les 5 minutes du serveur Git configuré (hôte/port du remote, sans `git ls-remote`) via le timer utilisateur `sentinelx-update-check-retry.timer`, actif uniquement si un rattrapage est en attente ; verrou `flock`, tentative marquée consommée avant l'exécution, une seule vérification Git en lecture seule, aucun deuxième rattrapage, aucune erreur d'authentification rattrapée, `disable` annule le rattrapage ; 28 tests dédiés PASS et suites ciblées PASS ; rapport `agent-exchange/SENTINELX-UPDATE-CHECK-NETWORK-RECOVERY-01-REPORT.md` ; réserve : revue indépendante Kiro ciblée du nouveau mécanisme à réaliser.
+
+**Réconciliation finale V1 du 2027-01-02 — décisions et corrections intégrées au candidat :**
+- **Timer Update Checker :** politique définitive lundi 09:00 CAT + secours conditionnel lundi 22:00 CAT (état hebdomadaire `weekly_state.json`, verrou partagé `retry.lock`, `Persistent=true`) implémentée dans `core/update_schedule.py`, `core/update_recovery.py`, `cli.py`, `tests/test_update_schedule.py`, `tests/test_update_schedule_fallback.py` et `docs/REPOSITORY-UPDATE-CHECKER.md` ; 71 tests ciblés PASS.
+- **Packaging / Interactive CLI :** note de correction : le merge `5ee0c53` a un arbre identique à `3cfde57` (`git diff 3cfde57 5ee0c53` vide) ; les statistiques « 18 files, +2553/-45 » décrivent `9b2f9e9..18abefc` ; changements fonctionnels déjà présents via `52f6aa6`, `2603ad8`, `eb91cff` ; rapports historiques conservés.
+- **Auto Scan CVE/scoring :** `feb888b`, `febc002`, `c292123`, rapport d'intégration `3cfde57` — `INTEGRATED — PASS`.
+- **ARP/OS separation :** `f2e10be` intégré via le merge `9a65168` ; validation réelle sudo/ARP `NOT VERIFIED`, acceptation propriétaire non consignée.
+- **TOOL-01 enum4linux user path :** `04f87b0`, `4a26461`, `3ddeed7`, `87410c7` intégrés dans `origin/a4-arena` (via `9a65168`) ; revue indépendante Kiro et validation SMB réelle disponibles ; acceptation propriétaire non consignée ; C26/C28 toujours `OWNER_DECISION_REQUIRED`.
+- **CI :** remédiation intégrée au candidat via `01c93d2` (patch-id équivalents `f4615ff`/`ef75108`/`7179720`, run `52942818441` success, 4868 passed / 2 skipped) ; rapport formel `SENTINELX-CI-GREEN-INTEGRATION-01` absent (écart documenté) ; `origin/a4-arena` reste rouge avant intégration.
+- **CVE-SAFETY-01 Phase 2B :** 7 entrées CONDITIONAL (6 actives + ProFTPD documentaire inactive) documentées dans `docs/CVE-SAFETY-01-PHASE2B-RECONCILIATION.md` ; clôture propriétaire `CLOSED WITH RESERVATIONS` du 2026-12-17 conservée ; aucune nouvelle CVE résolue, aucune acceptation de risque prononcée ; liste nominative des « 5 CONDITIONAL » introuvable (écart documenté).
+- **Modifications locales :** 7 fichiers suivis du workspace principal préservés (diff SHA-256 `cee8334dfce47fc695bdc59570a06ae7fc02668671929940ca2990dd7f818400`) ; NETID-PROVISIONAL-BASELINE-01 reporté en VNext (aucune intégration).
 
 ---
 
@@ -62,22 +73,27 @@ Ces règles s'appliquent à tout agent lisant ou modifiant ce fichier.
 ## État général du projet (branche `a4-arena`)
 
 ```
-Branche   : a4-arena — HEAD de référence : 982a7fd (origin/a4-arena, vérifié le 2026-12-26 ;
-            mission NETLAB-DOCUMENTATION-RECONCILIATION-01). Les mesures de tests historiques ci-dessous
-            sont conservées mais ne se sont pas re-exécutées lors de la réconciliation.
-Tests     : Mesures historiques (2026-12-06 et 2026-12-22, non re-exécutées) :
+Branche   : a4-arena (développement) ; branche candidate finale : final/sentinelx-v1-reconciliation-01.
+            HEAD de référence vérifié le 2027-01-02 : base candidate 01c93d2753df6582a0a6a7db3c3a612b48a4159a
+            (origin/integrate/ci-green-remediation-01) ; origin/a4-arena = c7258f52c7018255d18f3e3d79f3ee7bc414ec5a ;
+            origin/main = 8366722f742fcab0c76881b3b74629025b84eb44.
+            La référence historique 982a7fd de la réconciliation du 2026-12-26 n'est plus l'état courant.
+Tests     : CI GitHub Actions run 52942818441 sur 01c93d2 (2026-12-31) : success, 4868 passed, 2 skipped, 0 failed.
+            Campagne locale complète du candidat final : voir agent-exchange/SENTINELX-V1-FINAL-RECONCILIATION-AND-TEST-01-REPORT.md §8.
+            Mesures historiques conservées (non re-exécutées lors des réconciliations) :
             L3 lot 3 : 122 passed (comparabilité) ; 257 passed (scan_context) ;
             285 passed (scan_context + verify) ; D5-B 150 ; présentation 47 ; WL-CLI 2443 ;
             D1 2462 ; L2 52 ; L3 lot 1 125 ; L3 lot 2 257 normal + 257 PYTHONINTMAXSTRDIGITS=0 ;
             intégration TOOL-01 : 1441 passed (1 échec préexistant prouvé sur a4-arena).
-            Lifecycle : flakiness préexistante. Aucune campagne de tests complète n'a été
-            exécutée pour cette réconciliation documentaire.
+            Lifecycle : flakiness préexistante.
 Workspace : le workspace principal contient des changements non commités et non suivis
             préexistants, non attribués ici ; ils ne font pas partie de cette livraison.
+            Les 7 fichiers suivis modifiés (NETID-PROVISIONAL-BASELINE-01) sont préservés intacts :
+            diff SHA-256 cee8334dfce47fc695bdc59570a06ae7fc02668671929940ca2990dd7f818400 (vérifié avant/après mission) ;
+            ils ne sont pas intégrés au candidat (décision report VNext, voir rapport final §4).
             Les fichiers non suivis conservés comprennent notamment `.vscode/`,
             `agent-exchange/ecc-audit/`, `agent-exchange/scan-01/`, `agent-exchange/t25/`,
-            et divers rapports de missions en cours (ex. `A2-01-INTEGRATION-AND-DOCS-RECONCILIATION-REPORT.md`).
-            `cli.py.rej` et `nohup.out` ne sont plus présents à cette base.
+            et divers rapports de missions en cours.
 TOOL-01   : L0 43fea29 · L1 095f023 · L2 f0baff3 · L3 lot 1 db3c25a · L3 lot 2 98f6992 · L3 lot 3 22f6b7a
             Lots L3 1, 2 et 3 acceptés individuellement par le propriétaire ; lot 1 ratifié le 2026-12-04,
             lot 2 accepté le 2026-12-05 (contre-revue Antigravity : PASS), lot 3 accepté le 2026-12-06
@@ -95,13 +111,20 @@ SMB-01    : intégré et poussé (6274446) ; acceptation propriétaire non consi
             SMB-02 clôturé ; SMB-03/04/05 commités et poussés
 Nettoyage : .vscode/settings.json supprimé dans 6af1f72 (poussé)
 
-Intégrations récentes sur a4-arena (merges vérifiés, 2026-12-17 → 2026-12-26) :
+Intégrations récentes sur a4-arena (merges vérifiés, 2026-12-17 → 2026-12-30 ; origin/a4-arena = c7258f5 le 2027-01-02) :
 CONFIDENCE-CLI (85870ac/7fe08ed, acceptée 2026-12-17) · CVE-SAFETY-01 (caf1078, CLOSED WITH RESERVATIONS 2026-12-17) ·
 T20 (23a8d04) · FINDINGS-LIST-ENRICHMENT-01 (70fcf95) · REP-01 (8ea9ffb) · CLI-01 (5f21969) ·
 SCAN-SUDO-01 (6c0b746) · SCAN-01 Lots 1–3 (8ae0a85, OWNER ACCEPTED WITH RESERVATIONS 2026-12-17) ·
 T24 (c7ed823) · CLI-UX-01-B (6d051a4) · SENTINEL-NETID-01 (c2f6f4b) · SCO-03 (3621e35) ·
 NETLAB-SCAN-MODES-01 (02666af) · D6-C3 (1a63663) · T23-B silent event state (d9509ab) ·
-A2-01/DEC-11 (02591f1) · T22 (b46811d, CLOSED — PASS, 2026-12-26) · SENTINEL-MONITOR-DISCOVERY-SUDO-DESIGN-01 (982a7fd, étude de conception uniquement) · NETLAB-SCAN-VALIDATION-DEFECTS-FIX-01 (39b6df4, INTEGRATED — PASS WITH RESERVATIONS, 2026-12-26)
+A2-01/DEC-11 (02591f1) · T22 (b46811d, CLOSED — PASS, 2026-12-26) · SENTINEL-MONITOR-DISCOVERY-SUDO-DESIGN-01 (982a7fd, étude de conception uniquement) ·
+NETLAB-SCAN-VALIDATION-DEFECTS-FIX-01 (39b6df4, INTEGRATED — PASS WITH RESERVATIONS, 2026-12-26) ·
+NETLAB-DISCOVER-ARP-AND-OS-SEPARATION-01 (f2e10be via merge 9a65168, INTEGRATED, validation réelle NOT VERIFIED) ·
+TOOL-01-ENUM4LINUX-NG-USER-PATH-CONFIG-01 (04f87b0..87410c7 via 9a65168, INTEGRATED, acceptation non consignée) ·
+Packaging/Interactive CLI (52f6aa6/2603ad8/eb91cff/18abefc, merge 5ee0c53 à arbre identique à 3cfde57, INTEGRATED — PASS WITH RESERVATIONS) ·
+AUTO-SCAN-SCORING-CVE-FIX-01 (feb888b/febc002/c292123/3cfde57, INTEGRATED — PASS) ·
+Repository Update Checker + timer + network recovery (19942b2..140fc76, 071249b, 8b149a7/c6e9e45, intégré à origin/a4-arena ; politique 09:00/22:00 conditionnelle dans le candidat final) ·
+CI-GREEN REMEDIATION (intégrée au candidat final via 01c93d2, patch-id équivalents f4615ff/ef75108/7179720, CI run 52942818441 success)
 ```
 
 ## Ticket actif
@@ -112,7 +135,8 @@ A2-01/DEC-11 (02591f1) · T22 (b46811d, CLOSED — PASS, 2026-12-26) · SENTINEL
 ```
 branche     : feature/tool-01-enum4linux-user-path-01 (worktree dédié)
 base        : origin/a4-arena = 48e78c39b5df1e7e9b30d72e00fdb53dfdb9bb91
-statut      : IMPLÉMENTÉ — EN ATTENTE DE REVUE KIRO ET DE VALIDATION DU PROPRIÉTAIRE
+statut      : INTEGRATED dans origin/a4-arena (via merge 9a65168, vérifié le 2027-01-02)
+commits     : 04f87b0 (code), 4a26461 (checkpoint), 3ddeed7 (guidage doctor), 87410c7 (docs)
 fichiers    : core/dependencies.py, cli.py, tests/test_tool_enum4linux_path.py,
               README.md, docs/IMPLEMENTATION-TRACKING.md, docs/MASTER-REFERENCE.md,
               agent-exchange/TOOL-01-ENUM4LINUX-NG-USER-PATH-01-REPORT.md
@@ -122,9 +146,13 @@ contenu     : netlab tools set-path enum4linux-ng <chemin> ; netlab tools show ;
               guidage doctor adapté au statut (NOT FOUND / NOT EXECUTABLE / INVALID /
               DEPENDENCIES MISSING), sans promesse d'installation automatique
 preuve      : tests ciblés 294 passed (HOME isolé, umask 022) ; scénario réel
-              ~/enum4linux-ng/enum4linux-ng.py validé via venv frère (HOME isolé)
-limites     : revue Kiro à effectuer ; aucune énumération SMB réelle exécutée ;
-              non fusionnée dans a4-arena
+              ~/enum4linux-ng/enum4linux-ng.py validé via venv frère (HOME isolé) ;
+              revue indépendante Kiro cycle 1 terminée sans anomalie bloquante
+              (agent-exchange/TOOL-01-ENUM4LINUX-NG-USER-PATH-INDEPENDENT-REVIEW-01-REPORT.md) ;
+              validation SMB réelle autorisée sur 192.168.57.3 : PASS
+              (agent-exchange/TOOL-01-REAL-SMB-ENUM-VALIDATION-01-REPORT.md)
+limites     : acceptation propriétaire non consignée ; C26/C28 toujours OWNER_DECISION_REQUIRED ;
+              aucun scan réseau généralisé hors validation SMB autorisée
 ```
 
 **Suivi des réserves et décisions propriétaires (non ticket actif) :**
@@ -137,6 +165,12 @@ Réserve 3    : D1 et Windows non validés en laboratoire [LAB]/[DEFERRED]
 Réserve 4    : Écart B — pas de migration défensive observation_json
 Réserve 5    : Revue indépendante externe non réalisée ; aucun scan réseau réel
 Prochaine étape : décisions propriétaires sur C26/C28 et le mandat L3 ; validation de TOOL-01 global
+
+Réévaluation du 2027-01-02 (réconciliation finale V1) : aucune décision propriétaire sur C26/C28
+n'est consignée dans le dépôt, les refs ou les rapports accessibles ; le code expose
+OWNER_DECISION_REQUIRED / C26_NO_PERSISTED_PREVIOUS / C28_TARGETED_VERIFIED_RULE sans décision
+inventée. C26/C28 restent ouvertes (SCAN-01 et TOOL-01). Aucune acceptation de TOOL-01 global
+ni du correctif enum4linux-ng n'est prononcée.
 ```
 
 **TOOL-01 — L3 lot 1**
@@ -301,7 +335,7 @@ Prochain arrêt (historique L3) : décision propriétaire explicite sur le manda
 **Branche :** `feature/sentinelx-repository-update-checker-01` | **Base :** `origin/a4-arena` = `ddd1fa414813516b7bcfbaf63de61697796f9bfd` | **commit d'implémentation :** `19942b2`
 **Fichiers :** `core/repository_updater.py`, `cli.py`, `tests/test_repository_update_checker.py`, `docs/REPOSITORY-UPDATE-CHECKER.md`, `README.md` (section et ligne de commande)
 **Rapport :** `agent-exchange/SENTINELX-REPOSITORY-UPDATE-CHECKER-01-REPORT.md`
-**Statut :** `[x]` **IMPLEMENTED, TESTED AND PUSHED** sur la branche isolée ; **NON INTÉGRÉ à `a4-arena`** (intégration distincte après clôture de la synchronisation locale)
+**Statut (réconcilié le 2027-01-02) :** `[x]` **IMPLEMENTED, TESTED, PUSHED** sur la branche isolée ; **INTEGRATED** depuis dans `origin/a4-arena` (`9af2a87` merge, `140fc76` schedule, `origin/a4-arena` = `c7258f5`) — voir blocs d'intégration et de réconciliation ci-dessous
 
 - [x] `netlab update check` utilise uniquement `git ls-remote` et n'exécute jamais `git fetch` ; statuts `UP TO DATE`, `UPDATE AVAILABLE`, `LOCAL AHEAD`, `DIVERGED`, `NO UPSTREAM`, `NETWORK ERROR`, `UNKNOWN` ; affichage dépôt, branche locale, remote, branche distante, SHA local, SHA distant, statut, action recommandée
   - Proof: ✓ tests `test_check_never_executes_fetch` et suite `tests/test_repository_update_checker.py` — 35 passed
@@ -316,7 +350,7 @@ Prochain arrêt (historique L3) : décision propriétaire explicite sur le manda
 - [x] Tests ciblés et non-régression CLI exécutés sur worktree isolé, aucun test sur le workspace utilisateur réel
   - Proof: ✓ 35 tests checker ; `tests/test_cli_help.py` + `tests/test_repository_update_checker.py` : 101 passed ; détails dans le rapport
 
-**Réserves / limites :** politiques tags, releases, signatures et checksums non définies (hors périmètre) ; mise à jour du package pipx/wheel distincte et non implémentée ; `apply` utilisera la référence remote-tracking récupérée si le remote avance entre `fetch` et `apply` ; hooks Git locaux hors contrôle du checker. **Intégration finale dans `a4-arena` : opération distincte, non effectuée ici.**
+**Réserves / limites :** politiques tags, releases, signatures et checksums non définies (hors périmètre) ; mise à jour du package pipx/wheel distincte et non implémentée ; `apply` utilisera la référence remote-tracking récupérée si le remote avance entre `fetch` et `apply` ; hooks Git locaux hors contrôle du checker. **Intégration finale dans `a4-arena` : effectuée ultérieurement dans `origin/a4-arena` (voir bloc suivant et réconciliation 2027-01-02).**
 
 ---
 
@@ -326,7 +360,7 @@ Prochain arrêt (historique L3) : décision propriétaire explicite sur le manda
 **Branche d'intégration :** `integration/repository-update-checker-01` (worktree isolé `.worktrees/sentinelx-repository-update-integration-01`) | **HEAD local cible initial :** `9cf74165398760f2624c8585bd1c49b7ce790ce4` (`a4-arena`, clôture DeepSeek) | **HEAD source :** `feature/sentinelx-repository-update-checker-01` = `31c4b02c39d009b79b5fef88580cec203e2930f3`
 **Commits :** `9af2a87` (merge d'intégration), `140fc76` (programmation hebdomadaire), commit de documentation/rapports suivant
 **Fichiers :** `core/repository_updater.py`, `core/update_schedule.py`, `cli.py`, `tests/test_repository_update_checker.py`, `tests/test_update_schedule.py`, `docs/REPOSITORY-UPDATE-CHECKER.md`, `README.md`, `docs/MASTER-REFERENCE.md`, `docs/IMPLEMENTATION-TRACKING.md`, rapports d'intégration et de schedule
-**Statut :** `[x]` **INTEGRATED — PASS** (volet A) et **WEEKLY SCHEDULE — PASS WITH RESERVATIONS** (volet B ; réserve : revue indépendante Kiro ciblée du timer à réaliser) ; `a4-arena` local avancé, non poussé
+**Statut (réconcilié le 2027-01-02) :** `[x]` **INTEGRATED — PASS** dans `origin/a4-arena` (volet A ; `9af2a87`) et **WEEKLY SCHEDULE — PASS WITH RESERVATIONS** (volet B ; `140fc76` ; réserve : revue indépendante Kiro ciblée du timer non réalisée) ; `a4-arena` local de l'époque avancé puis publié par la suite ; **politique définitive du timer dans le candidat final : principal lundi 09:00 CAT + secours conditionnel 22:00 CAT** (voir réconciliation ci-dessous)
 
 - [x] Préflight après synchronisation DeepSeek : rapport `PASS`, HEAD local `9cf7416`, index vide, 7 fichiers suivis modifiés non staged, non suivis préservés, TOOL-01 et ARP/Nmap présents ; branche de correction DeepSeek `fix/netlab-discovery-terminal-state-01` non modifiée
   - Proof: ✓ `agent-exchange/SENTINELX-REPOSITORY-UPDATE-CHECKER-INTEGRATION-01-REPORT.md` §1
@@ -341,7 +375,7 @@ Prochain arrêt (historique L3) : décision propriétaire explicite sur le manda
 - [ ] Revue indépendante Kiro ciblée du mécanisme hebdomadaire
   - Proof: (à réaliser ; périmètre listé dans `agent-exchange/SENTINELX-REPOSITORY-UPDATE-WEEKLY-SCHEDULE-01-REPORT.md` §8)
 
-**Réserves :** revue indépendante Kiro du timer à faire ; second horaire 22:00 non programmé (une seule exécution par semaine, rattrapage par `Persistent=true` à la prochaine session utilisateur) ; `systemd --user` requis sans repli `cron` ; package pipx actualisé depuis `140fc76` (sans les modifications locales non commitées) ; `a4-arena` local non poussé.
+**Réserves (mises à jour le 2027-01-02) :** revue indépendante Kiro du timer toujours à faire ; **second horaire 22:00 conditionnel désormais implémenté dans le candidat** (`OnCalendar` 09:00 + 22:00, porte conditionnelle sur `weekly_state.json`, verrou `flock` partagé, `Persistent=true`, aucun doublon) mais **timer réel sur le poste non remplacé** avant intégration/réinstallation ; `systemd --user` requis sans repli `cron` ; package pipx installé actuellement issu d'un état antérieur (ne pas modifier avant intégration) ; reliquat historique local non poussé résorbé par la publication dans `origin/a4-arena`.
 
 ---
 
@@ -350,7 +384,7 @@ Prochain arrêt (historique L3) : décision propriétaire explicite sur le manda
 **Objectif :** compléter la vérification hebdomadaire pour qu'un échec `NETWORK ERROR` entraîne exactement un rattrapage Git lorsque le remote redevient accessible, sans doublon ni modification du dépôt.
 **Branche :** `feature/sentinelx-update-check-network-recovery-01` | **Base :** `3cfcbb5` (`a4-arena` local) | **Fichiers :** `core/update_recovery.py`, `core/repository_updater.py`, `core/update_schedule.py`, `cli.py`, `tests/test_update_recovery.py`, `docs/REPOSITORY-UPDATE-CHECKER.md`, `README.md`, `docs/MASTER-REFERENCE.md`, `docs/IMPLEMENTATION-TRACKING.md`, rapport
 **Rapport :** `agent-exchange/SENTINELX-UPDATE-CHECK-NETWORK-RECOVERY-01-REPORT.md`
-**Statut :** `[x]` **IMPLEMENTED, TESTED — PASS WITH RESERVATIONS** (réserve : revue indépendante Kiro ciblée du nouveau mécanisme à réaliser)
+**Statut (réconcilié le 2027-01-02) :** `[x]` **IMPLEMENTED, TESTED — PASS WITH RESERVATIONS**, intégré à `origin/a4-arena` (`071249b`, `8b149a7`/`c6e9e45` avec le durcissement `SENTINELX-UPDATE-RECOVERY-IDEMPOTENCY-AND-CRASH-RECOVERY-01`) ; réserve : revue indépendante Kiro ciblée du nouveau mécanisme non réalisée
 
 - [x] Détection `NETWORK ERROR` : état `RETRY_PENDING` pour l'échéance hebdomadaire (`YYYY-Www`), regroupement d'échéances multiples en un seul rattrapage ; succès `UP TO DATE`/`UPDATE AVAILABLE`/`LOCAL AHEAD`/`DIVERGED` → `CHECKED_SUCCESS` sans rattrapage ; erreur d'authentification classifiée `auth` → aucun rattrapage
   - Proof: ✓ tests `test_weekly_success_closes_occurrence_without_retry`, `test_all_success_statuses_do_not_schedule_retry`, `test_weekly_network_error_sets_retry_pending_and_starts_probe`, `test_auth_failure_is_classified_safely_and_never_schedules_retry`, `test_multiple_missed_weeks_are_grouped_into_one_single_retry`
@@ -365,7 +399,7 @@ Prochain arrêt (historique L3) : décision propriétaire explicite sur le manda
 - [ ] Revue indépendante Kiro ciblée du mécanisme de rattrapage
   - Proof: (à réaliser ; périmètre listé dans `agent-exchange/SENTINELX-UPDATE-CHECK-NETWORK-RECOVERY-01-REPORT.md`)
 
-**Réserves :** revue indépendante Kiro du nouveau mécanisme à réaliser avant intégration définitive ; panne réseau réelle non simulée sur le timer installé (tests avec état réseau simulé et dépôts temporaires) ; le timer de sondage reste un timer `systemd --user` actif uniquement pendant `RETRY_PENDING`.
+**Réserves (réconciliées le 2027-01-02) :** revue indépendante Kiro du nouveau mécanisme non réalisée ; panne réseau réelle non simulée sur le timer installé (tests avec état réseau simulé et dépôts temporaires ; en HOME isolé, la politique 09:00/22:00 et le rattrapage sont couverts par 71 tests ciblés PASS, la panne réelle reste `NOT RUN`) ; le timer de sondage reste un timer `systemd --user` actif uniquement pendant `RETRY_PENDING`, non installé sur le poste (`not-found`, état `CHECKED_SUCCESS`).
 
 ---
 
@@ -757,8 +791,8 @@ Prochain arrêt (historique L3) : décision propriétaire explicite sur le manda
 
 ### NETLAB-DISCOVER-ARP-AND-OS-SEPARATION-01 — Découverte ARP privilégiée locale et séparation DISCOVER / OS (branche isolée)
 
-**Statut :** `[-]` Livré sur branche isolée `netlab/discover-arp-os-separation-01`, en attente de décision propriétaire (aucune intégration `a4-arena`, `main` inchangée).
-**Base :** `origin/a4-arena` `070e77856aa98dd2fd2858f93af58f606dc48597` | **Rapport :** `agent-exchange/netlab-scan/NETLAB-DISCOVER-ARP-AND-OS-SEPARATION-01-REPORT.md`
+**Statut (réconcilié le 2027-01-02) :** `[x]` **INTEGRATED** dans `origin/a4-arena` — code et tests `f2e10be` intégrés via le merge `9a65168` (2026-12-29, avec les correctifs de version de service Nmap), vérifié ancêtre du candidat final ; **validation réelle sudo/ARP interactive toujours `NOT VERIFIED`** ; **acceptation propriétaire non consignée** ; `main` inchangée.
+**Base :** `origin/a4-arena` `070e77856aa98dd2fd2858f93af58f606dc48597` | **Rapports :** `agent-exchange/SENTINELX-NMAP-PRODUCT-VERSION-AND-ARP-INTEGRATION-01-REPORT.md` (intégration) et `agent-exchange/netlab-scan/NETLAB-DISCOVER-ARP-AND-OS-SEPARATION-01-REPORT.md` (présent sur la branche isolée `netlab/discover-arp-os-separation-01`, absent de `origin/a4-arena` et du candidat)
 
 - [x] D1 : découverte ARP privilégiée uniquement pour une cible IPv4 directement connectée à une interface locale ; `nmap -sn -PR -n -oX -` lancé via `sudo` ciblé sur Nmap, extraction IP/MAC/hostname du XML, échec `sudo` explicite sans faux succès vide ; jamais de `-PR` pour cible routée/distante, IPv6, hostname ou simple RFC1918
   - Proof: ✓ `recon/device_fingerprint.py`, `core/nmap_privileges.py` (`PRIVILEGED_NMAP_FLAGS`/`PRIVILEGED_NMAP_NOTICE`) ; classification réelle observée : `192.168.1.0/24` routé non local, `172.20.10.4` local via `sudo nmap -sn -PR -n -oX -` ; tests dédiés PASS
@@ -846,6 +880,13 @@ Prochain arrêt (historique L3) : décision propriétaire explicite sur le manda
   - Proof: ✓ `agent-exchange/CVE-SAFETY-01-OWNER-CLOSURE.md` — `CLOSED WITH RESERVATIONS`.
 
 **Réserves acceptées :** entrée ProFTPD documentaire mais fonctionnellement inactive ; décompte des 38 CVE non vérifiable à la source Kiro ; limites mineures de `_extract_version`, du test `rc3` et du matching `not_affected_versions` ; suite complète non rejouée en contre-revue. Voir le rapport de clôture.
+
+**Réconciliation Phase 2B (Lot D, 2027-01-02) — document dédié `docs/CVE-SAFETY-01-PHASE2B-RECONCILIATION.md` :**
+- périmètre réel : `knowledge/cve_db.json` = 18 entrées / 24 références ; **7 entrées Phase 2B CONDITIONAL** (**6 actives** : CVE-2026-137827, CVE-2026-130807, CVE-2024-38475, CVE-2024-39573, CVE-2023-44487, CVE-2023-42115 ; **1 documentaire inactive** : CVE-2020-9273 ProFTPD 1.3.7, `DOCUMENTED RESERVE — NOT ACTIVE`) ;
+- la mention « 5 CVE CONDITIONAL » (préflight A-10/mission) n'a **aucune liste nominative vérifiable** dans le dépôt, les refs ou les rapports (document source Kiro `CVE-SAFETY-01-PHASE2B-KIRO-FINAL-IMPLEMENTATION-SCOPE.md` absent) — écart documenté sans invention ;
+- preuves externes du 2027-01-02 : API NVD 2.0 indisponible (HTTP 503), enregistrements MITRE consultés pour les 7 CVE, avis éditeurs Apache/Exim/nginx/ProFTPD consultés, **CISA KEV 2026.12.31** : **CVE-2024-38475** et **CVE-2023-44487** présentes, les 5 autres absentes ;
+- décision : conserver les 7 entrées `CONDITIONAL` (aucune nouvelle CVE déclarée résolue, aucune dépendance SentinelX concernée, aucune acceptation de risque résiduel prononcée) ; écart de score CVE-2026-130807 et réserves propriétaires maintenus ;
+- tests ciblés du 2027-01-02 : `tests/test_cve_db_phase2b.py`, `test_cve_db_quality.py`, `test_report_nvd_links.py`, `test_service_detection.py`, `test_knowledge_base.py`, `test_misconfig_detection.py` → **328 passed**.
 
 ---
 
@@ -1090,10 +1131,10 @@ Aucune tâche non commencée dans ce périmètre.
 | D1 | Présentation : distinction preuve / historique | P2 | **Accepté par le propriétaire le 2026-11-26 (audit Arena 5 : PASS) ; commit `163a73c` (`feat(sentinel): add D1 proof-aware port labels`, non poussé) ; DEC-03 Option A ; tests ciblés 145 passed, suite complète 2462 passed ; dépendances D5 + DEC-03 résolues ; TCP-05 historique absorbé par D5** | D5, DEC-03 |
 | D6 | Politique des ports filtrés à l'apprentissage baseline (hors A1, indépendant) | P2 | **CLOSED — PASS (intégré à `a4-arena` le 2026-12-25, merge `1a63663060ecfa39107c3f8739a55fd87ed4ee7a`, acceptation propriétaire approuvée le 2026-12-25)** : option C3 initialement livrée sur la branche isolée `d6/c3-implementation-01` (implémentation `c035f20`, tête source `d514574`) puis intégrée à `a4-arena` par merge non-fast-forward sans conflit. Implémentation terminée : conservation des états TCP explicites dans `baseline.port_states` (migration additive), transitions `new_port` contextualisées ; C2 non implémenté ; type `new_port` et sévérité HIGH inchangés ; contrats NETLAB-SCAN-MODES préservés. Tests sur l'arbre intégré : `tests/test_c3_port_states.py` 36 passed ; suites ciblées baseline/manager/monitor/alerting/tcp/evidence 473 passed ; Scan Modes 429 passed ; VERIFY-01 128 passed ; SCO-03 39 passed. Rapports : `agent-exchange/d6/D6-C3-IMPLEMENTATION-01-REPORT.md`, `agent-exchange/d6/D6-C3-FINAL-CLOSURE-01-REPORT.md` et `agent-exchange/d6/D6-C3-FINAL-INTEGRATION-REPORT.md`. Base `b7add939ec5583292e8a87c4f56a82bb651ba794` ; détail ci-dessous | DEC-04 |
 | TOOL-01 | `netlab doctor` ne vérifie que `--help` | P2 | **Intégré à `a4-arena` le 2026-12-22** (merge `a76d9e8`, source `tool-01/completion` `9f3e411` + candidate `29adbb7` ; correction R-1 `58db5e4`) — **TOOL-01 global non accepté** : L0 `43fea29`, L1 `095f023`, L2 `f0baff3`, L3 lots 1 `db3c25a`, 2 `98f6992`, 3 `22f6b7a` acceptés individuellement (2026-12-04/05/06), puis L3 lots 4-5 `528c95f`, L4 `449a635`, L5 `a3bf636`+`162173c`, L6 `23a772f`, L7 `9670041`, portabilité `79ef193`, docs `ee59325` intégrés avec les ratifications A/B/C acceptées par le propriétaire le 2026-12-22. Réserves maintenues après intégration : DTD lot 2 **NON PROUVÉ** ; C26/C28 `OWNER_DECISION_REQUIRED` ; D1/Windows `[LAB]`/`[DEFERRED]` ; écart B (pas de migration défensive `observation_json`) ; revue indépendante externe non réalisée ; aucun scan réseau réel. Rapports : `agent-exchange/tool-01/TOOL-01-COMPLETION-REPORT.md`, `agent-exchange/tool-01/TOOL-01-INTEGRATION-PREPARATION-REPORT.md`, `agent-exchange/integration/TOOL-01-FINAL-INTEGRATION-REPORT.md`. | SMB-02 |
-| REP-01 | « 0 » du rapport = quota de notification 60 min | P2 | **Intégré à `a4-arena` le 2026-12-20** (merge `8ea9ffb`, source `c04ed50`) — verdict `PASS` ; **acceptation propriétaire non prononcée** ; DEC-16 reste non instruite ; rapport de référence : `agent-exchange/rep-01/REP-01-REPORT.md` (référencé par le rapport d'intégration, chemin non suivi par le dépôt `a4-arena` au moment de cette réconciliation) | DEC-16 |
+| REP-01 | « 0 » du rapport = quota de notification 60 min | P2 | **Intégré à `a4-arena` le 2026-12-20** (merge `8ea9ffb`, source `c04ed50`) — verdict `PASS` ; **acceptation propriétaire non prononcée** ; DEC-16 reste non instruite ; **référence `agent-exchange/rep-01/REP-01-REPORT.md` absente de tous les refs et de l'historique — référence obsolète, rapport jamais publié** (constat 2027-01-02) | DEC-16 |
 | OS-01 | Timeouts OS Nmap et messages | P2 | **Partiellement livré — validation propriétaire requise** : diagnostic `OS-01-MEASUREMENT-01` (`BLOCKED` pour la mesure réseau réelle ; perte des sorties partielles démontrée hors réseau, branche `os-01/measurement-01` @ `860494e`) ; mesure réelle `OS-01-REAL-VM-MEASUREMENT-02` sur une seule VM (`NOT REPRODUCED — 60s sufficient on tested VM`, 9,10 s, XML valide, `osmatch` 96, `os_detection_failures=0`, branche `os-01/real-vm-measurement-02` @ `f805554`) ; correctif ciblé `OS-01-TIMEOUT-HANDLING-01` (`PASS`, tests synthétiques `18 passed, 57 deselected` ciblés, branche `os-01/timeout-handling-01` @ `c700fba` + `30439f6`, **non fusionné**) ; **DEC-12 clôturée le 2026-12-24** (timeout OS Nmap fixe à 60 s ; ne pas porter à 120 s ; non configurable pour le moment — décision propriétaire enregistrée sur la branche `docs/dec-12-closure`, commit `6bd97d3`) ; OS-01 non accepté, aucune fusion | DEC-12 (clôturée) |
-| SCO-01 | Libellé « CVSS » | P2 | **CLOSED — NOT REPRODUCED — DEC-09 APPROVED** (aucun correctif de code requis ; la distinction `cvss_score` (label `CVSS`, données CVE) / `risk_score` (label `Current risk`, clé JSON `current_risk_score`) est déjà correcte dans l'état actuel) ; décision propriétaire DEC-09 approuvée le 2026-12-25 (branche `sco-01/dec-09-final-closure-01` @ `32cc5b6`) ; rapports : `agent-exchange/sco-01/SCO-01-CVSS-LABEL-VALIDATION-01-REPORT.md` et `agent-exchange/sco-01/SCO-01-DEC-09-FINAL-CLOSURE-01-REPORT.md` (chemins non suivis par le dépôt `a4-arena` au moment de cette réconciliation) | DEC-09 |
-| SCO-02 | Port `info` CONFIRMÉ dans le score global | P2 | **CLOSED — OWNER DECISION : OPTION A** (statu quo maintenu, aucun correctif de code) ; décision propriétaire DEC-07 approuvée le 2026-12-25 (branche `sco-02/dec-07-closure-01` @ `89cd894`) ; diagnostic : les Findings `INFO + CONFIRMED + OPEN` restent inclus dans le global risk score (`core/risk_scorer.py::get_global_score()`, filtre OPEN + confidence ≥ 0.7) ; rapport : `agent-exchange/sco-02/SCO-02-DEC-07-CLOSURE-01-REPORT.md` (chemin non suivi par le dépôt `a4-arena` au moment de cette réconciliation) | DEC-07 |
+| SCO-01 | Libellé « CVSS » | P2 | **CLOSED — NOT REPRODUCED — DEC-09 APPROVED** (aucun correctif de code requis ; la distinction `cvss_score` (label `CVSS`, données CVE) / `risk_score` (label `Current risk`, clé JSON `current_risk_score`) est déjà correcte dans l'état actuel) ; décision propriétaire DEC-09 approuvée le 2026-12-25 (branche `sco-01/dec-09-final-closure-01` @ `32cc5b6`) ; rapports `agent-exchange/sco-01/SCO-01-CVSS-LABEL-VALIDATION-01-REPORT.md` et `SCO-01-DEC-09-FINAL-CLOSURE-01-REPORT.md` **présents uniquement sur cette branche, absents de `origin/a4-arena` et du candidat final** (constat 2027-01-02) | DEC-09 |
+| SCO-02 | Port `info` CONFIRMÉ dans le score global | P2 | **CLOSED — OWNER DECISION : OPTION A** (statu quo maintenu, aucun correctif de code) ; décision propriétaire DEC-07 approuvée le 2026-12-25 (branche `sco-02/dec-07-closure-01` @ `89cd894`) ; diagnostic : les Findings `INFO + CONFIRMED + OPEN` restent inclus dans le global risk score (`core/risk_scorer.py::get_global_score()`, filtre OPEN + confidence ≥ 0.7) ; rapport `agent-exchange/sco-02/SCO-02-DEC-07-CLOSURE-01-REPORT.md` **présent uniquement sur cette branche, absent de `origin/a4-arena` et du candidat final** (constat 2027-01-02) | DEC-07 |
 | A2-01 | Résolution d'identifiants incohérente | P2 | **CLOSED — PASS WITH RESERVATIONS** : décision propriétaire DEC-11 Option 1 approuvée le 2026-12-25 ; implémentation `9c8953b` (branches `a2-01/dec-11-implementation-01`), revue indépendante `7fab22a` (branche `a2-01/dec-11-review-01`), clôture documentaire `ec10707` (branche `a2-01/dec-11-final-closure-01`, **non intégrée**) ; **code intégré à `a4-arena` par le merge `02591f1` (2026-12-26)** ; réserve conservée : collision de préfixe `FD-XXXXXXXX` statistiquement improbable (erreur d'ambiguïté forçant l'UUID complet en cas de collision) ; rapport présent dans le dépôt : `agent-exchange/a2-01/A2-01-DEC-11-IMPLEMENTATION-01-REPORT.md` | DEC-11 |
 | DOC-01 | HEAD déclaré obsolète, commits non consignés, CONFIDENCE-CLI | P2 | Étape 0 (hors séquence technique) ; **volet suivi réconcilié le 2026-11-21** ; volet `docs/MASTER-REFERENCE.md` non modifié par cette mission | DEC-02 (approuvée) |
 | CRED-03 | Message de coffre incomplet | P3 | Proposition | — |
@@ -1102,7 +1143,7 @@ Aucune tâche non commencée dans ce périmètre.
 | DOC-02 | Chemins et casse (`.cursor/rules/sentinelX.mdc`) | P3 | **ALREADY SATISFIED** selon le rapport de mission `DOC-02` (branche `doc-02/impl` @ `1741413`, **non intégrée à `a4-arena`**) ; les chemins et la casse attendus dans `.cursor/rules/sentinelX.mdc` sont déjà conformes à `a4-arena` ; aucune modification de code requise | — |
 | A2-02 | Nom de commande « rescan findings » (documentation) | P3 | Proposition | — |
 | SCAN-01 | Fiabilité des scans TCP/UDP et service/version detection — gestion des timeouts et résultats partiels | Haute / prioritaire (demande propriétaire) ; pas de niveau P1 attribué | **LIVRÉ — ACCEPTÉ PAR LE PROPRIÉTAIRE AVEC RÉSERVES (2026-12-17)** : Lots 1 (`98179fb`, `c7489e6`), 2 (`98132c2`) et 3 (`aaad4a6`, rapport `0171226`) sur `scan-01/lot3` ; contre-revue indépendante GLM-5.3 : `PASS WITH RESERVATIONS`, aucune anomalie CRITICAL ; rapports : `agent-exchange/scan-01/SCAN-01-LOT-3-IMPLEMENTATION-REPORT.md` et `agent-exchange/scan-01/SCAN-01-GLOBAL-INDEPENDENT-REVIEW-GLM53.md` ; **réserves maintenues** : C26/C28 non tranchées, gate UDP indisponible (couverture UDP non certifiée), divergence Monitor R2 (1 observation VERIFY vs 2 Monitor), R-3/B09 dépend de la KB locale, `fcntl` POSIX uniquement (Linux-first) ; tests : 839 annoncés par l'implémenteur, 74 réexécutés par GLM-5.3 (tous PASS) ; détail : §« SCAN-01 — Livraison Lots 1–3 et acceptation propriétaire » | A2-02 (position de séquence historique ; livraison autonome sur `scan-01/lot3`) |
-| CLI-01 | Annulation confondue avec « aucun résultat » : après « SMB enumeration cancelled », la CLI affiche « No SMB findings » (`run_smb_enum` retourne `[]` dans les deux cas) | P3 | **Intégré à `a4-arena` le 2026-12-20** (merge `5f21969`, source `38fa60d`) — **PASS WITH RESERVATIONS** ; contrat retenu : **option B** (confirmation déplacée hors `run_smb_enum`, confirmation unique SMB côté CLI) ; réserves R1/R2 conservées (session créée avant le prompt puis fermée `cancelled` ; nom de test trompeur) ; rapport : `agent-exchange/cli-01/CLI-01-REPORT.md` (chemin non suivi par le dépôt `a4-arena` au moment de cette réconciliation) ; **acceptation propriétaire non prononcée** | SMB-01 (intégré `6274446`) ; décision de contrat |
+| CLI-01 | Annulation confondue avec « aucun résultat » : après « SMB enumeration cancelled », la CLI affiche « No SMB findings » (`run_smb_enum` retourne `[]` dans les deux cas) | P3 | **Intégré à `a4-arena` le 2026-12-20** (merge `5f21969`, source `38fa60d`) — **PASS WITH RESERVATIONS** ; contrat retenu : **option B** (confirmation déplacée hors `run_smb_enum`, confirmation unique SMB côté CLI) ; réserves R1/R2 conservées (session créée avant le prompt puis fermée `cancelled` ; nom de test trompeur) ; **référence `agent-exchange/cli-01/CLI-01-REPORT.md` absente de tous les refs et de l'historique — référence obsolète ; seul `CLI-01-CANCELLATION-DIAGNOSTIC-01-REPORT.md` existe sur la branche `cli-01/cancellation-diagnostic-01` @ `5a7516b`** (constat 2027-01-02) ; **acceptation propriétaire non prononcée** | SMB-01 (intégré `6274446`) ; décision de contrat |
 | CRED-02 | `--service ssh` sans candidat SSH | — | **Conforme à T22, sans ticket** | — |
 | NET-01 | Réseau `192.168.57.0/24` | — | **Non reproduite, sans ticket de code** | — |
 | SMB-05 | Alignement JSON enum4linux-ng 1.3.10, persistance et restitution SMB standalone (C1-C5, D-SMB-01, D-SMB-02, scoring, tests) | P2 | **Accepté le 2026-11-15 ; commité `ac2d6bd` et poussé** : tests SMB 203 passed, CLI 108 passed, scoring 9 passed, `git diff --check` conforme ; test terrain propriétaire sur Metasploitable2 (35 utilisateurs, 10 résultats, 3 Security Findings scorés 45/70/70, session SQLite persistante) | SMB-01, SMB-02, SMB-03, SMB-04 |
@@ -1119,7 +1160,7 @@ Aucune tâche non commencée dans ce périmètre.
 - **Justification :** mesure réelle sur `VM-LAB-A` — identification OS terminée en **9,10 s**, timeout de 60 s non atteint, XML valide, OS identifié (`Microsoft Windows Server 2022`, précision 96, `os_detection_failures=0`). **Limite :** une seule VM testée ; le résultat ne se généralise pas à tous les réseaux.
 - **Sorties partielles :** traitées séparément par les tests synthétiques et le correctif ciblé OS-01 (`os-01/timeout-handling-01`, commits `c700fba` + `30439f6`, **non fusionnés**) ; aucun XML tronqué n'est promu en empreinte ; timeout de 60 s inchangé.
 - **Condition de réouverture :** disponibilité d'un autre réseau de test autorisé et mesure réelle démontrant qu'un timeout de 60 s est insuffisant ou régulièrement atteint.
-- **Rapports (sur leurs branches respectives, non intégrées à `a4-arena`) :** `agent-exchange/os-01/OS-01-MEASUREMENT-01-REPORT.md` (`os-01/measurement-01` @ `860494e`) ; `agent-exchange/os-01/OS-01-REAL-VM-MEASUREMENT-02-REPORT.md` (`os-01/real-vm-measurement-02` @ `f805554`) ; `agent-exchange/os-01/OS-01-TIMEOUT-HANDLING-01-REPORT.md` (`os-01/timeout-handling-01` @ `30439f6`).
+- **Rapports (présents uniquement sur leurs branches respectives, absents de `origin/a4-arena` et du candidat final — vérifié le 2027-01-02) :** `agent-exchange/os-01/OS-01-MEASUREMENT-01-REPORT.md` (`os-01/measurement-01` @ `860494e`) ; `agent-exchange/os-01/OS-01-REAL-VM-MEASUREMENT-02-REPORT.md` (`os-01/real-vm-measurement-02` @ `f805554`) ; `agent-exchange/os-01/OS-01-TIMEOUT-HANDLING-01-REPORT.md` (`os-01/timeout-handling-01` @ `30439f6`).
 - **OS-01 :** reste partiellement livré ; les branches OS-01 ne sont pas fusionnées ; la clôture de DEC-12 ne vaut pas acceptation d'OS-01.
 
 **D6 — Intégration finale (D6-C3-INTEGRATION-AND-FINAL-CLOSURE-01, 2026-12-25)** : D6-C3 est **intégré à `a4-arena`** par le merge non-fast-forward `1a63663060ecfa39107c3f8739a55fd87ed4ee7a` (parents `f3a2966e1b626a0e581de74ccffb4e4de15f1fe4` et `d5145745b389d455eba9e6a9f16db628da75b536`). Les deux commits source postérieurs à la tête du rapport de clôture (`60c5e3d`, `d514574`) sont documentaires (rapport de clôture, entrée de suivi D6, handoffs SXAG) et conservés. `detect/tcp_scan.py` et `docs/IMPLEMENTATION-TRACKING.md` étaient modifiés des deux côtés et fusionnés automatiquement sans conflit ; les contrats NETLAB-SCAN-MODES (`PROFILE_FLAGS` sans `-sV`, `SERVICE_DETECTION_FLAGS`, `--services`/`--os`, `run_service_detection_pass()`, `run_os_detection()` avec timeout 60 s) et C3 (colonne `baseline.port_states`, migration additive, parsing XML explicite, `new_port` contextualisé) coexistent. Validation sur l'arbre intégré : `tests/test_c3_port_states.py` 36 passed ; suites ciblées C3 473 passed ; Scan Modes 429 passed ; VERIFY-01 128 passed ; SCO-03 39 passed ; SMB/doctor 213 passed ; SCAN-SUDO/confirmations 52 passed ; `git diff --check` propre. Rapport final d'intégration : `agent-exchange/d6/D6-C3-FINAL-INTEGRATION-REPORT.md`. `main` inchangée ; branche source et `feature/scan-modes-01` inchangées.
@@ -1200,8 +1241,10 @@ indépendante bornée.
 
 **Réserves maintenues :**
 
-- C26/C28 : décisions propriétaire non tranchées ; `assess_verify_closure()`
-  n'est pas branché et `status_effect=NONE` est conservé.
+- C26/C28 : décisions propriétaire non tranchées (réévalué le 2027-01-02 :
+  aucune décision propriétaire consignée, statut `OWNER_DECISION_REQUIRED`
+  maintenu) ; `assess_verify_closure()` n'est pas branché et
+  `status_effect=NONE` est conservé.
 - Gate UDP indisponible : couverture UDP non certifiée, aucune fermeture UDP.
 - Divergence Monitor R2 : VERIFY accepte une observation certifiée, Monitor en
   exige deux consécutives ; alignement futur documenté, non implémenté ici.
@@ -1749,14 +1792,103 @@ L'acceptation propriétaire du Lot 4A, la clôture technique de C06 et leur int�
 - Lot B — B22/B35 sous UID 0 : `PASS — REAL`. Preuves réelles (exécution par le propriétaire via `sudo` natif). B22 : aucun `~/.netlab/cli_history` créé sous root. B35 : bannière `Storage Mode : VOLATILE`, `Storage Access : RESTRICTED`, `Data Directory : N/A — root`.
 - Lot C — Laboratoire protocoles V1 : `NOT RUN` pour les quatre protocoles (FTP, SNMPv1, SSH password, SMB 2/3) — aucun endpoint de laboratoire disponible (réserve R-4).
 
-**Réserves :**
-- R-1 : timer installé lundi 09:00 CAT au lieu de 22:00 CAT — ouverte (aucune autorisation de modification à 22:00).
-- R-2 : scénarios de panne réseau réelle non exécutés.
-- R-3 : résolution du HOME sous `sudo` documentée (stockage résout vers le home de l'utilisateur invoquant).
-- R-4 : endpoints de laboratoire FTP/SNMP/SSH/SMB indisponibles.
-- R-5 : unités retry non installées, aucun rattrapage en attente.
+**Réserves (actualisées le 2027-01-02, mission SENTINELX-V1-FINAL-RECONCILIATION-AND-TEST-01) :**
+- R-1 : **politique résolue dans le candidat, déploiement non effectué** — timer principal lundi 09:00 CAT + secours conditionnel lundi 22:00 CAT uniquement si aucune complétion valide de la semaine (`weekly_state.json`, verrou `flock` partagé, `Persistent=true`) implémenté/testé/documenté sur la branche candidate ; le timer réellement installé sur le poste reste l'ancienne unité `OnCalendar=Mon *-*-* 09:00:00` (non modifiée avant intégration/réinstallation pour éviter un second déclenchement inconditionnel avec l'ancien binaire) ; réserve de déploiement maintenue.
+- R-2 : tests contrôlés 09:00/22:00 exécutés en HOME isolé (succès 09:00 → 22:00 ignoré sans appel réseau, absence 09:00, échec réseau 09:00 → succès 22:00, échec du secours, redémarrage, concurrence, persistance) ; **panne réseau réelle en conditions réelles : `NOT RUN`**.
+- R-3 : résolution du HOME sous `sudo` documentée (stockage résout vers le home de l'utilisateur invoquant) — inchangée, `PASS — REAL` B22/B35 conservé.
+- R-4 : endpoints de laboratoire FTP/SNMP/SSH/SMB indisponibles — **`NOT RUN`**.
+- R-5 : unités retry vérifiées absentes le 2027-01-02 (`systemctl --user is-enabled/is-active sentinelx-update-check-retry.timer` → `not-found`/`inactive` ; aucune unité retry dans `~/.config/systemd/user/`) ; `~/.netlab/update_check/retry_state.json` = `CHECKED_SUCCESS` (aucun rattrapage en attente) ; réserve d'installation réelle des unités retry maintenue.
 
 **Note :** cette mission ne clôture pas officiellement SentinelX NetLab V1 et n'autorise aucune intégration dans `main`.
+
+---
+
+## Gouvernance finale V1 (2027-01-02)
+
+Voir la synthèse canonique dans `docs/MASTER-REFERENCE.md` §14 et le rapport `agent-exchange/SENTINELX-V1-FINAL-RECONCILIATION-AND-TEST-01-REPORT.md`.
+
+### Décisions déléguées appliquées dans la réconciliation
+
+| Décision | Application | Preuve / statut |
+|---|---|---|
+| Timer Update Checker | Lundi 09:00 CAT (principal) + lundi 22:00 CAT (secours conditionnel si aucune complétion valide de la semaine locale) | Code/tests/docs candidat (`core/update_schedule.py`, `core/update_recovery.py`, `cli.py`, 71 tests ciblés) — `IMPLEMENTED` / `VALIDATED` sur branche candidate ; déploiement hôte non effectué avant intégration |
+| Fichiers locaux du workspace principal | 7 fichiers examinés ; NETID-PROVISIONAL-BASELINE-01 reporté en VNext | Travail incomplet, branche locale non publiée, aucun commit d'implémentation ; originaux préservés (SHA-256 diff `cee8334d…`) |
+| CVE CONDITIONAL Phase 2B | 7 entrées KB documentées (6 actives + ProFTPD inactive) ; aucune nouvelle résolution | `docs/CVE-SAFETY-01-PHASE2B-RECONCILIATION.md` ; preuves externes MITRE/avis éditeurs/KEV 2026.12.31 ; mention « 5 CONDITIONAL » non identifiable (écart) |
+| CI | Remédiation intégrée au candidat et validée | `01c93d2` (run `52942818441` success, 4868 passed / 2 skipped) ; équivalence patch-id `f4615ff`/`ef75108`/`7179720` ; rapport formel `SENTINELX-CI-GREEN-INTEGRATION-01` absent (écart) |
+| Intégration officielle V1 | Non effectuée | Nécessite autorisation propriétaire ; `origin/a4-arena`, `a4-arena` locale et `main` inchangées |
+| Clôture V1 | Non effectuée | Après intégration et validation post-intégration |
+
+### Décisions réservées exclusivement au propriétaire
+
+- acceptation d'un risque CVE résiduel confirmé (y compris applicabilité non observable des 7 entrées CONDITIONAL et réserve ProFTPD) ;
+- autorisation d'intégration officielle du candidat (merge `a4-arena`/`main`, version/tag) ;
+- acceptation finale du produit et de ses réserves (R-1 à R-5, C26/C28, DTD lot 2, GPL v3, etc.) ;
+- identification éventuelle d'un périmètre nominatif des « 5 CVE CONDITIONAL » si une décision antérieure non consignée existait.
+
+---
+
+## Annexe — Index des rapports `agent-exchange/` et références absentes (2027-01-02)
+
+**Constat :** 49 fichiers Markdown de premier niveau dans `agent-exchange/` (`README.md` + 48 rapports). Au préflight A-14, 38 des 49 documents n'étaient cités ni dans MASTER-REFERENCE ni dans TRACKING. Après réconciliation : 21 documents (dont `README.md` et les rapports clés Packaging, Update Checker, ARP/Nmap, TOOL-01 enum4linux, validation opérationnelle, Auto Scan officiel) sont référencés dans le corps des deux documents ; les 28 rapports ci-dessous sont rattachés à la traçabilité V1 par la présente annexe, sans alourdir les sections principales. Aucun rapport historique n'est supprimé ni modifié.
+
+### A. Preuves officielles V1 (livraison, intégration, revue, validation)
+
+| Rapport | Rattachement |
+|---|---|
+| `CVE-SAFETY-01-PHASE1-FREEBUFF-DELIVERY.md` | CVE-SAFETY-01 (section CVE-SAFETY-01) — preuve Phase 1 |
+| `CVE-SAFETY-01-PHASE2-FREEBUFF-DELIVERY.md` | CVE-SAFETY-01 — preuve Phase 2/2A |
+| `CVE-SAFETY-01-PHASE2B-FREEBUFF-IMPLEMENTATION.md` | CVE-SAFETY-01 + `docs/CVE-SAFETY-01-PHASE2B-RECONCILIATION.md` — preuve Phase 2B (7 entrées CONDITIONAL) |
+| `CVE-SAFETY-01-PHASE3-FREEBUFF-IMPLEMENTATION.md` | CVE-SAFETY-01 — preuve Phase 3 |
+| `SENTINELX-AUTO-SCAN-SCORING-CVE-FIX-01-REPORT.md` | AUTO-SCAN-SCORING-CVE-FIX-01 — livraison (`feb888b`/`febc002`) |
+| `SENTINELX-AUTO-SCAN-SCORING-CVE-FIX-01-INDEPENDENT-REVIEW-REPORT.md` | AUTO-SCAN-SCORING-CVE-FIX-01 — revue indépendante |
+| `SENTINELX-AUTO-SCAN-SCORING-CVE-FIX-01-CLOSURE-REPORT.md` | AUTO-SCAN-SCORING-CVE-FIX-01 — clôture (`c292123`) |
+| `SENTINELX-NMAP-PRODUCT-VERSION-DISPLAY-FIX-01-REPORT.md` | Nmap product version display fix (intégré avec ARP/OS via `9a65168`) |
+| `NETLAB-DISCOVER-NMAP-TIMEOUT-01-REPORT.md` | Correctif timeout DISCOVER Nmap — livraison historique intégrée |
+| `NETLAB-TERMINAL-ECHO-RESTORE-01-REPORT.md` | Restauration echo/termios terminal (`terminal_state_guard`, `eb91cff`) |
+| `NETLAB-DISCOVERY-AND-TERMINAL-STATE-INDEPENDENT-REVIEW-01-REPORT.md` | Revue indépendante DISCOVER/terminal state |
+| `NETLAB-DISCOVERY-TERMINAL-INTEGRATION-AND-PUSH-01-REPORT.md` | Intégration/push DISCOVER + terminal (`9edfc22`, `eb91cff`) |
+| `SENTINELX-V1-NETLAB-INSTALLATION-VALIDATION-01-REPORT.md` | Validation installation V1 (prérequis Packaging/CLI) |
+| `SENTINELX-V1-DESIGN-FINAL-CORRECTIONS-01-REPORT.md` | Corrections finales de conception V1 |
+| `SENTINELX-V1-OPERATIONAL-VALIDATION-01-DOC-INTEGRATION-REPORT.md` | Intégration documentaire validation opérationnelle (`d52c99f`–`c7258f5`) |
+| `SENTINELX-CVE-CLOSE-INTEGRATE-CLEANUP-01-REPORT.md` | Clôture/intégration/nettoyage CVE historique |
+| `SENTINELX-UPDATE-RECOVERY-IDEMPOTENCY-AND-CRASH-RECOVERY-INDEPENDENT-REVIEW-01-REQUEST.md` | Document de travail — demande de revue indépendante du durcissement update recovery (`c6e9e45`), revue non réalisée |
+
+### B. Rapports exploratoires et documents de travail (hors traçabilité produit directe)
+
+| Rapport | Nature |
+|---|---|
+| `SENTINELX-V1-PACKAGING-AND-INTERACTIVE-CLI-RECON-01-REPORT.md` | Reconnaissance technique Packaging/CLI (révision v3, antérieure à l'implémentation) |
+| `SENTINELX-V1-PACKAGING-INTERACTIVE-CLI-RECON-IMPROVEMENT-01-REPORT.md` | Journal de correction après contre-revue de la reconnaissance Packaging/CLI |
+| `PROJECT-DOCUMENTATION-GOVERNANCE-AUDIT.md` | Audit de gouvernance documentaire (lecture seule, SXAG) |
+| `PROJECT-DOCUMENTATION-GOVERNANCE-RESOLUTION-PLAN.md` | Plan de résolution de la gouvernance documentaire (SXAG) |
+| `SXAG-TASK-ROUTER-01-REPORT.md` | Politique de routage des missions/agents (SXAG) |
+| `SXAG-OPENCODE-NATIVE-SKILLS-IMPLEMENTATION.md` | Skills natifs OpenCode Desktop 2.5.1 (SXAG) |
+| `SXAG-OPENCODE-OPERATIONAL-INTEGRATION-01-REPORT.md` | Intégration opérationnelle Task Router/Skills (SXAG) |
+| `SXAG-LOT5-DESKTOP-2.5.1-DELIVERY.md` | Livraison SXAG Lot 5 Desktop 2.5.1 |
+| `SXAG-LOT5-C06-FINAL-EXECUTION-PREPARATION.md` | Préparation exécution finale C06 (voir SXAG-LOT5-C06-RUN-48BCECA-ANALYSIS.md) |
+| `SXAG-LOT5-C06-PREEXISTING-COMPONENTS-INVESTIGATION.md` | Investigation composants préexistants C06 |
+| `SXAG-LOT5-C06-PRIVILEGED-SCRIPT.md` | Script de validation privilégiée C06 (document de travail) |
+
+### C. Références référencées mais absentes des docs maîtres (8) — statut réconcilié
+
+| Référence | Statut vérifié le 2027-01-02 |
+|---|---|
+| `agent-exchange/cli-01/CLI-01-REPORT.md` | **ABSENT** de tous les refs et de l'historique — référence obsolète ; seul `CLI-01-CANCELLATION-DIAGNOSTIC-01-REPORT.md` existe sur `cli-01/cancellation-diagnostic-01` @ `5a7516b` |
+| `agent-exchange/rep-01/REP-01-REPORT.md` | **ABSENT** de tous les refs et de l'historique — référence obsolète, rapport jamais publié |
+| `agent-exchange/os-01/OS-01-MEASUREMENT-01-REPORT.md` | **BRANCHE ISOLÉE UNIQUEMENT** — `os-01/measurement-01` @ `860494e` ; absent de `origin/a4-arena` et du candidat |
+| `agent-exchange/os-01/OS-01-REAL-VM-MEASUREMENT-02-REPORT.md` | **BRANCHE ISOLÉE UNIQUEMENT** — `os-01/real-vm-measurement-02` @ `f805554` ; absent de `origin/a4-arena` et du candidat |
+| `agent-exchange/os-01/OS-01-TIMEOUT-HANDLING-01-REPORT.md` | **BRANCHE ISOLÉE UNIQUEMENT** — `os-01/timeout-handling-01` @ `30439f6` ; absent de `origin/a4-arena` et du candidat |
+| `agent-exchange/sco-01/SCO-01-CVSS-LABEL-VALIDATION-01-REPORT.md` | **BRANCHE ISOLÉE UNIQUEMENT** — `sco-01/dec-09-final-closure-01` @ `32cc5b6` ; absent de `origin/a4-arena` et du candidat |
+| `agent-exchange/sco-01/SCO-01-DEC-09-FINAL-CLOSURE-01-REPORT.md` | **BRANCHE ISOLÉE UNIQUEMENT** — `sco-01/dec-09-final-closure-01` @ `32cc5b6` ; absent de `origin/a4-arena` et du candidat |
+| `agent-exchange/sco-02/SCO-02-DEC-07-CLOSURE-01-REPORT.md` | **BRANCHE ISOLÉE UNIQUEMENT** — `sco-02/dec-07-closure-01` @ `89cd894` ; absent de `origin/a4-arena` et du candidat |
+
+### D. Autres rapports publiés sur branches isolées ou locaux non suivis (hors arborescence `origin/a4-arena`)
+
+- `agent-exchange/SENTINELX-CI-PYTEST-INSTALL-FIX-01-REPORT.md` — `origin/fix/ci-pytest-install-01` (ancienne branche rouge, remplacée par la remédiation) ;
+- `agent-exchange/OWNER-ACCEPTANCE-STATUS-CLEANUP-01-REPORT.md` — `origin/docs/owner-acceptance-status-cleanup-01` ;
+- `agent-exchange/documentation/DOCUMENTATION-RECONCILIATION-STUDY-01-REPORT.md` — `origin/docs/reconciliation-study-01` ;
+- `agent-exchange/SENTINELX-V1-PACKAGING-MERGE-AUDIT-01-REPORT.md` — `origin/review/packaging-merge-audit-01` @ `3c9040b` (copie locale non suivie dans le workspace principal) ;
+- rapports locaux non suivis du workspace principal (dont `SENTINELX-V1-PACKAGING-INTERACTIVE-CLI-01-INTEGRATION-REPORT.md` porteur de la statistique erronée corrigée par la note Packaging, et `agent-exchange/lotB-evidence/*`) : conservés intacts, non intégrés.
 
 ## Comment ajouter une nouvelle tâche
 

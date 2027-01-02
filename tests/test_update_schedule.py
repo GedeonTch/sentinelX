@@ -216,6 +216,7 @@ def test_enable_installs_and_enables_weekly_timer(
     config = json.loads(config_path.read_text(encoding="utf-8"))
     assert config["repository"] == str(work.resolve())
     assert config["calendar"] == "Mon *-*-* 09:00:00"
+    assert config["fallback_calendar"] == "Mon *-*-* 22:00:00"
     assert config["persistent"] is True
 
 
@@ -294,7 +295,11 @@ def test_status_reports_timer_and_last_result(
     output = result.stdout
     assert "Vérification hebdomadaire" in output
     assert "Weekly" in output and "Monday 09:00" in output
+    assert "Monday 22:00" in output
     assert "Mon *-*-* 09:00:00" in output
+    assert "Mon *-*-* 22:00:00" in output
+    assert "Secours conditionnel" in output
+    assert "Semaine en cours" in output
     assert "Persistent=true" in output
     assert "Mon 2027-01-04 09:00:00 CAT" in output
     assert "2027-01-04T09:00:05Z — UPDATE AVAILABLE" in output
@@ -346,7 +351,10 @@ def test_timer_frequency_is_exactly_weekly() -> None:
     calendar_lines = [
         line for line in text.splitlines() if line.startswith("OnCalendar=")
     ]
-    assert calendar_lines == ["OnCalendar=Mon *-*-* 09:00:00"]
+    assert calendar_lines == [
+        "OnCalendar=Mon *-*-* 09:00:00",
+        "OnCalendar=Mon *-*-* 22:00:00",
+    ]
 
 
 def test_no_daily_or_higher_frequency_programming() -> None:
@@ -377,6 +385,13 @@ def test_next_occurrence_is_next_monday_0900() -> None:
     assert us.next_occurrence(monday_exact) == dt.datetime(2027, 1, 11, 9, 0)
     sunday_night = dt.datetime(2027, 1, 3, 23, 30)
     assert us.next_occurrence(sunday_night) == dt.datetime(2027, 1, 4, 9, 0)
+    assert us.next_fallback_occurrence(monday_before) == dt.datetime(
+        2027, 1, 4, 22, 0
+    )
+    assert us.next_fallback_occurrence(dt.datetime(2027, 1, 4, 22, 0)) == dt.datetime(
+        2027, 1, 11, 22, 0
+    )
+    assert us.FALLBACK_ON_CALENDAR == "Mon *-*-* 22:00:00"
 
 
 def test_status_exposes_systemd_next_elapse(
@@ -406,8 +421,9 @@ def test_persistent_true_enables_catch_up_without_daily_checks() -> None:
     timer = us.render_timer_unit()
     assert "Persistent=true" in timer
     assert "Persistent=false" not in timer
-    assert timer.count("OnCalendar=") == 1
+    assert timer.count("OnCalendar=") == 2
     assert "Mon *-*-* 09:00:00" in timer
+    assert "Mon *-*-* 22:00:00" in timer
 
 
 # ---------------------------------------------------------------------------
@@ -560,6 +576,11 @@ def test_network_error_preserves_last_known_result(
     work, _seed, _bare = _make_repo(tmp_path)
     state_dir = _patch_check_state_home(monkeypatch, isolated_home)
 
+    monkeypatch.setattr(
+        us,
+        "_utc_now",
+        lambda: dt.datetime(2027, 1, 4, 7, 0, 5, tzinfo=dt.timezone.utc),
+    )
     first = _invoke_in(work, "update", "check", "--scheduled")
     assert first.exit_code == 0, first.stdout
     state_after_first = json.loads(
@@ -567,6 +588,12 @@ def test_network_error_preserves_last_known_result(
     )
     last_success = state_after_first["last_success"]
 
+    # A new local ISO week has no completion yet: the scheduled check runs.
+    monkeypatch.setattr(
+        us,
+        "_utc_now",
+        lambda: dt.datetime(2027, 1, 11, 7, 0, 5, tzinfo=dt.timezone.utc),
+    )
     _git(work, "remote", "set-url", "origin", str(tmp_path / "missing.git"))
     second = _invoke_in(work, "update", "check", "--scheduled")
     assert second.exit_code == 1

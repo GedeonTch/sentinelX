@@ -178,15 +178,40 @@ netlab update schedule status
   réussi, le dernier échec, le dépôt et la branche contrôlés et la commande
   exacte exécutée par le service.
 
-### Fréquence et rattrapage
+### Fréquence et rattrapage conditionnel
 
-- Le timer contient une seule ligne `OnCalendar=Mon *-*-* 09:00:00` : une
-  exécution par semaine, le lundi à 09:00 heure locale du système.
+- Le timer contient deux lignes `OnCalendar` hebdomadaires :
+  `OnCalendar=Mon *-*-* 09:00:00` (exécution principale) et
+  `OnCalendar=Mon *-*-* 22:00:00` (secours conditionnel), dans le fuseau local
+  du système (CAT/Africa/Bujumbura sur le poste cible). Aucune programmation
+  quotidienne ou horaire n'est créée.
+- Le service `sentinelx-update-check.service` reste le seul service exécuté
+  (`update check --scheduled`, lecture seule). Le déclenchement de 22:00
+  n'effectue **aucun appel Git/réseau** si la semaine locale courante possède
+  déjà une complétion valide : le contrôle planifié relit l'état persistant
+  `~/.netlab/update_check/weekly_state.json` avant toute vérification.
+- Une complétion valide est un résultat `UP TO DATE`, `UPDATE AVAILABLE`,
+  `LOCAL AHEAD` ou `DIVERGED` enregistré pour la semaine ISO locale
+  (`YYYY-Www`), qu'il provienne de l'exécution du lundi 09:00, du rattrapage
+  conditionnel de 22:00 ou d'un rattrapage réseau réussi. Une tentative
+  commencée mais interrompue avant l'enregistrement d'un résultat valide n'est
+  pas un succès : le secours de 22:00 reste autorisé.
+- Si le lundi 09:00 réussit, le déclenchement de 22:00 est ignoré (état
+  `skip_reason=WEEK_ALREADY_COMPLETED`, `skipped_at` renseigné) sans modifier
+  `last_check.json`. Si l'exécution de 09:00 est absente ou échoue
+  (technique/réseau), le secours de 22:00 s'exécute normalement et enregistre
+  son propre résultat ; un échec du secours est enregistré sans faux succès.
 - `Persistent=true` : si l'ordinateur ou le gestionnaire utilisateur est
-  arrêté à l'heure prévue, une seule vérification de rattrapage a lieu au
-  prochain démarrage du gestionnaire utilisateur. Aucune programmation
-  quotidienne ou horaire n'est créée ; le second horaire possible (22:00) n'est
-  pas programmé, pour éviter deux exécutions le même lundi.
+  arrêté à une échéance, une seule vérification de rattrapage a lieu au
+  prochain démarrage du gestionnaire utilisateur. L'état hebdomadaire étant
+  persistant sur disque, un redémarrage entre 09:00 et 22:00 conserve la
+  complétion (le secours reste ignoré s'il y a déjà eu succès) ou l'absence de
+  complétion (le rattrapage reste autorisé).
+- Un verrou `flock` (`~/.netlab/update_check/retry.lock`, partagé avec le
+  sondage réseau) sérialise toute vérification planifiée et tout rattrapage :
+  une invocation concurrente est ignorée sans appel réseau et sans écriture
+  d'état, ce qui empêche deux vérifications simultanées ou deux succès
+  hebdomadaires inutiles.
 - Aucun `linger` n'est activé et aucun service système global n'est installé ;
   le rattrapage se produit à la prochaine session utilisateur.
 
@@ -221,6 +246,14 @@ WorkingDirectory=<dépôt contrôlé>
   réussi) et `last_failure` (dernier échec). Un échec réseau remplace
   `last_attempt` et `last_failure`, mais `last_success` reste le dernier
   résultat connu ; il n'est jamais présenté comme une vérification fraîche.
+- `~/.netlab/update_check/weekly_state.json` (mode 0600, répertoire 0700) :
+  état persistant de la semaine locale courante — `occurrence_id` (`YYYY-Www`),
+  `week_start`, `completed`, `completed_at`, `completed_result`,
+  `completed_by` (`scheduled` ou `retry`), compteur `attempts`, dernier essai
+  (`last_attempt_at`, `last_attempt_result`, `last_attempt_success`,
+  `last_attempt_source`) et trace d'un déclenchement ignoré (`skipped_at`,
+  `skip_reason`). Une nouvelle semaine locale réinitialise cet état sans
+  réutiliser un succès de la semaine précédente.
 - Les détails techniques du service sont dans le journal utilisateur
   (`journalctl --user -u sentinelx-update-check.service`).
 - Aucun token, mot de passe ou credential Git n'est enregistré.
@@ -288,17 +321,36 @@ de rattrapage.
 Idempotence et interruption :
 
 - l'échéance est identifiée par la semaine ISO du fuseau horaire local du
-  système (celui du timer `OnCalendar=Mon *-*-* 09:00:00`). Une échéance déjà
-  en `CHECKED_SUCCESS` n'est jamais rétrogradée par une nouvelle invocation
-  planifiée dans la même semaine (succès ou échec réseau ultérieur) : la date,
-  le résultat et les informations du contrôle réussi sont conservés et aucun
-  nouveau rattrapage n'est créé. Une nouvelle semaine ouvre un cycle indépendant ;
+  système (celui du timer `OnCalendar=Mon *-*-* 09:00:00` et
+  `OnCalendar=Mon *-*-* 22:00:00`). Une échéance déjà en `CHECKED_SUCCESS` ou
+  `RETRY_COMPLETED` n'est jamais rétrogradée par une nouvelle invocation
+  planifiée dans la même semaine : la date, le résultat et les informations du
+  contrôle réussi sont conservés, et le déclenchement planifié ultérieur est
+  ignoré avant tout appel Git/réseau (`WEEK_ALREADY_COMPLETED`). Un rattrapage
+  réseau réussi avant 22:00 clôt la semaine et fait donc ignorer le secours de
+  22:00. Une nouvelle semaine ouvre un cycle indépendant ;
 - un état `RETRY_RUNNING` est normalisé lorsque le verrou `retry.lock` est
   disponible (tentative orpheline après une interruption) : passage atomique à
   `RETRY_EXHAUSTED` avec `resolution=RETRY_INTERRUPTED`, `interrupted_at`,
   `interruption_reason` et `last_error`. Si le verrou est encore détenu, l'état
   `RETRY_RUNNING` est conservé tel quel. Une tentative consommée n'est jamais
   rejouée automatiquement.
+
+### Interaction entre le secours de 22:00 et le rattrapage réseau
+
+- Le secours conditionnel de 22:00 ne remplace pas le rattrapage réseau
+  unique : si le lundi 09:00 échoue pour une cause réseau, l'état
+  `RETRY_PENDING` et le sondage toutes les 5 minutes sont conservés.
+- Si le rattrapage réseau réussit avant 22:00, la semaine est complétée
+  (`completed_by=retry`) et le secours de 22:00 est ignoré.
+- Si le rattrapage réseau échoue ou n'a pas encore abouti à 22:00, le secours
+  de 22:00 reste autorisé et exécute une vérification en lecture seule sous le
+  même verrou. Un secours réussi clôt l'échéance (`CHECKED_SUCCESS`) ; un
+  secours échoué ne crée pas de second rattrapage réseau automatique au-delà du
+  comportement unique existant.
+- Si le lundi 09:00 a échoué pour une cause non réseau (authentification,
+  erreur locale), aucun rattrapage réseau n'est planifié, mais le secours de
+  22:00 reste autorisé car aucune complétion valide n'existe pour la semaine.
 
 ### Limitation si `systemd --user` est indisponible
 
@@ -311,7 +363,12 @@ propriétaire doit choisir une autre solution.
 
 - La vérification hebdomadaire crée un timer `systemd --user` optionnel ; elle
   n'est active que si `netlab update schedule enable` a été exécuté. Elle
-  nécessite le package SentinelX installé (console `sentinelx-netlab`).
+  nécessite le package SentinelX installé (console `sentinelx-netlab`). Une
+  unité installée avec l'ancien calendrier unique de 09:00 ayant un contenu
+  différent, `enable` refuse de l'écraser ; après mise à jour du package,
+  exécuter `netlab update schedule disable` puis `netlab update schedule
+  enable` pour installer le timer à deux échéances (09:00 principale + 22:00
+  secours conditionnel).
 - Les politiques de tags/releases officiels, de publication de versions, de
   signature obligatoire et de checksums de packages ne sont pas définies. Le
   checker ne les invente pas et ne gère ni releases ni vérification de packages.

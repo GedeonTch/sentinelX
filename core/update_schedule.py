@@ -10,9 +10,16 @@ Contrat de sécurité :
 - les unités systemd utilisateur exécutent uniquement
   ``netlab update check --scheduled`` ; jamais ``fetch``, ``apply``, ``pull``,
   ``merge``, ``rebase``, ``reset`` ou une installation de package ;
-- la fréquence est strictement hebdomadaire : une seule ligne
-  ``OnCalendar=Mon *-*-* 09:00:00`` avec ``Persistent=true`` (rattrapage au
-  prochain démarrage du gestionnaire utilisateur, sans tâche quotidienne) ;
+- la fréquence est strictement hebdomadaire avec deux déclencheurs :
+  ``OnCalendar=Mon *-*-* 09:00:00`` (exécution principale) et
+  ``OnCalendar=Mon *-*-* 22:00:00`` (secours conditionnel), avec
+  ``Persistent=true`` (rattrapage au prochain démarrage du gestionnaire
+  utilisateur, sans tâche quotidienne) ;
+- le secours de 22:00 est ignoré sans aucun appel Git/réseau lorsqu'un succès
+  valide est déjà enregistré pour la semaine locale courante dans
+  ``~/.netlab/update_check/weekly_state.json`` ; un état persistant, un verrou
+  ``flock`` partagé et une complétion enregistrée seulement après un résultat
+  valide empêchent les doublons et les exécutions concurrentes ;
 - aucune authentification interactive : ``GIT_TERMINAL_PROMPT=0`` et
   ``GIT_ASKPASS``/``SSH_ASKPASS`` neutralisés ;
 - aucun secret n'est écrit : l'état ne contient que des statuts, des SHA, des
@@ -49,13 +56,22 @@ from core.repository_updater import (
 SERVICE_UNIT_NAME: str = "sentinelx-update-check.service"
 TIMER_UNIT_NAME: str = "sentinelx-update-check.timer"
 SCHEDULE_ON_CALENDAR: str = "Mon *-*-* 09:00:00"
+FALLBACK_ON_CALENDAR: str = "Mon *-*-* 22:00:00"
+SCHEDULE_CALENDARS: tuple[str, str] = (
+    SCHEDULE_ON_CALENDAR,
+    FALLBACK_ON_CALENDAR,
+)
 SCHEDULE_FREQUENCY: str = (
-    "Weekly — Monday 09:00 local time (Persistent=true: catch-up at next "
-    "user manager start if the machine was off)"
+    "Weekly — Monday 09:00 local time primary, Monday 22:00 local time "
+    "conditional fallback only without a valid completion (Persistent=true: "
+    "catch-up at next user manager start if the machine was off)"
 )
 STATE_DIR_NAME: str = "update_check"
 STATE_FILE_NAME: str = "last_check.json"
 CONFIG_FILE_NAME: str = "schedule.json"
+WEEKLY_STATE_FILE_NAME: str = "weekly_state.json"
+WEEKLY_STATE_SCHEMA_VERSION: int = 1
+WEEKLY_SKIP_ALREADY_COMPLETED: str = "WEEK_ALREADY_COMPLETED"
 STATE_SCHEMA_VERSION: int = 1
 SYSTEMCTL_TIMEOUT_SECONDS: float = 30.0
 SERVICE_TIMEOUT_SECONDS: int = 90
@@ -101,6 +117,7 @@ class ScheduleConfig:
     remote: Optional[str] = None
     branch: Optional[str] = None
     calendar: str = SCHEDULE_ON_CALENDAR
+    fallback_calendar: str = FALLBACK_ON_CALENDAR
     persistent: bool = True
     created_at: Optional[str] = None
 
@@ -111,6 +128,7 @@ class ScheduleConfig:
             "remote": self.remote,
             "branch": self.branch,
             "calendar": self.calendar,
+            "fallback_calendar": self.fallback_calendar,
             "persistent": self.persistent,
             "created_at": self.created_at,
         }
@@ -129,6 +147,9 @@ class ScheduleConfig:
         calendar = data.get("calendar")
         if not isinstance(calendar, str) or not calendar.strip():
             calendar = SCHEDULE_ON_CALENDAR
+        fallback_calendar = data.get("fallback_calendar")
+        if not isinstance(fallback_calendar, str) or not fallback_calendar.strip():
+            fallback_calendar = FALLBACK_ON_CALENDAR
         persistent = data.get("persistent")
         if not isinstance(persistent, bool):
             persistent = True
@@ -140,6 +161,7 @@ class ScheduleConfig:
             remote=remote,
             branch=branch,
             calendar=calendar,
+            fallback_calendar=fallback_calendar,
             persistent=persistent,
             created_at=created_at,
         )
@@ -166,6 +188,8 @@ class ScheduleStatus:
     last_attempt: Optional[Dict[str, Any]] = None
     last_success: Optional[Dict[str, Any]] = None
     last_failure: Optional[Dict[str, Any]] = None
+    fallback_calendar: Optional[str] = None
+    weekly_state: Optional[Dict[str, Any]] = None
 
 
 # ---------------------------------------------------------------------------
@@ -198,17 +222,64 @@ def _iso_utc(moment: Optional[_dt.datetime] = None) -> str:
     return value.astimezone(_dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def _as_local_naive(moment: Optional[_dt.datetime] = None) -> _dt.datetime:
+    """Return a naive local datetime for ``moment`` (default: wall clock)."""
+    value = moment if moment is not None else _dt.datetime.now()
+    if value.tzinfo is not None:
+        value = value.astimezone().replace(tzinfo=None)
+    return value
+
+
 def next_occurrence(now: Optional[_dt.datetime] = None) -> _dt.datetime:
     """Return the next Monday 09:00 local time strictly after ``now``."""
-    current = now or _dt.datetime.now()
-    if current.tzinfo is not None:
-        current = current.astimezone().replace(tzinfo=None)
+    current = _as_local_naive(now)
     candidate = current.replace(hour=9, minute=0, second=0, microsecond=0)
     days_ahead = (0 - candidate.weekday()) % 7
     candidate = candidate + _dt.timedelta(days=days_ahead)
     if candidate <= current:
         candidate = candidate + _dt.timedelta(days=7)
     return candidate
+
+
+def next_fallback_occurrence(now: Optional[_dt.datetime] = None) -> _dt.datetime:
+    """Return the next Monday 22:00 local time strictly after ``now``."""
+    current = _as_local_naive(now)
+    candidate = current.replace(hour=22, minute=0, second=0, microsecond=0)
+    days_ahead = (0 - candidate.weekday()) % 7
+    candidate = candidate + _dt.timedelta(days=days_ahead)
+    if candidate <= current:
+        candidate = candidate + _dt.timedelta(days=7)
+    return candidate
+
+
+def weekly_occurrence_id(
+    moment: Optional[_dt.datetime] = None,
+    *,
+    local_tz: Optional[_dt.tzinfo] = None,
+) -> str:
+    """Return the stable ISO week identifier (``YYYY-Www``) of an occurrence.
+
+    The identity uses the calendar of the local system timezone (the same
+    timezone as the user timer), not UTC: an invocation on Sunday evening UTC
+    that is already Monday local belongs to the local week of the weekly check.
+    ``local_tz`` is exposed for deterministic tests.
+    """
+    value = moment if moment is not None else _dt.datetime.now().astimezone()
+    if value.tzinfo is None:
+        value = value.astimezone()
+    if local_tz is not None:
+        value = value.astimezone(local_tz)
+    else:
+        value = value.astimezone()
+    iso = value.isocalendar()
+    return f"{iso[0]}-W{iso[1]:02d}"
+
+
+def weekly_week_start(moment: Optional[_dt.datetime] = None) -> str:
+    """Return the local Monday date (``YYYY-MM-DD``) of the ISO week."""
+    value = _as_local_naive(moment or _utc_now()).date()
+    monday = value - _dt.timedelta(days=value.weekday())
+    return monday.isoformat()
 
 
 # ---------------------------------------------------------------------------
@@ -316,6 +387,188 @@ def save_state(state: Mapping[str, Any], state_dir: Optional[Path] = None) -> Pa
 
 
 # ---------------------------------------------------------------------------
+# État hebdomadaire persistant (complétion valide + secours conditionnel)
+# ---------------------------------------------------------------------------
+
+
+def weekly_state_path(state_dir: Optional[Path] = None) -> Path:
+    """Return ``~/.netlab/update_check/weekly_state.json`` or an override."""
+    return state_directory(state_dir) / WEEKLY_STATE_FILE_NAME
+
+
+def load_weekly_state(state_dir: Optional[Path] = None) -> Dict[str, Any]:
+    """Read the persisted weekly state (empty dict when absent/unreadable)."""
+    data = _read_json(weekly_state_path(state_dir))
+    return data if data is not None else {}
+
+
+def _fresh_weekly_state(moment: _dt.datetime) -> Dict[str, Any]:
+    return {
+        "schema_version": WEEKLY_STATE_SCHEMA_VERSION,
+        "occurrence_id": weekly_occurrence_id(moment),
+        "week_start": weekly_week_start(moment),
+        "completed": False,
+        "completed_at": None,
+        "completed_result": None,
+        "completed_by": None,
+        "attempts": 0,
+        "last_attempt_at": None,
+        "last_attempt_result": None,
+        "last_attempt_success": None,
+        "last_attempt_source": None,
+        "skipped_at": None,
+        "skip_reason": None,
+        "updated_at": None,
+    }
+
+
+def _parse_iso_utc(value: Any) -> Optional[_dt.datetime]:
+    if not isinstance(value, str) or not value:
+        return None
+    try:
+        return _dt.datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ").replace(
+            tzinfo=_dt.timezone.utc
+        )
+    except ValueError:
+        return None
+
+
+def _derived_weekly_completion(
+    moment: _dt.datetime, state_dir: Optional[Path]
+) -> Optional[tuple[str, str, str]]:
+    """Return (completed_at, result, source) from legacy/recovery state."""
+    current = weekly_occurrence_id(moment)
+    try:
+        from core import update_recovery
+
+        retry_state = update_recovery.load_retry_state(state_dir)
+        if retry_state.get("occurrence_id") == current and retry_state.get(
+            "state"
+        ) in (update_recovery.CHECKED_SUCCESS, update_recovery.RETRY_COMPLETED):
+            if retry_state.get("state") == update_recovery.RETRY_COMPLETED:
+                at = retry_state.get("retry_attempt_at")
+                result = retry_state.get("retry_result")
+            else:
+                at = retry_state.get("initial_check_at")
+                result = retry_state.get("initial_check_result")
+            return (
+                str(at or _iso_utc(moment)),
+                str(result or "UNKNOWN"),
+                "retry",
+            )
+    except Exception:
+        pass
+
+    last_state = load_state(state_dir)
+    last_success = last_state.get("last_success")
+    if isinstance(last_success, dict) and last_success.get("success") is True:
+        checked_at = _parse_iso_utc(last_success.get("checked_at"))
+        if (
+            checked_at is not None
+            and weekly_occurrence_id(checked_at) == current
+        ):
+            return (
+                str(last_success.get("checked_at")),
+                str(last_success.get("status") or "UNKNOWN"),
+                "scheduled",
+            )
+    return None
+
+
+def weekly_state_snapshot(
+    now: Optional[_dt.datetime] = None,
+    state_dir: Optional[Path] = None,
+) -> Dict[str, Any]:
+    """Return the weekly state for ``now``'s local ISO week (never stale)."""
+    moment = now or _utc_now()
+    current = weekly_occurrence_id(moment)
+    stored = load_weekly_state(state_dir)
+    state = _fresh_weekly_state(moment)
+    if stored.get("occurrence_id") == current:
+        for key in state:
+            if key in stored:
+                state[key] = stored[key]
+        if not isinstance(state.get("completed"), bool):
+            state["completed"] = False
+        if not isinstance(state.get("attempts"), int):
+            state["attempts"] = 0
+
+    if not state.get("completed"):
+        derived = _derived_weekly_completion(moment, state_dir)
+        if derived is not None:
+            completed_at, completed_result, source = derived
+            state["completed"] = True
+            state["completed_at"] = completed_at
+            state["completed_result"] = completed_result
+            state["completed_by"] = source
+    return state
+
+
+def week_has_valid_completion(
+    now: Optional[_dt.datetime] = None,
+    state_dir: Optional[Path] = None,
+) -> bool:
+    """Return True when the local ISO week already has a valid completion."""
+    return bool(weekly_state_snapshot(now=now, state_dir=state_dir).get("completed"))
+
+
+def save_weekly_state(
+    state: Mapping[str, Any],
+    *,
+    state_dir: Optional[Path] = None,
+    now: Optional[_dt.datetime] = None,
+) -> Path:
+    """Atomically persist the weekly state with mode 0600."""
+    directory = _ensure_directory(
+        state_directory(state_dir), "état hebdomadaire de la vérification", mode=0o700
+    )
+    data = dict(state)
+    data["schema_version"] = WEEKLY_STATE_SCHEMA_VERSION
+    data["updated_at"] = _iso_utc(now)
+    path = directory / WEEKLY_STATE_FILE_NAME
+    _atomic_write_json(path, data)
+    return path
+
+
+def _record_weekly_result(
+    status_value: str,
+    *,
+    success: bool,
+    moment: _dt.datetime,
+    source: str,
+    state_dir: Optional[Path],
+) -> Dict[str, Any]:
+    state = weekly_state_snapshot(now=moment, state_dir=state_dir)
+    state["attempts"] = int(state.get("attempts") or 0) + 1
+    state["last_attempt_at"] = _iso_utc(moment)
+    state["last_attempt_result"] = status_value
+    state["last_attempt_success"] = success
+    state["last_attempt_source"] = source
+    if success and not state.get("completed"):
+        state["completed"] = True
+        state["completed_at"] = _iso_utc(moment)
+        state["completed_result"] = status_value
+        state["completed_by"] = source
+    save_weekly_state(state, state_dir=state_dir, now=moment)
+    return state
+
+
+def record_weekly_skip(
+    reason: str,
+    *,
+    now: Optional[_dt.datetime] = None,
+    state_dir: Optional[Path] = None,
+) -> Dict[str, Any]:
+    """Record that a scheduled trigger was ignored (no check was executed)."""
+    moment = now or _utc_now()
+    state = weekly_state_snapshot(now=moment, state_dir=state_dir)
+    state["skipped_at"] = _iso_utc(moment)
+    state["skip_reason"] = reason
+    save_weekly_state(state, state_dir=state_dir, now=moment)
+    return state
+
+
+# ---------------------------------------------------------------------------
 # Contenu des unités systemd utilisateur
 # ---------------------------------------------------------------------------
 
@@ -391,13 +644,19 @@ def render_service_unit(
 
 
 def render_timer_unit() -> str:
-    """Render the weekly user timer (one Monday 09:00 trigger, persistent)."""
+    """Render the weekly user timer: Monday 09:00 primary + 22:00 fallback.
+
+    The 22:00 trigger is conditional at runtime: the scheduled check re-reads
+    the persistent weekly state and skips without any Git/network call once
+    the local ISO week already has a valid completion.
+    """
     return (
         "[Unit]\n"
         "Description=SentinelX weekly Git repository update check timer\n"
         "\n"
         "[Timer]\n"
         f"OnCalendar={SCHEDULE_ON_CALENDAR}\n"
+        f"OnCalendar={FALLBACK_ON_CALENDAR}\n"
         "Persistent=true\n"
         f"Unit={SERVICE_UNIT_NAME}\n"
         "\n"
@@ -494,15 +753,25 @@ def record_scheduled_check(
     *,
     state_dir: Optional[Path] = None,
     checked_at: Optional[_dt.datetime] = None,
+    source: str = "scheduled",
 ) -> Dict[str, Any]:
     """Record one scheduled check result.
 
     A failed attempt (e.g. ``NETWORK ERROR``) is recorded in ``last_attempt``
     and ``last_failure`` while ``last_success`` keeps the last known good
-    result. An old result is never promoted as a fresh check.
+    result. An old result is never promoted as a fresh check. The persistent
+    weekly state is updated in the same call so a later 22:00 fallback can be
+    ignored without any network call.
     """
     moment = checked_at or _utc_now()
     record = _safe_record(result, moment)
+    _record_weekly_result(
+        record["status"],
+        success=bool(record["success"]),
+        moment=moment,
+        source=source,
+        state_dir=state_dir,
+    )
     state = load_state(state_dir)
     state["schema_version"] = STATE_SCHEMA_VERSION
     state["last_attempt"] = record
@@ -520,6 +789,7 @@ def record_scheduled_error(
     repository: Optional[str] = None,
     state_dir: Optional[Path] = None,
     checked_at: Optional[_dt.datetime] = None,
+    source: str = "scheduled",
 ) -> Dict[str, Any]:
     """Record an unusable scheduled check (e.g. not a Git repository)."""
     moment = checked_at or _utc_now()
@@ -540,6 +810,13 @@ def record_scheduled_error(
     state["last_attempt"] = record
     state["last_failure"] = record
     save_state(state, state_dir)
+    _record_weekly_result(
+        record["status"],
+        success=False,
+        moment=moment,
+        source=source,
+        state_dir=state_dir,
+    )
     return state
 
 
@@ -630,6 +907,7 @@ def enable_schedule(
             remote=remote,
             branch=branch,
             calendar=SCHEDULE_ON_CALENDAR,
+            fallback_calendar=FALLBACK_ON_CALENDAR,
             persistent=True,
             created_at=_iso_utc(),
         )
@@ -754,9 +1032,23 @@ def get_schedule_status(
     config = load_config(state_dir)
     state = load_state(state_dir)
 
+    calendar_values: List[str] = []
+    if timer_text:
+        for line in timer_text.splitlines():
+            stripped = line.strip()
+            if stripped.startswith("OnCalendar="):
+                value = stripped.split("=", 1)[1].strip()
+                if value:
+                    calendar_values.append(value)
     calendar = (
-        _extract_unit_setting(timer_text, "OnCalendar")
-        or (config.calendar if config else None)
+        calendar_values[0]
+        if calendar_values
+        else (config.calendar if config else None)
+    )
+    fallback_calendar = (
+        calendar_values[1]
+        if len(calendar_values) > 1
+        else ((config.fallback_calendar if config else None) if not timer_text else None)
     )
     persistent_raw = _extract_unit_setting(timer_text, "Persistent")
     persistent = (
@@ -830,4 +1122,6 @@ def get_schedule_status(
         last_attempt=state.get("last_attempt"),
         last_success=state.get("last_success"),
         last_failure=state.get("last_failure"),
+        fallback_calendar=fallback_calendar,
+        weekly_state=weekly_state_snapshot(state_dir=state_dir),
     )
